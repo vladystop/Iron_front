@@ -62,6 +62,18 @@ fn shortest_dx(x1: f32, x2: f32) -> f32 {
     dx
 }
 
+fn short_name(name: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (i, ch) in name.chars().enumerate() {
+        if i >= max_chars {
+            out.push_str("..");
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn draw_txt(text: &str, x: f32, y: f32, size: f32, color: Color, font: Option<&Font>) {
     draw_text_ex(
         text,
@@ -246,7 +258,7 @@ impl GameState {
         if self.started && p.x <= 220.0 * s && p.y <= 82.0 * s {
             return true;
         }
-        if self.started && self.active_tab == 1 && p.x <= 426.0 * s && p.y >= 82.0 * s && p.y <= 462.0 * s {
+        if self.started && self.active_tab == 1 && p.x <= 442.0 * s && p.y >= 82.0 * s && p.y <= 466.0 * s {
             return true;
         }
         if self.started && self.active_tab == 2 && p.x <= 434.0 * s && p.y >= 82.0 * s && p.y <= 416.0 * s {
@@ -726,8 +738,8 @@ impl GameState {
             if self.active_tab == 1 {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
-                let dw = 412.0 * s;
-                let dh = 374.0 * s;
+                let dw = 428.0 * s;
+                let dh = 376.0 * s;
                 draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 245));
                 draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
 
@@ -749,16 +761,17 @@ impl GameState {
                     font,
                 );
 
+                // 4 иконки построек
                 let kinds = [
                     (BuildKind::CivFactory, "Фабрика"),
                     (BuildKind::MilFactory, "Воен. зав."),
                     (BuildKind::Infrastructure, "Инфр."),
                     (BuildKind::Fort, "Бункер"),
                 ];
-                for (k_i, (kind, short_name)) in kinds.iter().enumerate() {
-                    let bx = dx + 8.0 * s + k_i as f32 * 99.0 * s;
+                for (k_i, (kind, label_s)) in kinds.iter().enumerate() {
+                    let bx = dx + 8.0 * s + k_i as f32 * 103.5 * s;
                     let by = dy + 45.0 * s;
-                    let bw = 95.0 * s;
+                    let bw = 99.5 * s;
                     let bh = 44.0 * s;
                     let is_act = self.build_brush == Some(*kind);
                     let accent = build_kind_color(*kind);
@@ -774,7 +787,7 @@ impl GameState {
                     draw_rectangle(bx, by, bw, 3.0 * s, accent);
                     draw_rectangle_lines(bx, by, bw, bh, if is_act { 2.0 * s } else { 1.0 * s }, if is_act { accent } else { GRAY });
                     draw_build_icon(*kind, bx + bw * 0.5, by + 18.0 * s, 21.0 * s);
-                    draw_txt(short_name, bx + 18.0 * s, by + 40.0 * s, 11.5 * s, WHITE, font);
+                    draw_txt(label_s, bx + 20.0 * s, by + 40.0 * s, 11.5 * s, WHITE, font);
 
                     if clicked {
                         self.build_brush = if is_act { None } else { Some(*kind) };
@@ -805,7 +818,7 @@ impl GameState {
                     );
                 }
 
-                // Очередь строительства (до 64 позиций!) с перестановкой и быстрой прокруткой
+                // Очередь строительства (с группировкой по региону и типу + кнопки +/- как в HoI4!)
                 let q_len = self.sim.countries[self.player].build_queue.len();
                 let visible = 4usize;
                 if self.queue_scroll > q_len.saturating_sub(visible) {
@@ -853,6 +866,7 @@ impl GameState {
                         used_vec.push(u);
                     }
 
+                    let mut count_cmd: Option<(usize, i32)> = None;
                     let mut move_cmd: Option<(usize, i32)> = None;
                     let mut cancel_idx: Option<usize> = None;
 
@@ -865,62 +879,89 @@ impl GameState {
                             Some(d) => format!("~{} дн.", d),
                             None => "Ждёт фаб.".to_string(),
                         };
-                        let pname = self.sim.provinces[order.province].name;
+                        let pname = short_name(self.sim.provinces[order.province].name, 20);
+                        let rx0 = dx + 6.0 * s;
+                        let rw = dw - 12.0 * s;
                         let ry = dy + 144.0 * s + row_i as f32 * 56.0 * s;
 
-                        draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 52.0 * s, Color::from_rgba(26, 32, 42, 235));
-                        draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 52.0 * s, 1.0 * s, Color::from_rgba(70, 78, 92, 255));
+                        draw_rectangle(rx0, ry, rw, 52.0 * s, Color::from_rgba(26, 32, 42, 235));
+                        draw_rectangle_lines(rx0, ry, rw, 52.0 * s, 1.0 * s, Color::from_rgba(70, 78, 92, 255));
 
-                        draw_rectangle(dx + 12.0 * s, ry + 6.0 * s, 26.0 * s, 26.0 * s, Color::from_rgba(18, 22, 28, 255));
-                        draw_build_icon(order.kind, dx + 25.0 * s, ry + 19.0 * s, 20.0 * s);
+                        // Иконка постройки + счётчик количества в правом нижнем углу (как в HoI4!)
+                        let ibx = rx0 + 4.0 * s;
+                        let iby = ry + 6.0 * s;
+                        draw_rectangle(ibx, iby, 34.0 * s, 40.0 * s, Color::from_rgba(16, 20, 26, 255));
+                        draw_rectangle_lines(ibx, iby, 34.0 * s, 40.0 * s, 1.0 * s, build_kind_color(order.kind));
+                        draw_build_icon(order.kind, ibx + 16.0 * s, iby + 18.0 * s, 23.0 * s);
+                        let cnt_s = format!("{}", order.count);
+                        let badge_w = if order.count >= 10 { 19.0 * s } else { 14.0 * s };
+                        draw_rectangle(ibx + 34.0 * s - badge_w, iby + 25.0 * s, badge_w, 15.0 * s, Color::from_rgba(10, 12, 16, 235));
+                        draw_txt(&cnt_s, ibx + 36.0 * s - badge_w, iby + 37.0 * s, 12.5 * s, WHITE, font);
 
+                        // Кнопки + и - сразу справа от иконки (как в HoI4!)
+                        let pmx = rx0 + 41.0 * s;
+                        if ui_button(pmx, ry + 5.0 * s, 20.0 * s, 20.0 * s, "+", false, s, tap, font) {
+                            count_cmd = Some((idx, 1));
+                            ui_hit = true;
+                        }
+                        if ui_button(pmx, ry + 27.0 * s, 20.0 * s, 20.0 * s, "-", false, s, tap, font) {
+                            count_cmd = Some((idx, -1));
+                            ui_hit = true;
+                        }
+
+                        // Центральная область: название, дни, 15 слотов фабрик, прогресс-бар
+                        let mx = rx0 + 66.0 * s;
                         draw_txt(
                             &format!("{}. {}", idx + 1, pname),
-                            dx + 44.0 * s,
+                            mx,
                             ry + 15.0 * s,
-                            12.0 * s,
+                            11.8 * s,
                             WHITE,
                             font,
                         );
                         draw_txt(
                             &days_txt,
-                            dx + 250.0 * s,
+                            mx + 196.0 * s,
                             ry + 15.0 * s,
-                            11.5 * s,
+                            11.2 * s,
                             if used > 0 { Color::from_rgba(145, 240, 155, 255) } else { ORANGE },
                             font,
                         );
 
                         for slot in 0..15u32 {
-                            let sx = dx + 44.0 * s + slot as f32 * 12.0 * s;
+                            let sx = mx + slot as f32 * 11.5 * s;
                             let sy = ry + 20.0 * s;
                             let col = if slot < used {
                                 Color::from_rgba(244, 158, 42, 255)
                             } else {
                                 Color::from_rgba(45, 52, 64, 255)
                             };
-                            draw_rectangle(sx, sy, 9.5 * s, 10.5 * s, col);
+                            draw_rectangle(sx, sy, 9.0 * s, 10.5 * s, col);
                         }
-                        draw_txt(&format!("{}/15", used), dx + 228.0 * s, ry + 29.5 * s, 11.2 * s, GOLD, font);
+                        draw_txt(&format!("{}/15", used), mx + 178.0 * s, ry + 29.5 * s, 11.2 * s, GOLD, font);
 
-                        draw_rectangle(dx + 12.0 * s, ry + 36.0 * s, 288.0 * s, 11.0 * s, Color::from_rgba(38, 44, 54, 255));
-                        draw_rectangle(dx + 12.0 * s, ry + 36.0 * s, 288.0 * s * (pct / 100.0), 11.0 * s, Color::from_rgba(78, 175, 96, 255));
-                        draw_txt(&format!("{:.0}%", pct), dx + 272.0 * s, ry + 45.5 * s, 10.5 * s, WHITE, font);
+                        draw_rectangle(mx, ry + 36.0 * s, 252.0 * s, 11.0 * s, Color::from_rgba(38, 44, 54, 255));
+                        draw_rectangle(mx, ry + 36.0 * s, 252.0 * s * (pct / 100.0), 11.0 * s, Color::from_rgba(78, 175, 96, 255));
+                        draw_txt(&format!("{:.0}%", pct), mx + 224.0 * s, ry + 45.5 * s, 10.5 * s, WHITE, font);
 
-                        if ui_button(dx + 312.0 * s, ry + 6.0 * s, 26.0 * s, 38.0 * s, "^", false, s, tap, font) {
+                        // Кнопки приоритета (^ / v) и отмены всей стопки (X)
+                        if ui_button(rx0 + 328.0 * s, ry + 6.0 * s, 26.0 * s, 40.0 * s, "^", false, s, tap, font) {
                             move_cmd = Some((idx, -1));
                             ui_hit = true;
                         }
-                        if ui_button(dx + 341.0 * s, ry + 6.0 * s, 26.0 * s, 38.0 * s, "v", false, s, tap, font) {
+                        if ui_button(rx0 + 357.0 * s, ry + 6.0 * s, 26.0 * s, 40.0 * s, "v", false, s, tap, font) {
                             move_cmd = Some((idx, 1));
                             ui_hit = true;
                         }
-                        if ui_button(dx + 370.0 * s, ry + 6.0 * s, 26.0 * s, 38.0 * s, "X", false, s, tap, font) {
+                        if ui_button(rx0 + 386.0 * s, ry + 6.0 * s, 26.0 * s, 40.0 * s, "X", false, s, tap, font) {
                             cancel_idx = Some(idx);
                             ui_hit = true;
                         }
                     }
 
+                    if let Some((ci, dlt)) = count_cmd {
+                        self.sim.adjust_building_count(self.player, ci, dlt);
+                    }
                     if let Some((mi, dlt)) = move_cmd {
                         self.sim.move_building(self.player, mi, dlt);
                     }

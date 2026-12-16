@@ -47,6 +47,7 @@ impl BuildKind {
 pub struct BuildOrder {
     pub province: usize,
     pub kind: BuildKind,
+    pub count: u32,
     pub progress: f32,
     pub cost: f32,
 }
@@ -481,7 +482,8 @@ impl Sim {
             .build_queue
             .iter()
             .filter(|b| b.province == pid && b.kind.uses_factory_slot())
-            .count() as u32
+            .map(|b| b.count)
+            .sum()
     }
 
     pub fn queued_kind_count(&self, cid: usize, pid: usize, kind: BuildKind) -> u8 {
@@ -489,7 +491,8 @@ impl Sim {
             .build_queue
             .iter()
             .filter(|b| b.province == pid && b.kind == kind)
-            .count() as u8
+            .map(|b| b.count as u8)
+            .sum()
     }
 
     pub fn free_building_slots(&self, cid: usize, pid: usize) -> u32 {
@@ -525,11 +528,6 @@ impl Sim {
             return false;
         }
 
-        if self.countries[cid].build_queue.len() >= MAX_BUILD_QUEUE {
-            self.push_log(format!("Очередь строительства заполнена (макс. {}).", MAX_BUILD_QUEUE));
-            return false;
-        }
-
         if kind.uses_factory_slot() && self.free_building_slots(cid, pid) == 0 {
             let p = &self.provinces[pid];
             let cap = p.total_slots();
@@ -554,9 +552,27 @@ impl Sim {
             _ => {}
         }
 
+        // Как в HoI4: если в этом регионе уже строится такой же тип — увеличиваем счётчик в той же строке!
+        if let Some(existing) = self.countries[cid]
+            .build_queue
+            .iter_mut()
+            .find(|o| o.province == pid && o.kind == kind)
+        {
+            existing.count += 1;
+            let new_cnt = existing.count;
+            let pname = self.provinces[pid].name;
+            self.push_log(format!("В очередь: {} x{} ({})", kind.short_label(), new_cnt, pname));
+            return true;
+        }
+
+        if self.countries[cid].build_queue.len() >= MAX_BUILD_QUEUE {
+            self.push_log(format!("Очередь строительства заполнена (макс. {}).", MAX_BUILD_QUEUE));
+            return false;
+        }
+
         let cost = match kind {
             BuildKind::Fort => {
-                let next_lvl = (self.provinces[pid].forts + queued_same) as f32;
+                let next_lvl = self.provinces[pid].forts as f32;
                 kind.base_cost() + next_lvl * 600.0
             }
             _ => kind.base_cost(),
@@ -565,6 +581,7 @@ impl Sim {
         self.countries[cid].build_queue.push(BuildOrder {
             province: pid,
             kind,
+            count: 1,
             progress: 0.0,
             cost,
         });
@@ -574,6 +591,24 @@ impl Sim {
             self.provinces[pid].name
         ));
         true
+    }
+
+    pub fn adjust_building_count(&mut self, cid: usize, idx: usize, delta: i32) {
+        if idx >= self.countries[cid].build_queue.len() {
+            return;
+        }
+        if delta > 0 {
+            let pid = self.countries[cid].build_queue[idx].province;
+            let kind = self.countries[cid].build_queue[idx].kind;
+            self.queue_building(cid, pid, kind);
+        } else if delta < 0 {
+            let q = &mut self.countries[cid].build_queue;
+            if q[idx].count > 1 {
+                q[idx].count -= 1;
+            } else {
+                q.remove(idx);
+            }
+        }
     }
 
     pub fn move_building(&mut self, cid: usize, idx: usize, delta: i32) {
@@ -832,49 +867,84 @@ impl Sim {
             }
 
             let mut free_civ = self.available_civ(cid);
-            let mut finished: Vec<(usize, BuildKind)> = Vec::new();
             let mut q = std::mem::take(&mut self.countries[cid].build_queue);
             for order in &mut q {
                 if free_civ == 0 {
                     break;
                 }
-                if self.provinces[order.province].owner != cid {
+                if self.provinces[order.province].owner != cid || order.count == 0 {
                     continue;
                 }
                 let used = free_civ.min(15);
                 free_civ -= used;
                 let rate = self.daily_build_rate(order.province, used);
                 order.progress += rate;
-                if order.progress >= order.cost {
-                    finished.push((order.province, order.kind));
-                }
-            }
-            q.retain(|o| o.progress < o.cost && self.provinces[o.province].owner == cid);
-            self.countries[cid].build_queue = q;
 
-            for (pid, kind) in finished {
-                let p = &mut self.provinces[pid];
-                match kind {
-                    BuildKind::CivFactory => {
-                        if p.used_slots() < p.total_slots() {
-                            p.civ_factories += 1;
+                while order.count > 0 && order.progress >= order.cost {
+                    order.progress -= order.cost;
+                    order.count -= 1;
+
+                    let p = &mut self.provinces[order.province];
+                    let built = match order.kind {
+                        BuildKind::CivFactory => {
+                            if p.used_slots() < p.total_slots() {
+                                p.civ_factories += 1;
+                                true
+                            } else {
+                                order.count = 0;
+                                false
+                            }
                         }
-                    }
-                    BuildKind::MilFactory => {
-                        if p.used_slots() < p.total_slots() {
-                            p.mil_factories += 1;
+                        BuildKind::MilFactory => {
+                            if p.used_slots() < p.total_slots() {
+                                p.mil_factories += 1;
+                                true
+                            } else {
+                                order.count = 0;
+                                false
+                            }
                         }
+                        BuildKind::Infrastructure => {
+                            if p.infrastructure < 5 {
+                                p.infrastructure += 1;
+                                if p.infrastructure >= 5 {
+                                    order.count = 0;
+                                }
+                                true
+                            } else {
+                                order.count = 0;
+                                false
+                            }
+                        }
+                        BuildKind::Fort => {
+                            if p.forts < 5 {
+                                p.forts += 1;
+                                if p.forts >= 5 {
+                                    order.count = 0;
+                                } else {
+                                    order.cost = order.kind.base_cost() + p.forts as f32 * 600.0;
+                                }
+                                true
+                            } else {
+                                order.count = 0;
+                                false
+                            }
+                        }
+                    };
+
+                    if built && cid == player {
+                        completed_logs.push(format!(
+                            "{:04}-{:02}-{:02}: Построено — {} ({})",
+                            self.year, self.month, self.day, order.kind.label(), p.name
+                        ));
                     }
-                    BuildKind::Infrastructure => p.infrastructure = (p.infrastructure + 1).min(5),
-                    BuildKind::Fort => p.forts = (p.forts + 1).min(5),
-                }
-                if cid == player {
-                    completed_logs.push(format!(
-                        "{:04}-{:02}-{:02}: Построено — {} ({})",
-                        self.year, self.month, self.day, kind.label(), p.name
-                    ));
+                    if order.kind.uses_factory_slot() && p.used_slots() >= p.total_slots() {
+                        order.count = 0;
+                    }
                 }
             }
+            q.retain(|o| o.count > 0 && self.provinces[o.province].owner == cid);
+            self.countries[cid].build_queue = q;
         }
 
         for l in completed_logs {
@@ -958,6 +1028,7 @@ impl Sim {
                     self.countries[cid].build_queue.push(BuildOrder {
                         province: pid,
                         kind,
+                        count: 1,
                         progress: 0.0,
                         cost: kind.base_cost(),
                     });
@@ -970,6 +1041,7 @@ impl Sim {
                     self.countries[cid].build_queue.push(BuildOrder {
                         province: pid,
                         kind,
+                        count: 1,
                         progress: 0.0,
                         cost: kind.base_cost(),
                     });
