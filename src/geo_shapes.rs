@@ -1,4 +1,4 @@
-use crate::sim::{Country, Province};
+use crate::sim::{BuildKind, BuildOrder, Country, Province};
 use macroquad::prelude::*;
 
 pub const MAP_W: usize = 1440;
@@ -290,12 +290,26 @@ fn has_land_within(grid: &[Option<usize>], px: usize, py: usize, radius: i32) ->
 pub struct MapAtlas {
     pub country_tex: Texture2D,
     pub prov_tex: Texture2D,
+    pub build_overlay_tex: Texture2D,
+    build_overlay_img: Image,
+    prov_bboxes: Vec<(usize, usize, usize, usize)>,
+    last_hatched_provs: Vec<usize>,
+}
+
+fn build_hatch_rgb(kind: BuildKind) -> [u8; 3] {
+    match kind {
+        BuildKind::CivFactory => [248, 162, 36],     // Оранжевый (гражданская фабрика)
+        BuildKind::MilFactory => [86, 224, 96],      // Зелёный (военный завод)
+        BuildKind::Infrastructure => [76, 168, 255], // Синий (инфраструктура)
+        BuildKind::Fort => [216, 226, 240],          // Стальной/светло-серый (бункер/дот)
+    }
 }
 
 impl MapAtlas {
     pub fn build(provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) -> Self {
         let mut country_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
         let mut prov_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
+        let mut prov_bboxes = vec![(MAP_W, 0usize, MAP_H, 0usize); provinces.len()];
 
         for py in 0..MAP_H {
             for px in 0..MAP_W {
@@ -315,6 +329,12 @@ impl MapAtlas {
                         prov_img.set_pixel(px as u32, py as u32, c);
                     }
                     Some(pid) => {
+                        let bb = &mut prov_bboxes[pid];
+                        if px < bb.0 { bb.0 = px; }
+                        if px > bb.1 { bb.1 = px; }
+                        if py < bb.2 { bb.2 = py; }
+                        if py > bb.3 { bb.3 = py; }
+
                         let owner = provinces[pid].owner;
                         let base = countries[owner].color;
                         let mut is_country_border = false;
@@ -372,7 +392,94 @@ impl MapAtlas {
         let prov_tex = Texture2D::from_image(&prov_img);
         prov_tex.set_filter(FilterMode::Nearest);
 
-        Self { country_tex, prov_tex }
+        let build_overlay_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, Color::from_rgba(0, 0, 0, 0));
+        let build_overlay_tex = Texture2D::from_image(&build_overlay_img);
+        build_overlay_tex.set_filter(FilterMode::Nearest);
+
+        Self {
+            country_tex,
+            prov_tex,
+            build_overlay_tex,
+            build_overlay_img,
+            prov_bboxes,
+            last_hatched_provs: Vec::new(),
+        }
+    }
+
+    pub fn update_build_overlay(&mut self, queue: &[BuildOrder], grid: &[Option<usize>]) {
+        let clear = Color::from_rgba(0, 0, 0, 0);
+        for &pid in &self.last_hatched_provs {
+            if pid < self.prov_bboxes.len() {
+                let (x0, x1, y0, y1) = self.prov_bboxes[pid];
+                if x0 <= x1 && y0 <= y1 {
+                    for py in y0..=y1 {
+                        let row = py * MAP_W;
+                        for px in x0..=x1 {
+                            if grid[row + px] == Some(pid) {
+                                self.build_overlay_img.set_pixel(px as u32, py as u32, clear);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.last_hatched_provs.clear();
+
+        // Берём цвет по приоритетной (первой в очереди) постройке в каждой провинции
+        let mut active: Vec<(usize, BuildKind)> = Vec::new();
+        for o in queue {
+            if !active.iter().any(|&(p, _)| p == o.province) {
+                active.push((o.province, o.kind));
+            }
+        }
+
+        for (pid, kind) in active {
+            if pid >= self.prov_bboxes.len() {
+                continue;
+            }
+            let (x0, x1, y0, y1) = self.prov_bboxes[pid];
+            if x0 > x1 || y0 > y1 {
+                continue;
+            }
+            self.last_hatched_provs.push(pid);
+            let rgb = build_hatch_rgb(kind);
+            let stripe_col = Color::from_rgba(rgb[0], rgb[1], rgb[2], 195);
+            let edge_col = Color::from_rgba(rgb[0], rgb[1], rgb[2], 235);
+            let shade_col = Color::from_rgba(12, 16, 22, 80);
+
+            for py in y0..=y1 {
+                let row = py * MAP_W;
+                for px in x0..=x1 {
+                    if grid[row + px] != Some(pid) {
+                        continue;
+                    }
+                    let mut is_border = false;
+                    for (dx, dy) in [(-1i32, 0), (1, 0), (0, -1), (0, 1)] {
+                        let nx = (px as i32 + dx).rem_euclid(MAP_W as i32) as usize;
+                        let ny = py as i32 + dy;
+                        if ny < 0 || ny >= MAP_H as i32 || grid[ny as usize * MAP_W + nx] != Some(pid) {
+                            is_border = true;
+                            break;
+                        }
+                    }
+                    let col = if is_border {
+                        edge_col
+                    } else {
+                        let d = (px + py) % 6;
+                        if d < 2 {
+                            stripe_col
+                        } else if d == 2 {
+                            shade_col
+                        } else {
+                            clear
+                        }
+                    };
+                    self.build_overlay_img.set_pixel(px as u32, py as u32, col);
+                }
+            }
+        }
+
+        self.build_overlay_tex.update(&self.build_overlay_img);
     }
 
     pub fn refresh(&self, provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) {
