@@ -1,6 +1,9 @@
+use crate::geo_shapes::compute_coastal_provinces;
 use crate::world_1910::*;
 
 pub const MAX_BUILD_QUEUE: usize = 64;
+pub const BASE_COMBAT_WIDTH: u32 = 80;
+pub const FLANK_COMBAT_WIDTH: u32 = 40;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BuildKind {
@@ -63,18 +66,82 @@ pub struct BuildOrder {
     pub cost: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BattalionKind {
+    Infantry,   // Пехота (каска, шир. 2)
+    Cavalry,    // Кавалерия (сабля, шир. 2)
+    Artillery,  // Артиллерия (пушка, шир. 3)
+    ArmoredCar, // Броневики (броня, шир. 2)
+}
+
+impl BattalionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            BattalionKind::Infantry => "Пехота",
+            BattalionKind::Cavalry => "Кавалерия",
+            BattalionKind::Artillery => "Артиллерия",
+            BattalionKind::ArmoredCar => "Броневики",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            BattalionKind::Infantry => "Пех.",
+            BattalionKind::Cavalry => "Кав.",
+            BattalionKind::Artillery => "Арт.",
+            BattalionKind::ArmoredCar => "Брон.",
+        }
+    }
+
+    pub fn width(self) -> u32 {
+        match self {
+            BattalionKind::Artillery => 3,
+            _ => 2,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SupportKind {
+    Engineers,     // Сапёрная рота
+    Recon,         // Разведрота
+    FieldHospital, // Полевой госпиталь
+    Logistics,     // Рота снабжения
+}
+
+impl SupportKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            SupportKind::Engineers => "Сапёры",
+            SupportKind::Recon => "Разведка",
+            SupportKind::FieldHospital => "Госпиталь",
+            SupportKind::Logistics => "Снабжение",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            SupportKind::Engineers => "Сап.",
+            SupportKind::Recon => "Разв.",
+            SupportKind::FieldHospital => "Госп.",
+            SupportKind::Logistics => "Снаб.",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct DivisionTemplate {
-    pub name: &'static str,
-    pub inf: u8,     // Пехотные батальоны
-    pub cav: u8,     // Кавалерийские эскадроны
-    pub art: u8,     // Артиллерийские дивизионы
-    pub eng: u8,     // Сапёрные роты
+    pub name: String,
+    pub grid: [Option<BattalionKind>; 16], // 4 колонки x 4 ряда (как в HoI4)
+    pub support: [Option<SupportKind>; 4], // 4 слота рот поддержки слева
+    pub combat_width: u32,
     pub soft_attack: f32,
     pub defense: f32,
     pub breakthrough: f32,
     pub max_org: f32,
     pub speed: f32,
+    pub supply_save: f32,
+    pub hp_save: f32,
     pub req_manpower: f32,
     pub req_rifles: f32,
     pub req_artillery: f32,
@@ -83,48 +150,156 @@ pub struct DivisionTemplate {
 }
 
 impl DivisionTemplate {
-    pub fn from_counts(name: &'static str, inf: u8, cav: u8, art: u8, eng: u8) -> Self {
-        let b_total = (inf + cav + art + eng).max(1) as f32;
-        let soft_attack = inf as f32 * 5.2 + cav as f32 * 4.2 + art as f32 * 13.5 + eng as f32 * 1.5;
-        let defense = inf as f32 * 9.5 + cav as f32 * 5.5 + art as f32 * 4.0 + eng as f32 * 8.0;
-        let breakthrough = inf as f32 * 3.0 + cav as f32 * 7.8 + art as f32 * 6.5 + eng as f32 * 3.2;
-        let org_sum = inf as f32 * 65.0 + cav as f32 * 72.0 + art as f32 * 22.0 + eng as f32 * 40.0;
-        let max_org = (org_sum / b_total).clamp(32.0, 95.0);
-        let speed = if art > 0 {
-            4.2
-        } else if cav > inf {
-            7.4
-        } else {
-            5.0
+    pub fn new_with_layout(
+        name: &str,
+        grid: [Option<BattalionKind>; 16],
+        support: [Option<SupportKind>; 4],
+    ) -> Self {
+        let mut tpl = Self {
+            name: name.to_string(),
+            grid,
+            support,
+            combat_width: 0,
+            soft_attack: 0.0,
+            defense: 0.0,
+            breakthrough: 0.0,
+            max_org: 50.0,
+            speed: 5.0,
+            supply_save: 0.0,
+            hp_save: 0.0,
+            req_manpower: 0.0,
+            req_rifles: 0.0,
+            req_artillery: 0.0,
+            req_support: 0.0,
+            train_days: 30.0,
         };
-        let req_manpower = inf as f32 * 1.5 + cav as f32 * 1.2 + art as f32 * 0.8 + eng as f32 * 0.5;
-        let req_rifles = inf as f32 * 20.0 + cav as f32 * 16.0 + eng as f32 * 8.0;
-        let req_artillery = art as f32 * 10.0;
-        let req_support = eng as f32 * 12.0 + art as f32 * 2.0;
-        let train_days = (22.0 + b_total * 4.5).round();
+        tpl.recompute();
+        tpl
+    }
 
-        Self {
-            name,
-            inf,
-            cav,
-            art,
-            eng,
-            soft_attack,
-            defense,
-            breakthrough,
-            max_org,
-            speed,
-            req_manpower,
-            req_rifles,
-            req_artillery,
-            req_support,
-            train_days,
-        }
+    pub fn combat_battalion_count(&self) -> usize {
+        self.grid.iter().filter(|b| b.is_some()).count()
     }
 
     pub fn recompute(&mut self) {
-        let updated = Self::from_counts(self.name, self.inf, self.cav, self.art, self.eng);
-        *self = updated;
+        let mut cw = 0u32;
+        let mut sa = 0.0f32;
+        let mut def = 0.0f32;
+        let mut brk = 0.0f32;
+        let mut org_sum = 0.0f32;
+        let mut min_spd = 99.0f32;
+        let mut b_cnt = 0.0f32;
+        let mut mp = 0.0f32;
+        let mut rif = 0.0f32;
+        let mut art = 0.0f32;
+        let mut sup = 0.0f32;
+
+        for slot in &self.grid {
+            let Some(bk) = slot else { continue; };
+            b_cnt += 1.0;
+            cw += bk.width();
+            match bk {
+                BattalionKind::Infantry => {
+                    sa += 5.5;
+                    def += 10.0;
+                    brk += 3.2;
+                    org_sum += 68.0;
+                    min_spd = min_spd.min(5.0);
+                    mp += 1.5;
+                    rif += 20.0;
+                }
+                BattalionKind::Cavalry => {
+                    sa += 4.5;
+                    def += 6.0;
+                    brk += 8.0;
+                    org_sum += 72.0;
+                    min_spd = min_spd.min(7.5);
+                    mp += 1.2;
+                    rif += 16.0;
+                }
+                BattalionKind::Artillery => {
+                    sa += 14.5;
+                    def += 4.5;
+                    brk += 7.0;
+                    org_sum += 18.0;
+                    min_spd = min_spd.min(4.2);
+                    mp += 0.8;
+                    rif += 4.0;
+                    art += 10.0;
+                    sup += 2.0;
+                }
+                BattalionKind::ArmoredCar => {
+                    sa += 8.5;
+                    def += 7.5;
+                    brk += 12.5;
+                    org_sum += 45.0;
+                    min_spd = min_spd.min(8.0);
+                    mp += 0.8;
+                    rif += 8.0;
+                    art += 2.0;
+                    sup += 10.0;
+                }
+            }
+        }
+
+        if b_cnt < 1.0 {
+            b_cnt = 1.0;
+            cw = 2;
+            min_spd = 5.0;
+        }
+
+        let mut def_mult = 1.0f32;
+        let mut brk_mult = 1.0f32;
+        let mut spd_mult = 1.0f32;
+        let mut sup_save = 0.0f32;
+        let mut hp_save = 0.0f32;
+        let mut sup_cnt = 0.0f32;
+
+        for s_slot in &self.support {
+            let Some(sk) = s_slot else { continue; };
+            sup_cnt += 1.0;
+            mp += 0.4;
+            match sk {
+                SupportKind::Engineers => {
+                    def_mult += 0.14;
+                    sa += 1.5;
+                    def += 6.0;
+                    org_sum += 45.0;
+                    sup += 12.0;
+                }
+                SupportKind::Recon => {
+                    brk_mult += 0.12;
+                    spd_mult += 0.10;
+                    brk += 3.0;
+                    org_sum += 45.0;
+                    sup += 10.0;
+                }
+                SupportKind::FieldHospital => {
+                    hp_save += 0.18;
+                    org_sum += 50.0;
+                    sup += 14.0;
+                }
+                SupportKind::Logistics => {
+                    sup_save += 0.50;
+                    org_sum += 45.0;
+                    sup += 12.0;
+                }
+            }
+        }
+
+        self.combat_width = cw.max(2);
+        self.soft_attack = sa;
+        self.defense = def * def_mult;
+        self.breakthrough = brk * brk_mult;
+        self.max_org = (org_sum / (b_cnt + sup_cnt * 0.65)).clamp(30.0, 95.0);
+        self.speed = min_spd * spd_mult;
+        self.supply_save = sup_save.min(0.75);
+        self.hp_save = hp_save.min(0.35);
+        self.req_manpower = mp.max(1.0);
+        self.req_rifles = rif;
+        self.req_artillery = art;
+        self.req_support = sup;
+        self.train_days = (22.0 + (b_cnt + sup_cnt * 0.5) * 4.0).round();
     }
 }
 
@@ -365,10 +540,38 @@ pub fn slot_category(slots: u32) -> &'static str {
 }
 
 fn default_templates() -> Vec<DivisionTemplate> {
+    // 1. Пехотная дивизия (6 касок + 1 арт = шир. 15)
+    let mut g_inf = [None; 16];
+    for idx in [0, 1, 4, 5, 8, 9] {
+        g_inf[idx] = Some(BattalionKind::Infantry);
+    }
+    g_inf[2] = Some(BattalionKind::Artillery);
+    let mut s_inf = [None; 4];
+    s_inf[0] = Some(SupportKind::Engineers);
+
+    // 2. Кавалерийский корпус (6 кав. эскадронов = шир. 12)
+    let mut g_cav = [None; 16];
+    for idx in [0, 1, 4, 5, 8, 9] {
+        g_cav[idx] = Some(BattalionKind::Cavalry);
+    }
+    let mut s_cav = [None; 4];
+    s_cav[0] = Some(SupportKind::Recon);
+
+    // 3. Ударная гвардия (7 касок + 2 арт = шир. 20)
+    let mut g_grd = [None; 16];
+    for idx in [0, 1, 4, 5, 8, 9, 12] {
+        g_grd[idx] = Some(BattalionKind::Infantry);
+    }
+    g_grd[2] = Some(BattalionKind::Artillery);
+    g_grd[6] = Some(BattalionKind::Artillery);
+    let mut s_grd = [None; 4];
+    s_grd[0] = Some(SupportKind::Engineers);
+    s_grd[1] = Some(SupportKind::Recon);
+
     vec![
-        DivisionTemplate::from_counts("Пехотная дивизия", 6, 0, 1, 0),
-        DivisionTemplate::from_counts("Кавалерийский корпус", 0, 5, 1, 0),
-        DivisionTemplate::from_counts("Ударная гвардия", 7, 0, 2, 1),
+        DivisionTemplate::new_with_layout("Пехотная дивизия", g_inf, s_inf),
+        DivisionTemplate::new_with_layout("Кавалерийский корпус", g_cav, s_cav),
+        DivisionTemplate::new_with_layout("Ударная гвардия", g_grd, s_grd),
     ]
 }
 
@@ -461,10 +664,10 @@ impl Sim {
                 color: c.color,
                 manpower: c.manpower,
                 pp: 60.0,
-                army_xp: 25.0,
-                rifles: (c.treasury * 1.6).max(200.0),
-                artillery: (c.treasury * 0.30).max(35.0),
-                support: (c.treasury * 0.32).max(40.0),
+                army_xp: 35.0,
+                rifles: (c.treasury * 1.6).max(220.0),
+                artillery: (c.treasury * 0.30).max(40.0),
+                support: (c.treasury * 0.35).max(50.0),
                 planes: if c.treasury >= 240.0 { 16.0 } else if c.treasury >= 140.0 { 6.0 } else { 0.0 },
                 line_rifles: 0,
                 line_artillery: 0,
@@ -532,40 +735,10 @@ impl Sim {
                 if !provinces[b].neighbors.contains(&a) {
                     provinces[b].neighbors.push(a);
                 }
-                let dlon = (provinces[a].lon - provinces[b].lon).abs();
-                let dlat = (provinces[a].lat - provinces[b].lat).abs();
-                if provinces[a].region != provinces[b].region || dlon > 12.0 || dlat > 10.0 {
-                    provinces[a].coastal = true;
-                    provinces[b].coastal = true;
-                }
             }
         }
 
         for cid in 0..countries.len() {
-            let best_port = provinces
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.owner == cid && p.coastal)
-                .max_by_key(|(_, p)| p.used_slots())
-                .map(|(i, _)| i);
-
-            if let Some(pid) = best_port {
-                let start_docks = match cid {
-                    4 => 4,
-                    1 | 7 | 8 => 3,
-                    0 | 3 | 6 | 2 => 2,
-                    5 | 10 | 11 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 39 => 1,
-                    _ => 0,
-                };
-                if start_docks > 0 {
-                    provinces[pid].dockyards = start_docks;
-                    let min_cap = provinces[pid].used_slots() + 1;
-                    if provinces[pid].max_slots < min_cap {
-                        provinces[pid].max_slots = min_cap;
-                    }
-                }
-            }
-
             let best_pid = provinces
                 .iter()
                 .enumerate()
@@ -617,37 +790,6 @@ impl Sim {
             }
         }
 
-        let mut fleets = Vec::new();
-        for cid in 0..countries.len() {
-            let port = provinces
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.owner == cid && p.coastal)
-                .max_by_key(|(_, p)| p.dockyards * 10 + p.used_slots())
-                .map(|(i, _)| i);
-            if let Some(pid) = port {
-                let (dd, ca, bb) = match cid {
-                    4 => (16, 10, 6),
-                    1 => (10, 6, 4),
-                    7 => (8, 5, 3),
-                    3 | 8 => (7, 4, 2),
-                    0 | 6 | 2 => (5, 3, 2),
-                    5 | 10 | 11 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 39 => (3, 1, 0),
-                    _ => (0, 0, 0),
-                };
-                if dd + ca + bb > 0 {
-                    fleets.push(Fleet {
-                        owner: cid,
-                        port_province: pid,
-                        destroyers: dd,
-                        cruisers: ca,
-                        battleships: bb,
-                        patrol_active: true,
-                    });
-                }
-            }
-        }
-
         let mut air_wings = Vec::new();
         for cid in [0usize, 1, 2, 3, 4, 6, 7, 8] {
             if let Some(pid) = provinces
@@ -667,11 +809,11 @@ impl Sim {
 
         let events = historical_events().into_iter().map(|e| (e, false)).collect();
 
-        let mut sim = Self {
+        Self {
             countries,
             provinces,
             divisions,
-            fleets,
+            fleets: Vec::new(),
             air_wings,
             wars: Vec::new(),
             events,
@@ -681,9 +823,57 @@ impl Sim {
             day: 1,
             hour: 0,
             map_dirty: false,
-        };
-        sim.recompute_supply();
-        sim
+        }
+    }
+
+    pub fn apply_coastal_map(&mut self, grid: &[Option<usize>]) {
+        let flags = compute_coastal_provinces(&self.provinces, grid);
+        for (i, is_c) in flags.into_iter().enumerate() {
+            self.provinces[i].coastal = is_c;
+        }
+
+        self.fleets.clear();
+        for cid in 0..self.countries.len() {
+            let best_port = self
+                .provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid && p.coastal)
+                .max_by_key(|(_, p)| p.used_slots() * 10 + p.infrastructure as u32)
+                .map(|(i, _)| i);
+
+            let Some(pid) = best_port else { continue; };
+
+            let (start_docks, dd, ca, bb) = match cid {
+                4 => (4, 16, 10, 6),       // Британия (Гранд-Флит)
+                1 => (3, 10, 6, 4),        // Германия (Флот Открытого моря)
+                7 => (3, 8, 5, 3),         // США
+                3 | 8 => (2, 7, 4, 2),     // Франция и Япония
+                0 | 6 | 2 => (2, 5, 3, 2), // Россия, Италия, Австро-Венгрия (Хорватия/Истрия)
+                5 | 10 | 11 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 39 => (1, 3, 1, 0),
+                _ => (0, 0, 0, 0),
+            };
+
+            if start_docks > 0 {
+                self.provinces[pid].dockyards = start_docks;
+                let min_cap = self.provinces[pid].used_slots() + 1;
+                if self.provinces[pid].max_slots < min_cap {
+                    self.provinces[pid].max_slots = min_cap;
+                }
+            }
+            if dd + ca + bb > 0 {
+                self.fleets.push(Fleet {
+                    owner: cid,
+                    port_province: pid,
+                    destroyers: dd,
+                    cruisers: ca,
+                    battleships: bb,
+                    patrol_active: true,
+                });
+            }
+        }
+
+        self.recompute_supply();
     }
 
     pub fn country_factories(&self, cid: usize) -> (u32, u32) {
@@ -830,7 +1020,7 @@ impl Sim {
         }
 
         if kind == BuildKind::Dockyard && !self.provinces[pid].coastal {
-            self.push_log(format!("{}: верфь можно строить только у моря!", self.provinces[pid].name));
+            self.push_log(format!("{}: нет выхода к морю для верфи!", self.provinces[pid].name));
             return false;
         }
 
@@ -940,55 +1130,112 @@ impl Sim {
         }
     }
 
-    // ===== АРМИЯ: ШАБЛОНЫ, ОБУЧЕНИЕ И СНАБЖЕНИЕ =====
-    pub fn edit_template_battalion(&mut self, cid: usize, tpl_idx: usize, kind: u8, delta: i32) -> bool {
-        if tpl_idx >= self.countries[cid].templates.len() {
+    // ===== АРМИЯ: ШАБЛОНЫ HoI4 (СЕТКА 4x4 + ПОДДЕРЖКА) И ШИРИНА ФРОНТА =====
+    pub fn create_new_template(&mut self, cid: usize) -> Option<usize> {
+        let len = self.countries[cid].templates.len();
+        if len >= 6 {
+            self.push_log("Максимум 6 шаблонов дивизий!".to_string());
+            return None;
+        }
+        if self.countries[cid].army_xp < 10.0 {
+            self.push_log("Нужно 10 опыта армии для нового шаблона!".to_string());
+            return None;
+        }
+        let mut grid = [None; 16];
+        grid[0] = Some(BattalionKind::Infantry);
+        grid[1] = Some(BattalionKind::Infantry);
+        grid[4] = Some(BattalionKind::Infantry);
+        grid[5] = Some(BattalionKind::Infantry);
+        let tpl = DivisionTemplate::new_with_layout(&format!("Дивизия тип {}", len + 1), grid, [None; 4]);
+        let c = &mut self.countries[cid];
+        c.army_xp -= 10.0;
+        c.templates.push(tpl);
+        self.push_log(format!("Создан новый шаблон: Дивизия тип {}", len + 1));
+        Some(len)
+    }
+
+    pub fn set_template_grid_slot(
+        &mut self,
+        cid: usize,
+        tpl_idx: usize,
+        slot: usize,
+        new_bat: Option<BattalionKind>,
+    ) -> bool {
+        if tpl_idx >= self.countries[cid].templates.len() || slot >= 16 {
             return false;
         }
-        if delta > 0 {
-            if self.countries[cid].army_xp < 5.0 {
-                self.push_log("Нужно 5 опыта армии для добавления батальона!".to_string());
-                return false;
+        let cur_bat = self.countries[cid].templates[tpl_idx].grid[slot];
+        if cur_bat == new_bat {
+            return false;
+        }
+        match new_bat {
+            None => {
+                if self.countries[cid].templates[tpl_idx].combat_battalion_count() <= 1 {
+                    self.push_log("В дивизии должен остаться хотя бы 1 батальон!".to_string());
+                    return false;
+                }
+                let c = &mut self.countries[cid];
+                c.templates[tpl_idx].grid[slot] = None;
+                c.templates[tpl_idx].recompute();
+                c.army_xp = (c.army_xp + 2.0).min(500.0);
+                true
             }
-            let (b_sum, cur_eng) = {
-                let t = &self.countries[cid].templates[tpl_idx];
-                (t.inf + t.cav + t.art + t.eng, t.eng)
-            };
-            if b_sum >= 12 {
-                self.push_log("Максимум 12 батальонов в шаблоне!".to_string());
-                return false;
+            Some(bk) => {
+                if self.countries[cid].army_xp < 5.0 {
+                    self.push_log("Нужно 5 опыта армии для изменения батальона!".to_string());
+                    return false;
+                }
+                let c = &mut self.countries[cid];
+                c.army_xp -= 5.0;
+                c.templates[tpl_idx].grid[slot] = Some(bk);
+                c.templates[tpl_idx].recompute();
+                true
             }
-            if kind >= 3 && cur_eng >= 2 {
-                self.push_log("Максимум 2 сапёрные роты!".to_string());
-                return false;
+        }
+    }
+
+    pub fn set_template_support_slot(
+        &mut self,
+        cid: usize,
+        tpl_idx: usize,
+        slot: usize,
+        new_sup: Option<SupportKind>,
+    ) -> bool {
+        if tpl_idx >= self.countries[cid].templates.len() || slot >= 4 {
+            return false;
+        }
+        let cur_sup = self.countries[cid].templates[tpl_idx].support[slot];
+        if cur_sup == new_sup {
+            return false;
+        }
+        match new_sup {
+            None => {
+                let c = &mut self.countries[cid];
+                c.templates[tpl_idx].support[slot] = None;
+                c.templates[tpl_idx].recompute();
+                c.army_xp = (c.army_xp + 2.0).min(500.0);
+                true
             }
-            let c = &mut self.countries[cid];
-            let t = &mut c.templates[tpl_idx];
-            match kind {
-                0 => t.inf += 1,
-                1 => t.cav += 1,
-                2 => t.art += 1,
-                _ => t.eng += 1,
+            Some(sk) => {
+                let dup = self.countries[cid].templates[tpl_idx]
+                    .support
+                    .iter()
+                    .enumerate()
+                    .any(|(i, &s)| i != slot && s == Some(sk));
+                if dup {
+                    self.push_log(format!("Рота «{}» уже есть в шаблоне!", sk.label()));
+                    return false;
+                }
+                if self.countries[cid].army_xp < 5.0 {
+                    self.push_log("Нужно 5 опыта армии для роты поддержки!".to_string());
+                    return false;
+                }
+                let c = &mut self.countries[cid];
+                c.army_xp -= 5.0;
+                c.templates[tpl_idx].support[slot] = Some(sk);
+                c.templates[tpl_idx].recompute();
+                true
             }
-            t.recompute();
-            c.army_xp -= 5.0;
-            true
-        } else if delta < 0 {
-            let t = &mut self.countries[cid].templates[tpl_idx];
-            if t.inf + t.cav + t.art + t.eng <= 2 {
-                return false;
-            }
-            match kind {
-                0 if t.inf > 0 => t.inf -= 1,
-                1 if t.cav > 0 => t.cav -= 1,
-                2 if t.art > 0 => t.art -= 1,
-                3 if t.eng > 0 => t.eng -= 1,
-                _ => return false,
-            }
-            t.recompute();
-            true
-        } else {
-            false
         }
     }
 
@@ -1007,7 +1254,7 @@ impl Sim {
         {
             existing.count += 1;
             let cnt = existing.count;
-            let tname = self.countries[cid].templates[tpl_idx].name;
+            let tname = self.countries[cid].templates[tpl_idx].name.clone();
             self.push_log(format!("Обучение: {} x{}", tname, cnt));
             return true;
         }
@@ -1015,7 +1262,7 @@ impl Sim {
             self.push_log("Очередь обучения заполнена (макс. 12).".to_string());
             return false;
         }
-        let tname = self.countries[cid].templates[tpl_idx].name;
+        let tname = self.countries[cid].templates[tpl_idx].name.clone();
         let pname = self.provinces[deploy_pid].name;
         self.countries[cid].train_queue.push(TrainingOrder {
             template_idx: tpl_idx,
@@ -1041,6 +1288,49 @@ impl Sim {
             c.artillery += t.req_artillery;
             c.support += t.req_support;
         }
+    }
+
+    pub fn province_battle_info(&self, pid: usize) -> Option<(u32, u32, u32, usize, usize)> {
+        let def_owner = self.provinces[pid].owner;
+        let mut att_provs: Vec<usize> = Vec::new();
+        let mut att_ids: Vec<usize> = Vec::new();
+        for (i, d) in self.divisions.iter().enumerate() {
+            if d.moving_to == Some(pid) && self.is_at_war(d.owner, def_owner) {
+                att_ids.push(i);
+                if !att_provs.contains(&d.province) {
+                    att_provs.push(d.province);
+                }
+            }
+        }
+        if att_ids.is_empty() {
+            return None;
+        }
+        let def_ids: Vec<usize> = self
+            .divisions
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.province == pid && self.is_at_war(d.owner, self.divisions[att_ids[0]].owner))
+            .map(|(i, _)| i)
+            .collect();
+        if def_ids.is_empty() {
+            return None;
+        }
+        let max_w = BASE_COMBAT_WIDTH + (att_provs.len().saturating_sub(1) as u32) * FLANK_COMBAT_WIDTH;
+        let mut att_w = 0u32;
+        for &id in &att_ids {
+            let w = self.countries[self.divisions[id].owner].templates[self.divisions[id].template_idx].combat_width;
+            if att_w < max_w {
+                att_w += w;
+            }
+        }
+        let mut def_w = 0u32;
+        for &id in &def_ids {
+            let w = self.countries[self.divisions[id].owner].templates[self.divisions[id].template_idx].combat_width;
+            if def_w < max_w {
+                def_w += w;
+            }
+        }
+        Some((att_w, def_w, max_w, att_ids.len(), def_ids.len()))
     }
 
     pub fn recompute_supply(&mut self) {
@@ -1335,80 +1625,156 @@ impl Sim {
         }
 
         let n = self.divisions.len();
+        let num_p = self.provinces.len();
         let mut org_dmg = vec![0.0f32; n];
         let mut hp_dmg = vec![0.0f32; n];
         let mut xp_gain = vec![0.0f32; self.countries.len()];
 
+        // Группируем атакующие дивизии по целевой провинции для расчёта ширины фронта (80 + 40 за фланг)
+        let mut attackers_by_target: Vec<Vec<usize>> = vec![Vec::new(); num_p];
         for i in 0..n {
             let att_owner = self.divisions[i].owner;
-            let (att_soft, att_brk, att_spd) = {
-                let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
-                (t.soft_attack, t.breakthrough, t.speed)
-            };
-
             let Some(target) = self.divisions[i].moving_to else {
                 self.divisions[i].entrench = (self.divisions[i].entrench + 0.08).min(10.0);
                 continue;
             };
-
             let target_owner = self.provinces[target].owner;
             if target_owner != att_owner && !self.is_at_war(att_owner, target_owner) {
                 self.divisions[i].moving_to = None;
                 self.divisions[i].move_progress = 0.0;
                 continue;
             }
+            attackers_by_target[target].push(i);
+        }
+
+        for target in 0..num_p {
+            if attackers_by_target[target].is_empty() {
+                continue;
+            }
+            let att_list = &attackers_by_target[target];
+            let first_att_owner = self.divisions[att_list[0]].owner;
+            let target_owner = self.provinces[target].owner;
 
             let defenders: Vec<usize> = (0..n)
                 .filter(|&j| {
                     self.divisions[j].province == target
-                        && self.is_at_war(att_owner, self.divisions[j].owner)
+                        && self.is_at_war(first_att_owner, self.divisions[j].owner)
                 })
                 .collect();
 
-            if !defenders.is_empty() {
-                let def_id = defenders[i % defenders.len()];
-                let def_owner = self.divisions[def_id].owner;
-                let (def_soft, def_def) = {
-                    let t = &self.countries[def_owner].templates[self.divisions[def_id].template_idx];
-                    (t.soft_attack, t.defense)
+            if defenders.is_empty() {
+                let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
+                for &i in att_list {
+                    let att_owner = self.divisions[i].owner;
+                    let (att_spd, sup_save) = {
+                        let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
+                        (t.speed, t.supply_save)
+                    };
+                    let sup_mult = if self.divisions[i].supplied {
+                        1.0
+                    } else {
+                        (0.65 + sup_save * 0.35).min(1.0)
+                    };
+                    let base_spd = (att_spd / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
+                    self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
+                }
+            } else {
+                let mut from_provs: Vec<usize> = Vec::new();
+                for &i in att_list {
+                    let fp = self.divisions[i].province;
+                    if !from_provs.contains(&fp) {
+                        from_provs.push(fp);
+                    }
+                }
+                let max_width = BASE_COMBAT_WIDTH + (from_provs.len().saturating_sub(1) as u32) * FLANK_COMBAT_WIDTH;
+
+                let mut active_att: Vec<usize> = Vec::new();
+                let mut used_att_w = 0u32;
+                for &i in att_list {
+                    let w = self.countries[self.divisions[i].owner].templates[self.divisions[i].template_idx].combat_width;
+                    if used_att_w < max_width {
+                        active_att.push(i);
+                        used_att_w += w;
+                    }
+                }
+                let att_overwidth_pen = if used_att_w > max_width {
+                    (1.0 - ((used_att_w - max_width) as f32 / max_width as f32) * 1.5).max(0.67)
+                } else {
+                    1.0
+                };
+
+                let mut active_def: Vec<usize> = Vec::new();
+                let mut used_def_w = 0u32;
+                for &j in &defenders {
+                    let w = self.countries[self.divisions[j].owner].templates[self.divisions[j].template_idx].combat_width;
+                    if used_def_w < max_width {
+                        active_def.push(j);
+                        used_def_w += w;
+                    }
+                }
+                let def_overwidth_pen = if used_def_w > max_width {
+                    (1.0 - ((used_def_w - max_width) as f32 / max_width as f32) * 1.5).max(0.67)
+                } else {
+                    1.0
                 };
 
                 let terrain_mult = terrain_defense_bonus(self.provinces[target].terrain);
                 let fort_mult = 1.0 + self.provinces[target].forts as f32 * 0.12;
-                let entrench_mult = 1.0 + self.divisions[def_id].entrench * 0.05;
-                let att_sup_mult = if self.divisions[i].supplied { 1.0 } else { 0.65 };
-                let def_sup_mult = if self.divisions[def_id].supplied { 1.0 } else { 0.65 };
 
-                let (att_cas, att_air) = self.air_support_for_province(att_owner, target);
-                let (def_cas, def_air) = self.air_support_for_province(def_owner, target);
+                for (k, &i) in active_att.iter().enumerate() {
+                    let def_id = active_def[k % active_def.len()];
+                    let att_owner = self.divisions[i].owner;
+                    let def_owner = self.divisions[def_id].owner;
 
-                let att_eff = (att_soft * 0.7 + att_brk * 0.3)
-                    * (self.divisions[i].hp / 100.0)
-                    * att_sup_mult
-                    * (1.0 + att_cas + att_air);
-                let def_eff = (def_soft * 0.55 + def_def * 0.45)
-                    * terrain_mult
-                    * fort_mult
-                    * entrench_mult
-                    * (self.divisions[def_id].hp / 100.0)
-                    * def_sup_mult
-                    * (1.0 + def_cas + def_air);
+                    let (att_soft, att_brk, att_sup_save, att_hp_save) = {
+                        let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
+                        (t.soft_attack, t.breakthrough, t.supply_save, t.hp_save)
+                    };
+                    let (def_soft, def_def, def_sup_save, def_hp_save) = {
+                        let t = &self.countries[def_owner].templates[self.divisions[def_id].template_idx];
+                        (t.soft_attack, t.defense, t.supply_save, t.hp_save)
+                    };
 
-                let dmg_to_def = (att_eff / 18.0).clamp(0.6, 6.5);
-                let dmg_to_att = (def_eff / 20.0).clamp(0.5, 6.0);
+                    let entrench_mult = 1.0 + self.divisions[def_id].entrench * 0.05;
+                    let att_sup_mult = if self.divisions[i].supplied {
+                        1.0
+                    } else {
+                        (0.65 + att_sup_save * 0.35).min(1.0)
+                    };
+                    let def_sup_mult = if self.divisions[def_id].supplied {
+                        1.0
+                    } else {
+                        (0.65 + def_sup_save * 0.35).min(1.0)
+                    };
 
-                org_dmg[def_id] += dmg_to_def;
-                hp_dmg[def_id] += dmg_to_def * 0.25;
-                org_dmg[i] += dmg_to_att;
-                hp_dmg[i] += dmg_to_att * 0.22;
+                    let (att_cas, att_air) = self.air_support_for_province(att_owner, target);
+                    let (def_cas, def_air) = self.air_support_for_province(def_owner, target);
 
-                xp_gain[att_owner] += 0.03;
-                xp_gain[def_owner] += 0.03;
-            } else {
-                let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
-                let sup_mult = if self.divisions[i].supplied { 1.0 } else { 0.65 };
-                let base_spd = (att_spd / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
-                self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
+                    let att_eff = (att_soft * 0.7 + att_brk * 0.3)
+                        * (self.divisions[i].hp / 100.0)
+                        * att_sup_mult
+                        * att_overwidth_pen
+                        * (1.0 + att_cas + att_air);
+                    let def_eff = (def_soft * 0.55 + def_def * 0.45)
+                        * terrain_mult
+                        * fort_mult
+                        * entrench_mult
+                        * (self.divisions[def_id].hp / 100.0)
+                        * def_sup_mult
+                        * def_overwidth_pen
+                        * (1.0 + def_cas + def_air);
+
+                    let dmg_to_def = (att_eff / 18.0).clamp(0.6, 6.5) * (1.0 - def_hp_save);
+                    let dmg_to_att = (def_eff / 20.0).clamp(0.5, 6.0) * (1.0 - att_hp_save);
+
+                    org_dmg[def_id] += dmg_to_def;
+                    hp_dmg[def_id] += dmg_to_def * 0.25;
+                    org_dmg[i] += dmg_to_att;
+                    hp_dmg[i] += dmg_to_att * 0.22;
+
+                    xp_gain[att_owner] += 0.03;
+                    xp_gain[def_owner] += 0.03;
+                }
             }
         }
 
@@ -1753,10 +2119,13 @@ impl Sim {
         }
 
         for d in &mut self.divisions {
-            let max_org = self.countries[d.owner].templates[d.template_idx].max_org;
+            let (max_org, sup_save) = {
+                let t = &self.countries[d.owner].templates[d.template_idx];
+                (t.max_org, t.supply_save)
+            };
             if !d.supplied {
-                d.org = (d.org - 2.2).max(10.0);
-                d.hp = (d.hp - 0.6).max(15.0);
+                d.org = (d.org - 2.2 * (1.0 - sup_save)).max(10.0);
+                d.hp = (d.hp - 0.6 * (1.0 - sup_save)).max(15.0);
             } else if d.moving_to.is_none() {
                 d.org = (d.org + 3.5).min(max_org);
                 if d.hp < 100.0 && self.countries[d.owner].manpower >= 0.5 && self.countries[d.owner].rifles >= 2.0 {
