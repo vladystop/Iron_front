@@ -23,6 +23,7 @@ struct GameState {
     zoom: f32,
     selected_prov: Option<usize>,
     order_mode: bool,
+    active_tab: u8, // 0 = нет, 1 = Стройка, 2 = Заводы
 
     used_touch: bool,
     drag_start: Vec2,
@@ -91,6 +92,7 @@ impl GameState {
             zoom: 2.3,
             selected_prov: None,
             order_mode: false,
+            active_tab: 0,
             used_touch: false,
             drag_start: Vec2::ZERO,
             drag_last: Vec2::ZERO,
@@ -113,10 +115,16 @@ impl GameState {
         if p.y <= 46.0 * s {
             return true;
         }
+        if self.started && p.x <= 210.0 * s && p.y <= 84.0 * s {
+            return true;
+        }
+        if self.started && self.active_tab != 0 && p.x <= 368.0 * s && p.y >= 84.0 * s && p.y <= 340.0 * s {
+            return true;
+        }
         if p.x >= sw - 54.0 * s && p.y >= 54.0 * s && p.y <= 146.0 * s {
             return true;
         }
-        if self.selected_prov.is_some() && p.x <= 360.0 * s && p.y >= sh - 178.0 * s {
+        if self.selected_prov.is_some() && p.x <= 368.0 * s && p.y >= sh - 196.0 * s {
             return true;
         }
         if p.x >= sw - 398.0 * s && p.y >= sh - 134.0 * s {
@@ -298,7 +306,6 @@ impl GameState {
         let s = ui_scale();
         let sw = screen_width();
         let size = vec2(MAP_W as f32 * self.zoom, MAP_H as f32 * self.zoom);
-        let font = self.font.as_ref();
 
         let detail_alpha = ((self.zoom - 1.25) / 0.85).clamp(0.0, 1.0);
         for wrap in -1..=1 {
@@ -383,8 +390,6 @@ impl GameState {
                 }
             }
         }
-
-
     }
 
     fn draw_hud_and_actions(&mut self) {
@@ -408,20 +413,20 @@ impl GameState {
         draw_rectangle(0.0, 0.0, sw, 44.0 * s, Color::from_rgba(18, 22, 28, 240));
         draw_line(0.0, 44.0 * s, sw, 44.0 * s, 2.0 * s, Color::from_rgba(180, 150, 80, 220));
 
+        let (civ_f, mil_f) = self.sim.country_factories(self.player);
+        let total_div = self.sim.divisions.iter().filter(|d| d.owner == self.player).count();
         let pc = &self.sim.countries[self.player];
         draw_rectangle(8.0 * s, 9.0 * s, 26.0 * s, 26.0 * s, Color::from_rgba(pc.color[0], pc.color[1], pc.color[2], 255));
         draw_rectangle_lines(8.0 * s, 9.0 * s, 26.0 * s, 26.0 * s, 1.5 * s, GOLD);
 
-        let total_fac: u32 = self.sim.provinces.iter().filter(|p| p.owner == self.player).map(|p| p.factories).sum();
-        let total_div = self.sim.divisions.iter().filter(|d| d.owner == self.player).count();
         draw_txt(
             &format!(
-                "{} | ЛЮД:{:.0}к  ПРОМ:{:.0}(+{})  ПВ:{:.0}  ДИВ:{}",
-                pc.tag, pc.manpower, pc.treasury, total_fac, pc.pp, total_div
+                "{} | ЛЮД:{:.0}к  ФАБ:{}/{}  ВИНТ:{:.0}  АРТ:{:.0}  ПВ:{:.0}  ДИВ:{}",
+                pc.tag, pc.manpower, civ_f, mil_f, pc.rifles, pc.artillery, pc.pp, total_div
             ),
             40.0 * s,
             28.0 * s,
-            16.0 * s,
+            15.0 * s,
             WHITE,
             font,
         );
@@ -439,6 +444,146 @@ impl GameState {
                 if ui_button(bx, 7.0 * s, 21.0 * s, 30.0 * s, &format!("{}", sp), self.speed == sp, s, tap, font) {
                     self.speed = sp;
                     ui_hit = true;
+                }
+            }
+
+            // Вкладки HoI4: СТРОЙКА и ЗАВОДЫ
+            if ui_button(10.0 * s, 50.0 * s, 94.0 * s, 28.0 * s, "СТРОЙКА", self.active_tab == 1, s, tap, font) {
+                self.active_tab = if self.active_tab == 1 { 0 } else { 1 };
+                ui_hit = true;
+            }
+            if ui_button(110.0 * s, 50.0 * s, 94.0 * s, 28.0 * s, "ЗАВОДЫ", self.active_tab == 2, s, tap, font) {
+                self.active_tab = if self.active_tab == 2 { 0 } else { 2 };
+                ui_hit = true;
+            }
+
+            if self.active_tab == 1 {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = 352.0 * s;
+                let dh = 248.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 242));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+
+                let cg = self.sim.consumer_goods_civ(self.player);
+                let avail = self.sim.available_civ(self.player);
+                draw_txt("ОЧЕРЕДЬ СТРОИТЕЛЬСТВА", dx + 10.0 * s, dy + 20.0 * s, 15.0 * s, GOLD, font);
+                draw_txt(
+                    &format!("Гражд. фаб.: {}  |  Ширпотреб: {}  |  На стройку: {}", civ_f, cg, avail),
+                    dx + 10.0 * s,
+                    dy + 38.0 * s,
+                    12.5 * s,
+                    LIGHTGRAY,
+                    font,
+                );
+
+                let q_len = self.sim.countries[self.player].build_queue.len();
+                if q_len == 0 {
+                    draw_txt(
+                        "Очередь пуста. Нажмите на свой регион на карте",
+                        dx + 10.0 * s,
+                        dy + 68.0 * s,
+                        13.0 * s,
+                        GRAY,
+                        font,
+                    );
+                    draw_txt(
+                        "и добавьте фабрику, завод, инфр. или дот.",
+                        dx + 10.0 * s,
+                        dy + 86.0 * s,
+                        13.0 * s,
+                        GRAY,
+                        font,
+                    );
+                } else {
+                    let mut cancel_idx = None;
+                    let mut rem_civ = avail;
+                    for i in 0..q_len.min(5) {
+                        let order = &self.sim.countries[self.player].build_queue[i];
+                        let used = rem_civ.min(15);
+                        rem_civ = rem_civ.saturating_sub(used);
+                        let pct = (order.progress / order.cost * 100.0).clamp(0.0, 100.0);
+                        let ry = dy + 48.0 * s + i as f32 * 37.0 * s;
+                        let pname = self.sim.provinces[order.province].name;
+                        draw_txt(
+                            &format!("{} — {} ({} ф.)", order.kind.label(), pname, used),
+                            dx + 10.0 * s,
+                            ry + 13.0 * s,
+                            12.0 * s,
+                            WHITE,
+                            font,
+                        );
+                        draw_rectangle(dx + 10.0 * s, ry + 18.0 * s, 286.0 * s, 10.0 * s, Color::from_rgba(38, 44, 54, 255));
+                        draw_rectangle(dx + 10.0 * s, ry + 18.0 * s, 286.0 * s * (pct / 100.0), 10.0 * s, Color::from_rgba(195, 155, 55, 255));
+                        draw_txt(&format!("{:.0}%", pct), dx + 266.0 * s, ry + 27.0 * s, 10.5 * s, WHITE, font);
+                        if ui_button(dx + 304.0 * s, ry + 4.0 * s, 36.0 * s, 24.0 * s, " X", false, s, tap, font) {
+                            cancel_idx = Some(i);
+                            ui_hit = true;
+                        }
+                    }
+                    if let Some(ci) = cancel_idx {
+                        self.sim.cancel_building(self.player, ci);
+                    }
+                }
+            } else if self.active_tab == 2 {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = 352.0 * s;
+                let dh = 230.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 242));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+
+                let free_m = self.sim.free_mil(self.player);
+                let c = &self.sim.countries[self.player];
+                let eff = c.prod_efficiency;
+                let lr = c.line_rifles;
+                let la = c.line_artillery;
+                let ls = c.line_support;
+                let sr = c.rifles;
+                let sa = c.artillery;
+                let ss = c.support;
+
+                draw_txt("ВОЕННОЕ ПРОИЗВОДСТВО", dx + 10.0 * s, dy + 20.0 * s, 15.0 * s, GOLD, font);
+                draw_txt(
+                    &format!("Свободно воен. заводов: {}  |  Эффект.: {:.0}%", free_m, eff * 100.0),
+                    dx + 10.0 * s,
+                    dy + 38.0 * s,
+                    12.5 * s,
+                    LIGHTGRAY,
+                    font,
+                );
+
+                let rows: [(u8, &str, u32, f32, f32); 3] = [
+                    (0, "Винтовки", lr, lr as f32 * 4.5 * eff, sr),
+                    (1, "Артиллерия", la, la as f32 * 0.85 * eff, sa),
+                    (2, "Поддержка", ls, ls as f32 * 1.4 * eff, ss),
+                ];
+
+                let mut adj_cmd: Option<(u8, i32)> = None;
+                for (idx, (line_id, name, assigned, daily, stock)) in rows.iter().enumerate() {
+                    let ry = dy + 54.0 * s + idx as f32 * 54.0 * s;
+                    draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 46.0 * s, Color::from_rgba(28, 34, 44, 235));
+                    draw_txt(name, dx + 14.0 * s, ry + 18.0 * s, 14.0 * s, WHITE, font);
+                    draw_txt(
+                        &format!("+{:.1}/д  |  Склад: {:.0}", daily, stock),
+                        dx + 14.0 * s,
+                        ry + 37.0 * s,
+                        12.0 * s,
+                        LIGHTGRAY,
+                        font,
+                    );
+                    if ui_button(dx + 224.0 * s, ry + 8.0 * s, 32.0 * s, 30.0 * s, " -", false, s, tap, font) {
+                        adj_cmd = Some((*line_id, -1));
+                        ui_hit = true;
+                    }
+                    draw_txt(&format!("{}", assigned), dx + 265.0 * s, ry + 29.0 * s, 15.0 * s, GOLD, font);
+                    if ui_button(dx + 296.0 * s, ry + 8.0 * s, 32.0 * s, 30.0 * s, " +", false, s, tap, font) {
+                        adj_cmd = Some((*line_id, 1));
+                        ui_hit = true;
+                    }
+                }
+                if let Some((lid, dlt)) = adj_cmd {
+                    self.sim.adjust_prod_line(self.player, lid, dlt);
                 }
             }
         } else {
@@ -467,62 +612,70 @@ impl GameState {
             ui_hit = true;
         }
 
-        // Нижняя левая панель выбранного региона
+        // Нижняя левая панель выбранного региона (появляется только по нажатию)
         if let Some(pid) = self.selected_prov {
             let px = 10.0 * s;
-            let py = sh - 170.0 * s;
-            draw_rectangle(px, py, 344.0 * s, 160.0 * s, Color::from_rgba(18, 22, 28, 238));
-            draw_rectangle_lines(px, py, 344.0 * s, 160.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
+            let py = sh - 188.0 * s;
+            draw_rectangle(px, py, 352.0 * s, 178.0 * s, Color::from_rgba(18, 22, 28, 238));
+            draw_rectangle_lines(px, py, 352.0 * s, 178.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
 
-            let p_name = self.sim.provinces[pid].name;
-            let owner = self.sim.provinces[pid].owner;
-            let p_terrain = self.sim.provinces[pid].terrain;
-            let p_fac = self.sim.provinces[pid].factories;
+            let p = &self.sim.provinces[pid];
+            let p_name = p.name;
+            let owner = p.owner;
+            let p_terrain = p.terrain;
+            let p_civ = p.civ_factories;
+            let p_mil = p.mil_factories;
+            let p_inf = p.infrastructure;
+            let p_fort = p.forts;
             let divs_here = self.sim.divisions.iter().filter(|d| d.province == pid && d.owner == owner).count();
 
-            draw_txt(p_name, px + 10.0 * s, py + 23.0 * s, 18.0 * s, GOLD, font);
+            draw_txt(p_name, px + 10.0 * s, py + 21.0 * s, 17.0 * s, GOLD, font);
             draw_txt(
                 &format!("{} [{}] | {}", self.sim.countries[owner].name, self.sim.countries[owner].tag, terrain_name(p_terrain)),
                 px + 10.0 * s,
-                py + 44.0 * s,
-                14.0 * s,
+                py + 40.0 * s,
+                13.5 * s,
                 WHITE,
                 font,
             );
-            draw_txt(&format!("Заводы: {}  |  Дивизии: {}", p_fac, divs_here), px + 10.0 * s, py + 64.0 * s, 14.0 * s, LIGHTGRAY, font);
+            draw_txt(
+                &format!("Гр:{}  Воен:{}  Инфр:{}/5  Доты:{}/5  Див:{}", p_civ, p_mil, p_inf, p_fort, divs_here),
+                px + 10.0 * s,
+                py + 59.0 * s,
+                13.0 * s,
+                LIGHTGRAY,
+                font,
+            );
 
             if self.started {
                 if owner == self.player {
-                    if ui_button(px + 10.0 * s, py + 76.0 * s, 158.0 * s, 34.0 * s, "+ Див. (50 Пром)", false, s, tap, font) {
+                    // 4 кнопки постановки в очередь строительства
+                    if ui_button(px + 10.0 * s, py + 70.0 * s, 80.0 * s, 30.0 * s, "+Гр.Ф", false, s, tap, font) {
+                        self.sim.queue_building(self.player, pid, BuildKind::CivFactory);
                         ui_hit = true;
-                        if self.sim.countries[self.player].treasury >= 50.0 && self.sim.countries[self.player].manpower >= 10.0 {
-                            self.sim.countries[self.player].treasury -= 50.0;
-                            self.sim.countries[self.player].manpower -= 10.0;
-                            self.sim.divisions.push(Division {
-                                owner: self.player,
-                                province: pid,
-                                hp: 100.0,
-                                org: 80.0,
-                                entrench: 0.0,
-                                moving_to: None,
-                                move_progress: 0.0,
-                            });
-                            self.sim.push_log(format!("Сформирована 1 див.: {}.", p_name));
-                        }
                     }
-                    if ui_button(px + 174.0 * s, py + 76.0 * s, 160.0 * s, 34.0 * s, "+ Завод (120 Пром)", false, s, tap, font) {
+                    if ui_button(px + 94.0 * s, py + 70.0 * s, 80.0 * s, 30.0 * s, "+Воен", false, s, tap, font) {
+                        self.sim.queue_building(self.player, pid, BuildKind::MilFactory);
                         ui_hit = true;
-                        if self.sim.countries[self.player].treasury >= 120.0 {
-                            self.sim.countries[self.player].treasury -= 120.0;
-                            self.sim.provinces[pid].factories += 1;
-                            self.sim.push_log(format!("Построен завод: {}.", p_name));
-                        }
+                    }
+                    if ui_button(px + 178.0 * s, py + 70.0 * s, 80.0 * s, 30.0 * s, "+Инфр", false, s, tap, font) {
+                        self.sim.queue_building(self.player, pid, BuildKind::Infrastructure);
+                        ui_hit = true;
+                    }
+                    if ui_button(px + 262.0 * s, py + 70.0 * s, 80.0 * s, 30.0 * s, "+Дот", false, s, tap, font) {
+                        self.sim.queue_building(self.player, pid, BuildKind::Fort);
+                        ui_hit = true;
+                    }
+
+                    if ui_button(px + 10.0 * s, py + 105.0 * s, 332.0 * s, 30.0 * s, "+ Дивизия (10к люд., 100 винт., 15 арт.)", false, s, tap, font) {
+                        self.sim.deploy_division(self.player, pid);
+                        ui_hit = true;
                     }
                     if ui_button(
                         px + 10.0 * s,
-                        py + 116.0 * s,
-                        324.0 * s,
-                        34.0 * s,
+                        py + 140.0 * s,
+                        332.0 * s,
+                        30.0 * s,
                         if self.order_mode { "ОТМЕНА ПРИКАЗА" } else { "ДВИЖЕНИЕ / АТАКА СОСЕДА" },
                         self.order_mode,
                         s,
@@ -535,14 +688,14 @@ impl GameState {
                 } else {
                     let at_war = self.sim.is_at_war(self.player, owner);
                     if !at_war {
-                        if ui_button(px + 10.0 * s, py + 92.0 * s, 324.0 * s, 40.0 * s, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
+                        if ui_button(px + 10.0 * s, py + 96.0 * s, 332.0 * s, 40.0 * s, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
                             ui_hit = true;
                             if self.sim.countries[self.player].pp >= 25.0 {
                                 self.sim.countries[self.player].pp -= 25.0;
                                 self.sim.declare_war(self.player, owner);
                             }
                         }
-                    } else if ui_button(px + 10.0 * s, py + 92.0 * s, 324.0 * s, 40.0 * s, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
+                    } else if ui_button(px + 10.0 * s, py + 96.0 * s, 332.0 * s, 40.0 * s, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
                         ui_hit = true;
                         if self.sim.countries[self.player].pp >= 50.0 {
                             self.sim.countries[self.player].pp -= 50.0;
@@ -603,7 +756,7 @@ fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, s: f32, 
     let bg = if active { Color::from_rgba(165, 128, 48, 245) } else { Color::from_rgba(40, 48, 60, 245) };
     draw_rectangle(x, y, w, h, bg);
     draw_rectangle_lines(x, y, w, h, 1.2 * s, if active { GOLD } else { GRAY });
-    draw_txt(label, x + 7.0 * s, y + h * 0.66, 14.5 * s, WHITE, font);
+    draw_txt(label, x + 7.0 * s, y + h * 0.66, 14.0 * s, WHITE, font);
     clicked
 }
 

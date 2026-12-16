@@ -1,12 +1,61 @@
 use crate::world_1910::*;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BuildKind {
+    CivFactory,
+    MilFactory,
+    Infrastructure,
+    Fort,
+}
+
+impl BuildKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            BuildKind::CivFactory => "Гражд. фабрика",
+            BuildKind::MilFactory => "Воен. завод",
+            BuildKind::Infrastructure => "Инфраструктура",
+            BuildKind::Fort => "Укрепления (Дот)",
+        }
+    }
+
+    pub fn cost(self) -> f32 {
+        match self {
+            BuildKind::CivFactory => 110.0,
+            BuildKind::MilFactory => 80.0,
+            BuildKind::Infrastructure => 55.0,
+            BuildKind::Fort => 45.0,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct BuildOrder {
+    pub province: usize,
+    pub kind: BuildKind,
+    pub progress: f32,
+    pub cost: f32,
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
     pub color: [u8; 3],
     pub manpower: f32,
-    pub treasury: f32,
     pub pp: f32,
+
+    // Склад снаряжения
+    pub rifles: f32,
+    pub artillery: f32,
+    pub support: f32,
+
+    // Производственные линии (число назначенных военных заводов)
+    pub line_rifles: u32,
+    pub line_artillery: u32,
+    pub line_support: u32,
+    pub prod_efficiency: f32,
+
+    // Очередь строительства
+    pub build_queue: Vec<BuildOrder>,
 }
 
 pub struct Province {
@@ -15,7 +64,10 @@ pub struct Province {
     pub lon: f32,
     pub lat: f32,
     pub region: u8,
-    pub factories: u32,
+    pub civ_factories: u32,
+    pub mil_factories: u32,
+    pub infrastructure: u8,
+    pub forts: u8,
     pub terrain: u8,
     pub neighbors: Vec<usize>,
 }
@@ -82,29 +134,49 @@ pub fn terrain_defense_bonus(t: u8) -> f32 {
 
 impl Sim {
     pub fn new() -> Self {
-        let countries: Vec<Country> = countries_1910()
+        let mut countries: Vec<Country> = countries_1910()
             .into_iter()
             .map(|c| Country {
                 tag: c.tag,
                 name: c.name,
                 color: c.color,
                 manpower: c.manpower,
-                treasury: c.treasury,
                 pp: 60.0,
+                rifles: (c.treasury * 1.4).max(160.0),
+                artillery: (c.treasury * 0.25).max(30.0),
+                support: (c.treasury * 0.3).max(40.0),
+                line_rifles: 0,
+                line_artillery: 0,
+                line_support: 0,
+                prod_efficiency: 0.55,
+                build_queue: Vec::new(),
             })
             .collect();
 
         let mut provinces: Vec<Province> = provinces_1910()
             .into_iter()
-            .map(|p| Province {
-                name: p.name,
-                owner: p.owner,
-                lon: p.lon,
-                lat: p.lat,
-                region: p.region,
-                factories: p.factories,
-                terrain: p.terrain,
-                neighbors: Vec::new(),
+            .map(|p| {
+                let total = p.factories.max(1);
+                let mil = (total * 2 / 5).max(if total >= 3 { 1 } else { 0 });
+                let civ = total.saturating_sub(mil).max(1);
+                let infra = match total {
+                    0..=1 => 1,
+                    2..=4 => 2,
+                    _ => 3,
+                };
+                Province {
+                    name: p.name,
+                    owner: p.owner,
+                    lon: p.lon,
+                    lat: p.lat,
+                    region: p.region,
+                    civ_factories: civ,
+                    mil_factories: mil,
+                    infrastructure: infra,
+                    forts: 0,
+                    terrain: p.terrain,
+                    neighbors: Vec::new(),
+                }
             })
             .collect();
 
@@ -119,9 +191,24 @@ impl Sim {
             }
         }
 
+        // Распределяем стартовые военные заводы по производственным линиям
+        let mut mil_totals = vec![0u32; countries.len()];
+        for p in &provinces {
+            mil_totals[p.owner] += p.mil_factories;
+        }
+        for (cid, &m) in mil_totals.iter().enumerate() {
+            let r = (m * 60 / 100).max(if m > 0 { 1 } else { 0 });
+            let a = (m.saturating_sub(r)) * 65 / 100;
+            let s = m.saturating_sub(r + a);
+            countries[cid].line_rifles = r;
+            countries[cid].line_artillery = a;
+            countries[cid].line_support = s;
+        }
+
         let mut divisions = Vec::new();
         for (pid, p) in provinces.iter().enumerate() {
-            let count = (p.factories / 3).max(1);
+            let total_fac = p.civ_factories + p.mil_factories;
+            let count = (total_fac / 3).max(1);
             for _ in 0..count {
                 divisions.push(Division {
                     owner: p.owner,
@@ -149,6 +236,154 @@ impl Sim {
             day: 1,
             hour: 0,
             map_dirty: false,
+        }
+    }
+
+    pub fn country_factories(&self, cid: usize) -> (u32, u32) {
+        let mut civ = 0u32;
+        let mut mil = 0u32;
+        for p in &self.provinces {
+            if p.owner == cid {
+                civ += p.civ_factories;
+                mil += p.mil_factories;
+            }
+        }
+        (civ, mil)
+    }
+
+    pub fn is_country_at_war(&self, cid: usize) -> bool {
+        self.wars.iter().any(|&(a, b)| a == cid || b == cid)
+    }
+
+    pub fn consumer_goods_civ(&self, cid: usize) -> u32 {
+        let (civ, mil) = self.country_factories(cid);
+        let rate = if self.is_country_at_war(cid) { 0.15 } else { 0.28 };
+        (((civ + mil) as f32 * rate).floor() as u32).min(civ.saturating_sub(1))
+    }
+
+    pub fn available_civ(&self, cid: usize) -> u32 {
+        let (civ, _) = self.country_factories(cid);
+        civ.saturating_sub(self.consumer_goods_civ(cid))
+    }
+
+    pub fn assigned_mil(&self, cid: usize) -> u32 {
+        let c = &self.countries[cid];
+        c.line_rifles + c.line_artillery + c.line_support
+    }
+
+    pub fn free_mil(&self, cid: usize) -> u32 {
+        let (_, mil) = self.country_factories(cid);
+        mil.saturating_sub(self.assigned_mil(cid))
+    }
+
+    pub fn clamp_prod_lines(&mut self, cid: usize) {
+        let (_, mil) = self.country_factories(cid);
+        let c = &mut self.countries[cid];
+        while c.line_rifles + c.line_artillery + c.line_support > mil {
+            if c.line_support > 0 {
+                c.line_support -= 1;
+            } else if c.line_artillery > 0 {
+                c.line_artillery -= 1;
+            } else if c.line_rifles > 0 {
+                c.line_rifles -= 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub fn adjust_prod_line(&mut self, cid: usize, line: u8, delta: i32) {
+        if delta > 0 {
+            if self.free_mil(cid) == 0 {
+                return;
+            }
+            let c = &mut self.countries[cid];
+            match line {
+                0 => c.line_rifles += 1,
+                1 => c.line_artillery += 1,
+                _ => c.line_support += 1,
+            }
+        } else if delta < 0 {
+            let c = &mut self.countries[cid];
+            match line {
+                0 if c.line_rifles > 0 => c.line_rifles -= 1,
+                1 if c.line_artillery > 0 => c.line_artillery -= 1,
+                2 if c.line_support > 0 => c.line_support -= 1,
+                _ => {}
+            }
+        }
+    }
+
+    pub fn queue_building(&mut self, cid: usize, pid: usize, kind: BuildKind) -> bool {
+        if self.provinces[pid].owner != cid {
+            return false;
+        }
+        let queued_same = self.countries[cid]
+            .build_queue
+            .iter()
+            .filter(|b| b.province == pid && b.kind == kind)
+            .count() as u8;
+
+        match kind {
+            BuildKind::Infrastructure if self.provinces[pid].infrastructure + queued_same >= 5 => {
+                self.push_log(format!("{}: инфраструктура уже макс. (5 ур.)", self.provinces[pid].name));
+                return false;
+            }
+            BuildKind::Fort if self.provinces[pid].forts + queued_same >= 5 => {
+                self.push_log(format!("{}: укрепления уже макс. (5 ур.)", self.provinces[pid].name));
+                return false;
+            }
+            _ => {}
+        }
+
+        if self.countries[cid].build_queue.len() >= 12 {
+            self.push_log("Очередь строительства заполнена (макс. 12).".to_string());
+            return false;
+        }
+
+        self.countries[cid].build_queue.push(BuildOrder {
+            province: pid,
+            kind,
+            progress: 0.0,
+            cost: kind.cost(),
+        });
+        self.push_log(format!(
+            "В очередь: {} ({})",
+            kind.label(),
+            self.provinces[pid].name
+        ));
+        true
+    }
+
+    pub fn cancel_building(&mut self, cid: usize, idx: usize) {
+        if idx < self.countries[cid].build_queue.len() {
+            self.countries[cid].build_queue.remove(idx);
+        }
+    }
+
+    pub fn deploy_division(&mut self, cid: usize, pid: usize) -> bool {
+        if self.provinces[pid].owner != cid {
+            return false;
+        }
+        let c = &mut self.countries[cid];
+        if c.manpower >= 10.0 && c.rifles >= 100.0 && c.artillery >= 15.0 {
+            c.manpower -= 10.0;
+            c.rifles -= 100.0;
+            c.artillery -= 15.0;
+            self.divisions.push(Division {
+                owner: cid,
+                province: pid,
+                hp: 100.0,
+                org: 80.0,
+                entrench: 0.0,
+                moving_to: None,
+                move_progress: 0.0,
+            });
+            self.push_log(format!("Сформирована 1 див.: {}.", self.provinces[pid].name));
+            true
+        } else {
+            self.push_log("Нужно: 10к люд., 100 винт., 15 арт.".to_string());
+            false
         }
     }
 
@@ -257,16 +492,18 @@ impl Sim {
             if !defenders.is_empty() {
                 let def_id = defenders[i % defenders.len()];
                 let terrain_mult = terrain_defense_bonus(self.provinces[target].terrain);
+                let fort_mult = 1.0 + self.provinces[target].forts as f32 * 0.12;
                 let entrench_mult = 1.0 + self.divisions[def_id].entrench * 0.05;
                 let att_power = 2.4 * (self.divisions[i].hp / 100.0);
-                let def_power = 2.2 * terrain_mult * entrench_mult * (self.divisions[def_id].hp / 100.0);
+                let def_power = 2.2 * terrain_mult * fort_mult * entrench_mult * (self.divisions[def_id].hp / 100.0);
 
                 org_dmg[def_id] += att_power;
                 hp_dmg[def_id] += att_power * 0.28;
                 org_dmg[i] += def_power;
                 hp_dmg[i] += def_power * 0.24;
             } else {
-                let speed = if target_owner == att_owner { 6.5 } else { 4.2 };
+                let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
+                let speed = (if target_owner == att_owner { 6.5 } else { 4.2 }) * infra_mult;
                 self.divisions[i].move_progress += speed;
             }
         }
@@ -317,6 +554,8 @@ impl Sim {
             let old_owner = self.provinces[pid].owner;
             if old_owner != new_owner {
                 self.provinces[pid].owner = new_owner;
+                self.countries[old_owner].build_queue.retain(|b| b.province != pid);
+                self.clamp_prod_lines(old_owner);
                 self.map_dirty = true;
                 let msg = format!(
                     "{:04}-{:02}-{:02}: {} захватила регион {}!",
@@ -332,23 +571,78 @@ impl Sim {
     }
 
     fn tick_day(&mut self, player: usize) {
-        let mut factories_by_country = vec![0u32; self.countries.len()];
-        for p in &self.provinces {
-            factories_by_country[p.owner] += p.factories;
+        let num_c = self.countries.len();
+        let mut completed_logs: Vec<String> = Vec::new();
+
+        for cid in 0..num_c {
+            self.clamp_prod_lines(cid);
+            let (civ, mil) = self.country_factories(cid);
+            let total_fac = (civ + mil) as f32;
+
+            // Политвласть, людские ресурсы и рост эффективности производства
+            {
+                let c = &mut self.countries[cid];
+                c.manpower += total_fac * 0.16;
+                c.pp = (c.pp + 0.65).min(500.0);
+                c.prod_efficiency = (c.prod_efficiency + 0.0025).min(1.0);
+
+                // Военное производство на склад
+                let eff = c.prod_efficiency;
+                c.rifles += c.line_rifles as f32 * 4.5 * eff;
+                c.artillery += c.line_artillery as f32 * 0.85 * eff;
+                c.support += c.line_support as f32 * 1.4 * eff;
+            }
+
+            // Очередь строительства (гражданские фабрики за вычетом ширпотреба)
+            let mut free_civ = self.available_civ(cid);
+            let mut finished: Vec<(usize, BuildKind)> = Vec::new();
+            let mut q = std::mem::take(&mut self.countries[cid].build_queue);
+            for order in &mut q {
+                if free_civ == 0 {
+                    break;
+                }
+                if self.provinces[order.province].owner != cid {
+                    continue;
+                }
+                let used = free_civ.min(15);
+                free_civ -= used;
+                let infra_bonus = 1.0 + self.provinces[order.province].infrastructure as f32 * 0.20;
+                order.progress += used as f32 * 0.55 * infra_bonus;
+                if order.progress >= order.cost {
+                    finished.push((order.province, order.kind));
+                }
+            }
+            q.retain(|o| o.progress < o.cost && self.provinces[o.province].owner == cid);
+            self.countries[cid].build_queue = q;
+
+            for (pid, kind) in finished {
+                let p = &mut self.provinces[pid];
+                match kind {
+                    BuildKind::CivFactory => p.civ_factories += 1,
+                    BuildKind::MilFactory => p.mil_factories += 1,
+                    BuildKind::Infrastructure => p.infrastructure = (p.infrastructure + 1).min(5),
+                    BuildKind::Fort => p.forts = (p.forts + 1).min(5),
+                }
+                if cid == player {
+                    completed_logs.push(format!(
+                        "{:04}-{:02}-{:02}: Построено — {} ({})",
+                        self.year, self.month, self.day, kind.label(), p.name
+                    ));
+                }
+            }
         }
-        for (cid, c) in self.countries.iter_mut().enumerate() {
-            let fac = factories_by_country[cid] as f32;
-            c.treasury += fac * 0.45;
-            c.manpower += fac * 0.18;
-            c.pp = (c.pp + 0.6).min(500.0);
+
+        for l in completed_logs {
+            self.push_log(l);
         }
 
         for d in &mut self.divisions {
             if d.moving_to.is_none() {
                 d.org = (d.org + 3.5).min(100.0);
-                if d.hp < 100.0 && self.countries[d.owner].manpower >= 0.5 {
+                if d.hp < 100.0 && self.countries[d.owner].manpower >= 0.5 && self.countries[d.owner].rifles >= 2.0 {
                     d.hp = (d.hp + 2.0).min(100.0);
                     self.countries[d.owner].manpower -= 0.2;
+                    self.countries[d.owner].rifles -= 2.0;
                 }
             }
         }
@@ -385,13 +679,47 @@ impl Sim {
     }
 
     fn run_ai(&mut self, player: usize) {
-        for cid in 0..self.countries.len() {
+        let num_c = self.countries.len();
+        for cid in 0..num_c {
             if cid == player {
                 continue;
             }
-            if self.countries[cid].treasury >= 90.0 && self.countries[cid].manpower >= 15.0 {
+            // ИИ распределяет свободные военные заводы
+            let free_m = self.free_mil(cid);
+            if free_m > 0 {
+                let c = &mut self.countries[cid];
+                if c.line_rifles <= c.line_artillery * 3 {
+                    c.line_rifles += free_m;
+                } else {
+                    c.line_artillery += free_m;
+                }
+            }
+            // ИИ ставит в очередь строительство
+            if self.countries[cid].build_queue.is_empty() {
                 if let Some(pid) = self.provinces.iter().position(|p| p.owner == cid) {
-                    self.countries[cid].treasury -= 60.0;
+                    let kind = if self.is_country_at_war(cid) {
+                        BuildKind::MilFactory
+                    } else if self.day % 2 == 0 {
+                        BuildKind::CivFactory
+                    } else {
+                        BuildKind::MilFactory
+                    };
+                    self.countries[cid].build_queue.push(BuildOrder {
+                        province: pid,
+                        kind,
+                        progress: 0.0,
+                        cost: kind.cost(),
+                    });
+                }
+            }
+            // ИИ формирует дивизии из склада
+            if self.countries[cid].rifles >= 140.0
+                && self.countries[cid].artillery >= 20.0
+                && self.countries[cid].manpower >= 15.0
+            {
+                if let Some(pid) = self.provinces.iter().position(|p| p.owner == cid) {
+                    self.countries[cid].rifles -= 100.0;
+                    self.countries[cid].artillery -= 15.0;
                     self.countries[cid].manpower -= 10.0;
                     self.divisions.push(Division {
                         owner: cid,
