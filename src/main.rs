@@ -399,13 +399,11 @@ impl GameState {
             let (px, py) = lonlat_to_pixel(p.lon, p.lat);
             let mut count = 0u32;
             let mut avg_org = 0.0f32;
-            let mut owner_tag = self.sim.countries[p.owner].tag;
             let mut owner_col = self.sim.countries[p.owner].color;
             for d in &self.sim.divisions {
                 if d.province == pid {
                     count += 1;
                     avg_org += d.org;
-                    owner_tag = self.sim.countries[d.owner].tag;
                     owner_col = self.sim.countries[d.owner].color;
                 }
             }
@@ -417,27 +415,24 @@ impl GameState {
                 }
                 if count > 0 {
                     let org = avg_org / count as f32;
-                    let bw = 44.0 * bs;
-                    let bh = 16.5 * bs;
-                    draw_rectangle(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, Color::from_rgba(20, 24, 30, 235));
+                    let bw = (22.0 + (count.min(6) as f32) * 3.5) * bs;
+                    let bh = 11.0 * bs;
+                    draw_rectangle(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, Color::from_rgba(18, 22, 28, 235));
                     draw_rectangle(
                         pos.x - bw * 0.5 + 1.0 * bs,
                         pos.y - bh * 0.5 + 1.0 * bs,
-                        4.5 * bs,
+                        5.0 * bs,
                         bh - 2.0 * bs,
                         Color::from_rgba(owner_col[0], owner_col[1], owner_col[2], 255),
                     );
                     draw_rectangle(
-                        pos.x - bw * 0.5 + 6.5 * bs,
-                        pos.y + bh * 0.5 - 3.2 * bs,
-                        (bw - 8.0 * bs) * (org / 100.0),
-                        2.2 * bs,
-                        Color::from_rgba(90, 220, 110, 255),
+                        pos.x - bw * 0.5 + 7.0 * bs,
+                        pos.y - bh * 0.5 + 2.2 * bs,
+                        (bw - 8.5 * bs) * (org / 100.0),
+                        bh - 4.4 * bs,
+                        Color::from_rgba(95, 220, 115, 240),
                     );
                     draw_rectangle_lines(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, 1.0 * bs, LIGHTGRAY);
-                    draw_txt(&format!("{} {}", owner_tag, count), pos.x - 14.5 * bs, pos.y + 3.0 * bs, 11.5 * bs, WHITE, font);
-                } else if self.zoom >= 1.9 {
-                    draw_circle(pos.x, pos.y, 1.8 * bs, Color::from_rgba(255, 255, 255, 130));
                 }
             }
         }
