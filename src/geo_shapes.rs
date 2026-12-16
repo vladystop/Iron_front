@@ -302,6 +302,8 @@ fn build_hatch_rgb(kind: BuildKind) -> [u8; 3] {
         BuildKind::MilFactory => [86, 224, 96],      // Зелёный (военный завод)
         BuildKind::Infrastructure => [76, 168, 255], // Синий (инфраструктура)
         BuildKind::Fort => [216, 226, 240],          // Стальной/светло-серый (бункер/дот)
+        BuildKind::Dockyard => [46, 214, 198],       // Бирюзовый (военная верфь)
+        BuildKind::Airbase => [186, 138, 248],       // Сиреневый (аэродром)
     }
 }
 

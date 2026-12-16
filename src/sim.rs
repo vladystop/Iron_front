@@ -8,6 +8,8 @@ pub enum BuildKind {
     MilFactory,
     Infrastructure,
     Fort,
+    Dockyard,
+    Airbase,
 }
 
 impl BuildKind {
@@ -17,6 +19,8 @@ impl BuildKind {
             BuildKind::MilFactory => "Воен. завод",
             BuildKind::Infrastructure => "Инфраструктура",
             BuildKind::Fort => "Укрепления (Дот)",
+            BuildKind::Dockyard => "Военная верфь",
+            BuildKind::Airbase => "Аэродром",
         }
     }
 
@@ -26,6 +30,8 @@ impl BuildKind {
             BuildKind::MilFactory => "Воен. зав.",
             BuildKind::Infrastructure => "Инфр.",
             BuildKind::Fort => "Дот",
+            BuildKind::Dockyard => "Верфь",
+            BuildKind::Airbase => "Аэродром",
         }
     }
 
@@ -35,11 +41,16 @@ impl BuildKind {
             BuildKind::MilFactory => 7200.0,
             BuildKind::Infrastructure => 4500.0,
             BuildKind::Fort => 1500.0,
+            BuildKind::Dockyard => 6400.0,
+            BuildKind::Airbase => 3200.0,
         }
     }
 
     pub fn uses_factory_slot(self) -> bool {
-        matches!(self, BuildKind::CivFactory | BuildKind::MilFactory)
+        matches!(
+            self,
+            BuildKind::CivFactory | BuildKind::MilFactory | BuildKind::Dockyard
+        )
     }
 }
 
@@ -52,28 +63,199 @@ pub struct BuildOrder {
     pub cost: f32,
 }
 
+#[derive(Clone)]
+pub struct DivisionTemplate {
+    pub name: &'static str,
+    pub inf: u8,     // Пехотные батальоны
+    pub cav: u8,     // Кавалерийские эскадроны
+    pub art: u8,     // Артиллерийские дивизионы
+    pub eng: u8,     // Сапёрные роты
+    pub soft_attack: f32,
+    pub defense: f32,
+    pub breakthrough: f32,
+    pub max_org: f32,
+    pub speed: f32,
+    pub req_manpower: f32,
+    pub req_rifles: f32,
+    pub req_artillery: f32,
+    pub req_support: f32,
+    pub train_days: f32,
+}
+
+impl DivisionTemplate {
+    pub fn from_counts(name: &'static str, inf: u8, cav: u8, art: u8, eng: u8) -> Self {
+        let b_total = (inf + cav + art + eng).max(1) as f32;
+        let soft_attack = inf as f32 * 5.2 + cav as f32 * 4.2 + art as f32 * 13.5 + eng as f32 * 1.5;
+        let defense = inf as f32 * 9.5 + cav as f32 * 5.5 + art as f32 * 4.0 + eng as f32 * 8.0;
+        let breakthrough = inf as f32 * 3.0 + cav as f32 * 7.8 + art as f32 * 6.5 + eng as f32 * 3.2;
+        let org_sum = inf as f32 * 65.0 + cav as f32 * 72.0 + art as f32 * 22.0 + eng as f32 * 40.0;
+        let max_org = (org_sum / b_total).clamp(32.0, 95.0);
+        let speed = if art > 0 {
+            4.2
+        } else if cav > inf {
+            7.4
+        } else {
+            5.0
+        };
+        let req_manpower = inf as f32 * 1.5 + cav as f32 * 1.2 + art as f32 * 0.8 + eng as f32 * 0.5;
+        let req_rifles = inf as f32 * 20.0 + cav as f32 * 16.0 + eng as f32 * 8.0;
+        let req_artillery = art as f32 * 10.0;
+        let req_support = eng as f32 * 12.0 + art as f32 * 2.0;
+        let train_days = (22.0 + b_total * 4.5).round();
+
+        Self {
+            name,
+            inf,
+            cav,
+            art,
+            eng,
+            soft_attack,
+            defense,
+            breakthrough,
+            max_org,
+            speed,
+            req_manpower,
+            req_rifles,
+            req_artillery,
+            req_support,
+            train_days,
+        }
+    }
+
+    pub fn recompute(&mut self) {
+        let updated = Self::from_counts(self.name, self.inf, self.cav, self.art, self.eng);
+        *self = updated;
+    }
+}
+
+#[derive(Clone)]
+pub struct TrainingOrder {
+    pub template_idx: usize,
+    pub deploy_province: usize,
+    pub count: u32,
+    pub progress: f32,
+    pub equipped: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipKind {
+    Destroyer,
+    Cruiser,
+    Battleship,
+}
+
+impl ShipKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            ShipKind::Destroyer => "Эсминец",
+            ShipKind::Cruiser => "Крейсер",
+            ShipKind::Battleship => "Дредноут",
+        }
+    }
+
+    pub fn cost(self) -> f32 {
+        match self {
+            ShipKind::Destroyer => 1800.0,
+            ShipKind::Cruiser => 4200.0,
+            ShipKind::Battleship => 9500.0,
+        }
+    }
+
+    pub fn manpower(self) -> f32 {
+        match self {
+            ShipKind::Destroyer => 1.0,
+            ShipKind::Cruiser => 2.5,
+            ShipKind::Battleship => 5.0,
+        }
+    }
+
+    pub fn power(self) -> f32 {
+        match self {
+            ShipKind::Destroyer => 8.0,
+            ShipKind::Cruiser => 22.0,
+            ShipKind::Battleship => 56.0,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct NavalOrder {
+    pub kind: ShipKind,
+    pub count: u32,
+    pub progress: f32,
+    pub cost: f32,
+}
+
+pub struct Fleet {
+    pub owner: usize,
+    pub port_province: usize,
+    pub destroyers: u32,
+    pub cruisers: u32,
+    pub battleships: u32,
+    pub patrol_active: bool,
+}
+
+impl Fleet {
+    pub fn total_ships(&self) -> u32 {
+        self.destroyers + self.cruisers + self.battleships
+    }
+
+    pub fn naval_power(&self) -> f32 {
+        self.destroyers as f32 * ShipKind::Destroyer.power()
+            + self.cruisers as f32 * ShipKind::Cruiser.power()
+            + self.battleships as f32 * ShipKind::Battleship.power()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AirMission {
+    Standby,
+    AirSuperiority,
+    CloseAirSupport,
+}
+
+impl AirMission {
+    pub fn label(self) -> &'static str {
+        match self {
+            AirMission::Standby => "В ангарах",
+            AirMission::AirSuperiority => "Господство",
+            AirMission::CloseAirSupport => "Штурмовка",
+        }
+    }
+}
+
+pub struct AirWing {
+    pub owner: usize,
+    pub province: usize,
+    pub mission: AirMission,
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
     pub color: [u8; 3],
     pub manpower: f32,
     pub pp: f32,
+    pub army_xp: f32,
 
-    // Склад снаряжения
     pub rifles: f32,
     pub artillery: f32,
     pub support: f32,
+    pub planes: f32,
 
-    // Производственные линии (число назначенных военных заводов и их эффективность 0.2..1.0)
     pub line_rifles: u32,
     pub line_artillery: u32,
     pub line_support: u32,
+    pub line_planes: u32,
     pub eff_rifles: f32,
     pub eff_artillery: f32,
     pub eff_support: f32,
+    pub eff_planes: f32,
 
-    // Очередь строительства (до 64 позиций)
     pub build_queue: Vec<BuildOrder>,
+    pub templates: Vec<DivisionTemplate>,
+    pub train_queue: Vec<TrainingOrder>,
+    pub naval_queue: Vec<NavalOrder>,
 }
 
 pub struct Province {
@@ -84,10 +266,14 @@ pub struct Province {
     pub region: u8,
     pub civ_factories: u32,
     pub mil_factories: u32,
+    pub dockyards: u32,
+    pub airbase: u8,
     pub max_slots: u32,
-    pub bonus_slots: u32, // Задел под будущую индустриализацию и фокусы
+    pub bonus_slots: u32,
     pub infrastructure: u8,
     pub forts: u8,
+    pub coastal: bool,
+    pub supplied: bool,
     pub terrain: u8,
     pub neighbors: Vec<usize>,
 }
@@ -98,16 +284,18 @@ impl Province {
     }
 
     pub fn used_slots(&self) -> u32 {
-        self.civ_factories + self.mil_factories
+        self.civ_factories + self.mil_factories + self.dockyards
     }
 }
 
 pub struct Division {
     pub owner: usize,
+    pub template_idx: usize,
     pub province: usize,
     pub hp: f32,
     pub org: f32,
     pub entrench: f32,
+    pub supplied: bool,
     pub moving_to: Option<usize>,
     pub move_progress: f32,
 }
@@ -116,6 +304,8 @@ pub struct Sim {
     pub countries: Vec<Country>,
     pub provinces: Vec<Province>,
     pub divisions: Vec<Division>,
+    pub fleets: Vec<Fleet>,
+    pub air_wings: Vec<AirWing>,
     pub wars: Vec<(usize, usize)>,
     pub events: Vec<(HistEventDef, bool)>,
     pub logs: Vec<String>,
@@ -174,9 +364,16 @@ pub fn slot_category(slots: u32) -> &'static str {
     }
 }
 
+fn default_templates() -> Vec<DivisionTemplate> {
+    vec![
+        DivisionTemplate::from_counts("Пехотная дивизия", 6, 0, 1, 0),
+        DivisionTemplate::from_counts("Кавалерийский корпус", 0, 5, 1, 0),
+        DivisionTemplate::from_counts("Ударная гвардия", 7, 0, 2, 1),
+    ]
+}
+
 fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, terrain: u8, start_used: u32) -> u32 {
     let slots = match region {
-        // Европа и Британские острова — развитая промышленная база
         2 | 3 => match fac {
             7.. => 12,
             6 => 10,
@@ -185,7 +382,6 @@ fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, ter
             3 => 6,
             _ => if terrain <= 1 { 4 } else { 3 },
         },
-        // Северная Америка и Карибы
         0 => {
             if owner == 7 && lat > 24.0 && lat < 55.0 {
                 match fac {
@@ -207,14 +403,12 @@ fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, ter
                 2
             }
         }
-        // Япония
         7 => match fac {
             6.. => 10,
             4..=5 => 8,
             3 => 6,
             _ => 4,
         },
-        // Азия (развитые центры Китая/Индии/Кавказа vs слаборазвитые Сибирь/Средняя Азия/Тибет/пустыни)
         6 => {
             if lat >= 58.0 && lon >= 60.0 {
                 2
@@ -230,28 +424,24 @@ fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, ter
                 }
             }
         }
-        // Африка и Мадагаскар (колонии с малым числом ячеек)
         4 | 5 => match fac {
             4.. => 5,
             3 => 4,
             2 => if terrain <= 2 { 3 } else { 2 },
             _ => if terrain == 3 { 1 } else { 2 },
         },
-        // Южная Америка
         1 => match fac {
             5.. => 8,
             3..=4 => 5,
             2 => 3,
             _ => 2,
         },
-        // Австралия и Новая Зеландия
         9 | 10 => match fac {
             4.. => 7,
             3 => 6,
             2 => if terrain == 3 { 3 } else { 4 },
             _ => 2,
         },
-        // Острова Океании и Ост-Индия
         _ => match fac {
             3.. => 4,
             2 => 3,
@@ -271,16 +461,23 @@ impl Sim {
                 color: c.color,
                 manpower: c.manpower,
                 pp: 60.0,
-                rifles: (c.treasury * 1.4).max(160.0),
-                artillery: (c.treasury * 0.25).max(30.0),
-                support: (c.treasury * 0.3).max(40.0),
+                army_xp: 25.0,
+                rifles: (c.treasury * 1.6).max(200.0),
+                artillery: (c.treasury * 0.30).max(35.0),
+                support: (c.treasury * 0.32).max(40.0),
+                planes: if c.treasury >= 240.0 { 16.0 } else if c.treasury >= 140.0 { 6.0 } else { 0.0 },
                 line_rifles: 0,
                 line_artillery: 0,
                 line_support: 0,
+                line_planes: 0,
                 eff_rifles: 0.55,
                 eff_artillery: 0.50,
                 eff_support: 0.50,
+                eff_planes: 0.35,
                 build_queue: Vec::new(),
+                templates: default_templates(),
+                train_queue: Vec::new(),
+                naval_queue: Vec::new(),
             })
             .collect();
 
@@ -295,6 +492,7 @@ impl Sim {
                     2..=4 => 2,
                     _ => 3,
                 };
+                let airbase = if total >= 6 { 2 } else if total >= 4 { 1 } else { 0 };
                 let max_slots = initial_max_slots(
                     p.owner,
                     p.lon,
@@ -312,18 +510,62 @@ impl Sim {
                     region: p.region,
                     civ_factories: civ,
                     mil_factories: mil,
+                    dockyards: 0,
+                    airbase,
                     max_slots,
                     bonus_slots: 0,
                     infrastructure: infra,
                     forts: 0,
+                    coastal: false,
+                    supplied: true,
                     terrain: p.terrain,
                     neighbors: Vec::new(),
                 }
             })
             .collect();
 
-        // У каждой державы в её крупнейшем регионе гарантированно есть хотя бы 1 свободная ячейка для развития
+        for (a, b) in province_links() {
+            if a < provinces.len() && b < provinces.len() {
+                if !provinces[a].neighbors.contains(&b) {
+                    provinces[a].neighbors.push(b);
+                }
+                if !provinces[b].neighbors.contains(&a) {
+                    provinces[b].neighbors.push(a);
+                }
+                let dlon = (provinces[a].lon - provinces[b].lon).abs();
+                let dlat = (provinces[a].lat - provinces[b].lat).abs();
+                if provinces[a].region != provinces[b].region || dlon > 12.0 || dlat > 10.0 {
+                    provinces[a].coastal = true;
+                    provinces[b].coastal = true;
+                }
+            }
+        }
+
         for cid in 0..countries.len() {
+            let best_port = provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid && p.coastal)
+                .max_by_key(|(_, p)| p.used_slots())
+                .map(|(i, _)| i);
+
+            if let Some(pid) = best_port {
+                let start_docks = match cid {
+                    4 => 4,
+                    1 | 7 | 8 => 3,
+                    0 | 3 | 6 | 2 => 2,
+                    5 | 10 | 11 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 39 => 1,
+                    _ => 0,
+                };
+                if start_docks > 0 {
+                    provinces[pid].dockyards = start_docks;
+                    let min_cap = provinces[pid].used_slots() + 1;
+                    if provinces[pid].max_slots < min_cap {
+                        provinces[pid].max_slots = min_cap;
+                    }
+                }
+            }
+
             let best_pid = provinces
                 .iter()
                 .enumerate()
@@ -338,54 +580,99 @@ impl Sim {
             }
         }
 
-        for (a, b) in province_links() {
-            if a < provinces.len() && b < provinces.len() {
-                if !provinces[a].neighbors.contains(&b) {
-                    provinces[a].neighbors.push(b);
-                }
-                if !provinces[b].neighbors.contains(&a) {
-                    provinces[b].neighbors.push(a);
-                }
-            }
-        }
-
-        // Распределяем стартовые военные заводы по линиям производства
         let mut mil_totals = vec![0u32; countries.len()];
         for p in &provinces {
             mil_totals[p.owner] += p.mil_factories;
         }
         for (cid, &m) in mil_totals.iter().enumerate() {
-            let r = (m * 60 / 100).max(if m > 0 { 1 } else { 0 });
-            let a = (m.saturating_sub(r)) * 65 / 100;
-            let s = m.saturating_sub(r + a);
+            let p_line = if m >= 10 { 1 } else { 0 };
+            let rem = m.saturating_sub(p_line);
+            let r = (rem * 60 / 100).max(if rem > 0 { 1 } else { 0 });
+            let a = (rem.saturating_sub(r)) * 65 / 100;
+            let s = rem.saturating_sub(r + a);
             countries[cid].line_rifles = r;
             countries[cid].line_artillery = a;
             countries[cid].line_support = s;
+            countries[cid].line_planes = p_line;
         }
 
         let mut divisions = Vec::new();
         for (pid, p) in provinces.iter().enumerate() {
             let total_fac = p.civ_factories + p.mil_factories;
             let count = (total_fac / 3).max(1);
+            let tpl = if p.terrain == 3 || (p.terrain == 0 && total_fac <= 2) { 1 } else { 0 };
+            let max_org = countries[p.owner].templates[tpl].max_org;
             for _ in 0..count {
                 divisions.push(Division {
                     owner: p.owner,
+                    template_idx: tpl,
                     province: pid,
                     hp: 100.0,
-                    org: 100.0,
+                    org: max_org,
                     entrench: 4.0,
+                    supplied: true,
                     moving_to: None,
                     move_progress: 0.0,
                 });
             }
         }
 
+        let mut fleets = Vec::new();
+        for cid in 0..countries.len() {
+            let port = provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid && p.coastal)
+                .max_by_key(|(_, p)| p.dockyards * 10 + p.used_slots())
+                .map(|(i, _)| i);
+            if let Some(pid) = port {
+                let (dd, ca, bb) = match cid {
+                    4 => (16, 10, 6),
+                    1 => (10, 6, 4),
+                    7 => (8, 5, 3),
+                    3 | 8 => (7, 4, 2),
+                    0 | 6 | 2 => (5, 3, 2),
+                    5 | 10 | 11 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 39 => (3, 1, 0),
+                    _ => (0, 0, 0),
+                };
+                if dd + ca + bb > 0 {
+                    fleets.push(Fleet {
+                        owner: cid,
+                        port_province: pid,
+                        destroyers: dd,
+                        cruisers: ca,
+                        battleships: bb,
+                        patrol_active: true,
+                    });
+                }
+            }
+        }
+
+        let mut air_wings = Vec::new();
+        for cid in [0usize, 1, 2, 3, 4, 6, 7, 8] {
+            if let Some(pid) = provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid && p.airbase > 0)
+                .max_by_key(|(_, p)| p.airbase)
+                .map(|(i, _)| i)
+            {
+                air_wings.push(AirWing {
+                    owner: cid,
+                    province: pid,
+                    mission: AirMission::AirSuperiority,
+                });
+            }
+        }
+
         let events = historical_events().into_iter().map(|e| (e, false)).collect();
 
-        Self {
+        let mut sim = Self {
             countries,
             provinces,
             divisions,
+            fleets,
+            air_wings,
             wars: Vec::new(),
             events,
             logs: vec!["1910-01-01: Мир замер в ожидании грядущей бури.".to_string()],
@@ -394,7 +681,9 @@ impl Sim {
             day: 1,
             hour: 0,
             map_dirty: false,
-        }
+        };
+        sim.recompute_supply();
+        sim
     }
 
     pub fn country_factories(&self, cid: usize) -> (u32, u32) {
@@ -407,6 +696,14 @@ impl Sim {
             }
         }
         (civ, mil)
+    }
+
+    pub fn country_dockyards(&self, cid: usize) -> u32 {
+        self.provinces
+            .iter()
+            .filter(|p| p.owner == cid)
+            .map(|p| p.dockyards)
+            .sum()
     }
 
     pub fn is_country_at_war(&self, cid: usize) -> bool {
@@ -426,7 +723,7 @@ impl Sim {
 
     pub fn assigned_mil(&self, cid: usize) -> u32 {
         let c = &self.countries[cid];
-        c.line_rifles + c.line_artillery + c.line_support
+        c.line_rifles + c.line_artillery + c.line_support + c.line_planes
     }
 
     pub fn free_mil(&self, cid: usize) -> u32 {
@@ -437,8 +734,10 @@ impl Sim {
     pub fn clamp_prod_lines(&mut self, cid: usize) {
         let (_, mil) = self.country_factories(cid);
         let c = &mut self.countries[cid];
-        while c.line_rifles + c.line_artillery + c.line_support > mil {
-            if c.line_support > 0 {
+        while c.line_rifles + c.line_artillery + c.line_support + c.line_planes > mil {
+            if c.line_planes > 0 {
+                c.line_planes -= 1;
+            } else if c.line_support > 0 {
                 c.line_support -= 1;
             } else if c.line_artillery > 0 {
                 c.line_artillery -= 1;
@@ -460,7 +759,8 @@ impl Sim {
             let (assigned, eff) = match line {
                 0 => (&mut c.line_rifles, &mut c.eff_rifles),
                 1 => (&mut c.line_artillery, &mut c.eff_artillery),
-                _ => (&mut c.line_support, &mut c.eff_support),
+                2 => (&mut c.line_support, &mut c.eff_support),
+                _ => (&mut c.line_planes, &mut c.eff_planes),
             };
             let old = *assigned as f32;
             let add = can_add as f32;
@@ -472,7 +772,8 @@ impl Sim {
             match line {
                 0 => c.line_rifles = c.line_rifles.saturating_sub(want_sub),
                 1 => c.line_artillery = c.line_artillery.saturating_sub(want_sub),
-                _ => c.line_support = c.line_support.saturating_sub(want_sub),
+                2 => c.line_support = c.line_support.saturating_sub(want_sub),
+                _ => c.line_planes = c.line_planes.saturating_sub(want_sub),
             }
         }
     }
@@ -528,6 +829,11 @@ impl Sim {
             return false;
         }
 
+        if kind == BuildKind::Dockyard && !self.provinces[pid].coastal {
+            self.push_log(format!("{}: верфь можно строить только у моря!", self.provinces[pid].name));
+            return false;
+        }
+
         if kind.uses_factory_slot() && self.free_building_slots(cid, pid) == 0 {
             let p = &self.provinces[pid];
             let cap = p.total_slots();
@@ -549,10 +855,13 @@ impl Sim {
                 self.push_log(format!("{}: укрепления уже макс. (5 ур.)", self.provinces[pid].name));
                 return false;
             }
+            BuildKind::Airbase if self.provinces[pid].airbase + queued_same >= 5 => {
+                self.push_log(format!("{}: аэродром уже макс. (5 ур.)", self.provinces[pid].name));
+                return false;
+            }
             _ => {}
         }
 
-        // Как в HoI4: если в этом регионе уже строится такой же тип — увеличиваем счётчик в той же строке!
         if let Some(existing) = self.countries[cid]
             .build_queue
             .iter_mut()
@@ -629,30 +938,304 @@ impl Sim {
         }
     }
 
-    pub fn deploy_division(&mut self, cid: usize, pid: usize) -> bool {
-        if self.provinces[pid].owner != cid {
+    // ===== АРМИЯ: ШАБЛОНЫ, ОБУЧЕНИЕ И СНАБЖЕНИЕ =====
+    pub fn edit_template_battalion(&mut self, cid: usize, tpl_idx: usize, kind: u8, delta: i32) -> bool {
+        let c = &mut self.countries[cid];
+        if tpl_idx >= c.templates.len() {
             return false;
         }
-        let c = &mut self.countries[cid];
-        if c.manpower >= 10.0 && c.rifles >= 100.0 && c.artillery >= 15.0 {
-            c.manpower -= 10.0;
-            c.rifles -= 100.0;
-            c.artillery -= 15.0;
-            self.divisions.push(Division {
-                owner: cid,
-                province: pid,
-                hp: 100.0,
-                org: 80.0,
-                entrench: 0.0,
-                moving_to: None,
-                move_progress: 0.0,
-            });
-            self.push_log(format!("Сформирована 1 див.: {}.", self.provinces[pid].name));
+        if delta > 0 {
+            if c.army_xp < 5.0 {
+                self.push_log("Нужно 5 опыта армии для добавления батальона!".to_string());
+                return false;
+            }
+            let t = &mut c.templates[tpl_idx];
+            if t.inf + t.cav + t.art + t.eng >= 12 {
+                self.push_log("Максимум 12 батальонов в шаблоне!".to_string());
+                return false;
+            }
+            match kind {
+                0 => t.inf += 1,
+                1 => t.cav += 1,
+                2 => t.art += 1,
+                _ => {
+                    if t.eng >= 2 {
+                        self.push_log("Максимум 2 сапёрные роты!".to_string());
+                        return false;
+                    }
+                    t.eng += 1;
+                }
+            }
+            t.recompute();
+            c.army_xp -= 5.0;
+            true
+        } else if delta < 0 {
+            let t = &mut c.templates[tpl_idx];
+            if t.inf + t.cav + t.art + t.eng <= 2 {
+                return false;
+            }
+            match kind {
+                0 if t.inf > 0 => t.inf -= 1,
+                1 if t.cav > 0 => t.cav -= 1,
+                2 if t.art > 0 => t.art -= 1,
+                3 if t.eng > 0 => t.eng -= 1,
+                _ => return false,
+            }
+            t.recompute();
             true
         } else {
-            self.push_log("Нужно: 10к люд., 100 винт., 15 арт.".to_string());
             false
         }
+    }
+
+    pub fn queue_division_training(&mut self, cid: usize, tpl_idx: usize, deploy_pid: usize) -> bool {
+        if self.provinces[deploy_pid].owner != cid {
+            self.push_log("Выберите свой регион для развёртывания!".to_string());
+            return false;
+        }
+        if tpl_idx >= self.countries[cid].templates.len() {
+            return false;
+        }
+        if let Some(existing) = self.countries[cid]
+            .train_queue
+            .iter_mut()
+            .find(|o| o.template_idx == tpl_idx && o.deploy_province == deploy_pid)
+        {
+            existing.count += 1;
+            let cnt = existing.count;
+            let tname = self.countries[cid].templates[tpl_idx].name;
+            self.push_log(format!("Обучение: {} x{}", tname, cnt));
+            return true;
+        }
+        if self.countries[cid].train_queue.len() >= 12 {
+            self.push_log("Очередь обучения заполнена (макс. 12).".to_string());
+            return false;
+        }
+        let tname = self.countries[cid].templates[tpl_idx].name;
+        let pname = self.provinces[deploy_pid].name;
+        self.countries[cid].train_queue.push(TrainingOrder {
+            template_idx: tpl_idx,
+            deploy_province: deploy_pid,
+            count: 1,
+            progress: 0.0,
+            equipped: false,
+        });
+        self.push_log(format!("Начато обучение: {} -> {}", tname, pname));
+        true
+    }
+
+    pub fn cancel_training(&mut self, cid: usize, idx: usize) {
+        if idx >= self.countries[cid].train_queue.len() {
+            return;
+        }
+        let ord = self.countries[cid].train_queue.remove(idx);
+        if ord.equipped {
+            let t = self.countries[cid].templates[ord.template_idx].clone();
+            let c = &mut self.countries[cid];
+            c.manpower += t.req_manpower;
+            c.rifles += t.req_rifles;
+            c.artillery += t.req_artillery;
+            c.support += t.req_support;
+        }
+    }
+
+    pub fn recompute_supply(&mut self) {
+        let num_p = self.provinces.len();
+        let num_c = self.countries.len();
+        for p in &mut self.provinces {
+            p.supplied = false;
+        }
+
+        let mut capitals = vec![None; num_c];
+        for (pid, p) in self.provinces.iter().enumerate() {
+            let score = p.used_slots() * 10 + p.infrastructure as u32;
+            match capitals[p.owner] {
+                None => capitals[p.owner] = Some((pid, score)),
+                Some((_, best_s)) if score > best_s => capitals[p.owner] = Some((pid, score)),
+                _ => {}
+            }
+        }
+
+        let mut q = Vec::new();
+        for cid in 0..num_c {
+            if let Some((cap, _)) = capitals[cid] {
+                self.provinces[cap].supplied = true;
+                q.push(cap);
+            }
+        }
+
+        let mut head = 0;
+        while head < q.len() {
+            let u = q[head];
+            head += 1;
+            let own = self.provinces[u].owner;
+            for idx in 0..self.provinces[u].neighbors.len() {
+                let v = self.provinces[u].neighbors[idx];
+                if self.provinces[v].owner == own && !self.provinces[v].supplied {
+                    self.provinces[v].supplied = true;
+                    q.push(v);
+                }
+            }
+        }
+
+        for cid in 0..num_c {
+            let has_sea_supply = self
+                .provinces
+                .iter()
+                .any(|p| p.owner == cid && p.coastal && p.supplied);
+            if has_sea_supply {
+                let mut sea_q = Vec::new();
+                for (pid, p) in self.provinces.iter_mut().enumerate() {
+                    if p.owner == cid && p.coastal && !p.supplied {
+                        p.supplied = true;
+                        sea_q.push(pid);
+                    }
+                }
+                let mut sh = 0;
+                while sh < sea_q.len() {
+                    let u = sea_q[sh];
+                    sh += 1;
+                    for idx in 0..self.provinces[u].neighbors.len() {
+                        let v = self.provinces[u].neighbors[idx];
+                        if self.provinces[v].owner == cid && !self.provinces[v].supplied {
+                            self.provinces[v].supplied = true;
+                            sea_q.push(v);
+                        }
+                    }
+                }
+            }
+        }
+
+        for d in &mut self.divisions {
+            if d.province < num_p {
+                d.supplied = self.provinces[d.province].supplied;
+            }
+        }
+    }
+
+    // ===== ФЛОТ И АВИАЦИЯ =====
+    pub fn queue_ship(&mut self, cid: usize, kind: ShipKind) -> bool {
+        if self.country_dockyards(cid) == 0 {
+            self.push_log("Нет военных верфей! Постройте верфь в прибрежном регионе.".to_string());
+            return false;
+        }
+        if let Some(existing) = self.countries[cid]
+            .naval_queue
+            .iter_mut()
+            .find(|o| o.kind == kind)
+        {
+            existing.count += 1;
+            let cnt = existing.count;
+            self.push_log(format!("Верфи: заложен {} (всего x{})", kind.label(), cnt));
+            return true;
+        }
+        if self.countries[cid].naval_queue.len() >= 8 {
+            return false;
+        }
+        self.countries[cid].naval_queue.push(NavalOrder {
+            kind,
+            count: 1,
+            progress: 0.0,
+            cost: kind.cost(),
+        });
+        self.push_log(format!("Верфи: заложен {}", kind.label()));
+        true
+    }
+
+    pub fn cancel_ship(&mut self, cid: usize, idx: usize) {
+        if idx < self.countries[cid].naval_queue.len() {
+            self.countries[cid].naval_queue.remove(idx);
+        }
+    }
+
+    pub fn toggle_fleet_patrol(&mut self, cid: usize, fleet_idx: usize) {
+        if let Some(f) = self.fleets.iter_mut().filter(|f| f.owner == cid).nth(fleet_idx) {
+            f.patrol_active = !f.patrol_active;
+        }
+    }
+
+    pub fn country_naval_supremacy(&self, cid: usize) -> f32 {
+        self.fleets
+            .iter()
+            .filter(|f| f.owner == cid && f.patrol_active)
+            .map(|f| f.naval_power())
+            .sum()
+    }
+
+    pub fn deploy_air_wing(&mut self, cid: usize, pid: usize) -> bool {
+        if self.provinces[pid].owner != cid {
+            self.push_log("Авиазвено можно разместить только в своём регионе!".to_string());
+            return false;
+        }
+        if self.provinces[pid].airbase == 0 {
+            self.push_log(format!("{}: сначала постройте аэродром!", self.provinces[pid].name));
+            return false;
+        }
+        let wings_here = self.air_wings.iter().filter(|w| w.province == pid).count() as u8;
+        if wings_here >= self.provinces[pid].airbase {
+            self.push_log(format!("{}: лимит аэродрома ({} зв.)", self.provinces[pid].name, self.provinces[pid].airbase));
+            return false;
+        }
+        if self.countries[cid].planes < 20.0 || self.countries[cid].manpower < 1.0 {
+            self.push_log("Нужно: 20 аэропланов и 1к люд.".to_string());
+            return false;
+        }
+        self.countries[cid].planes -= 20.0;
+        self.countries[cid].manpower -= 1.0;
+        self.air_wings.push(AirWing {
+            owner: cid,
+            province: pid,
+            mission: AirMission::AirSuperiority,
+        });
+        self.push_log(format!("Развёрнуто авиазвено (20 сам.): {}", self.provinces[pid].name));
+        true
+    }
+
+    pub fn cycle_air_mission(&mut self, cid: usize, wing_idx: usize) {
+        if let Some(w) = self.air_wings.iter_mut().filter(|w| w.owner == cid).nth(wing_idx) {
+            w.mission = match w.mission {
+                AirMission::AirSuperiority => AirMission::CloseAirSupport,
+                AirMission::CloseAirSupport => AirMission::Standby,
+                AirMission::Standby => AirMission::AirSuperiority,
+            };
+        }
+    }
+
+    pub fn rebase_air_wing(&mut self, cid: usize, wing_idx: usize, target_pid: usize) -> bool {
+        if self.provinces[target_pid].owner != cid || self.provinces[target_pid].airbase == 0 {
+            self.push_log("Выберите свой регион с аэродромом!".to_string());
+            return false;
+        }
+        let wings_here = self.air_wings.iter().filter(|w| w.province == target_pid).count() as u8;
+        if wings_here >= self.provinces[target_pid].airbase {
+            self.push_log("На целевом аэродроме нет свободных ангаров!".to_string());
+            return false;
+        }
+        if let Some(w) = self.air_wings.iter_mut().filter(|w| w.owner == cid).nth(wing_idx) {
+            w.province = target_pid;
+            self.push_log(format!("Авиазвено перебазировано: {}", self.provinces[target_pid].name));
+            return true;
+        }
+        false
+    }
+
+    pub fn air_support_for_province(&self, owner: usize, pid: usize) -> (f32, f32) {
+        let mut cas = 0.0f32;
+        let mut sup = 0.0f32;
+        for w in &self.air_wings {
+            if w.owner != owner || w.mission == AirMission::Standby {
+                continue;
+            }
+            let in_range = w.province == pid || self.provinces[w.province].neighbors.contains(&pid);
+            if in_range {
+                match w.mission {
+                    AirMission::CloseAirSupport => cas += 0.14,
+                    AirMission::AirSuperiority => sup += 0.10,
+                    AirMission::Standby => {}
+                }
+            }
+        }
+        (cas.min(0.42), sup.min(0.30))
     }
 
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
@@ -699,6 +1282,21 @@ impl Sim {
             ));
             return;
         }
+        let is_sea_crossing = self.provinces[from_prov].region != self.provinces[to_prov].region
+            || (self.provinces[from_prov].lon - self.provinces[to_prov].lon).abs() > 12.0
+            || (self.provinces[from_prov].lat - self.provinces[to_prov].lat).abs() > 10.0;
+        if is_sea_crossing && target_owner != player {
+            let my_nav = self.country_naval_supremacy(player);
+            let en_nav = self.country_naval_supremacy(target_owner);
+            if en_nav > my_nav * 1.25 {
+                self.push_log(format!(
+                    "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
+                    self.countries[target_owner].tag, en_nav, my_nav
+                ));
+                return;
+            }
+        }
+
         let mut ordered = 0;
         for d in &mut self.divisions {
             if d.owner == player && d.province == from_prov && d.moving_to.is_none() {
@@ -735,9 +1333,12 @@ impl Sim {
         let n = self.divisions.len();
         let mut org_dmg = vec![0.0f32; n];
         let mut hp_dmg = vec![0.0f32; n];
+        let mut xp_gain = vec![0.0f32; self.countries.len()];
 
         for i in 0..n {
             let att_owner = self.divisions[i].owner;
+            let tpl_att = &self.countries[att_owner].templates[self.divisions[i].template_idx];
+
             let Some(target) = self.divisions[i].moving_to else {
                 self.divisions[i].entrench = (self.divisions[i].entrench + 0.08).min(10.0);
                 continue;
@@ -759,20 +1360,51 @@ impl Sim {
 
             if !defenders.is_empty() {
                 let def_id = defenders[i % defenders.len()];
+                let def_owner = self.divisions[def_id].owner;
+                let tpl_def = &self.countries[def_owner].templates[self.divisions[def_id].template_idx];
+
                 let terrain_mult = terrain_defense_bonus(self.provinces[target].terrain);
                 let fort_mult = 1.0 + self.provinces[target].forts as f32 * 0.12;
                 let entrench_mult = 1.0 + self.divisions[def_id].entrench * 0.05;
-                let att_power = 2.4 * (self.divisions[i].hp / 100.0);
-                let def_power = 2.2 * terrain_mult * fort_mult * entrench_mult * (self.divisions[def_id].hp / 100.0);
+                let att_sup_mult = if self.divisions[i].supplied { 1.0 } else { 0.65 };
+                let def_sup_mult = if self.divisions[def_id].supplied { 1.0 } else { 0.65 };
 
-                org_dmg[def_id] += att_power;
-                hp_dmg[def_id] += att_power * 0.28;
-                org_dmg[i] += def_power;
-                hp_dmg[i] += def_power * 0.24;
+                let (att_cas, att_air) = self.air_support_for_province(att_owner, target);
+                let (def_cas, def_air) = self.air_support_for_province(def_owner, target);
+
+                let att_eff = (tpl_att.soft_attack * 0.7 + tpl_att.breakthrough * 0.3)
+                    * (self.divisions[i].hp / 100.0)
+                    * att_sup_mult
+                    * (1.0 + att_cas + att_air);
+                let def_eff = (tpl_def.soft_attack * 0.55 + tpl_def.defense * 0.45)
+                    * terrain_mult
+                    * fort_mult
+                    * entrench_mult
+                    * (self.divisions[def_id].hp / 100.0)
+                    * def_sup_mult
+                    * (1.0 + def_cas + def_air);
+
+                let dmg_to_def = (att_eff / 18.0).clamp(0.6, 6.5);
+                let dmg_to_att = (def_eff / 20.0).clamp(0.5, 6.0);
+
+                org_dmg[def_id] += dmg_to_def;
+                hp_dmg[def_id] += dmg_to_def * 0.25;
+                org_dmg[i] += dmg_to_att;
+                hp_dmg[i] += dmg_to_att * 0.22;
+
+                xp_gain[att_owner] += 0.03;
+                xp_gain[def_owner] += 0.03;
             } else {
                 let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
-                let speed = (if target_owner == att_owner { 6.5 } else { 4.2 }) * infra_mult;
-                self.divisions[i].move_progress += speed;
+                let sup_mult = if self.divisions[i].supplied { 1.0 } else { 0.65 };
+                let base_spd = (tpl_att.speed / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
+                self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
+            }
+        }
+
+        for (cid, xp) in xp_gain.into_iter().enumerate() {
+            if xp > 0.0 {
+                self.countries[cid].army_xp = (self.countries[cid].army_xp + xp).min(500.0);
             }
         }
 
@@ -818,13 +1450,35 @@ impl Sim {
 
         self.divisions.retain(|d| d.hp > 1.0);
 
+        let mut need_supply_update = false;
         for (pid, new_owner) in captured {
             let old_owner = self.provinces[pid].owner;
             if old_owner != new_owner {
                 self.provinces[pid].owner = new_owner;
                 self.countries[old_owner].build_queue.retain(|b| b.province != pid);
+                self.countries[old_owner].train_queue.retain(|t| t.deploy_province != pid);
+                self.air_wings.retain(|w| w.province != pid);
+                let fallback_port = self
+                    .provinces
+                    .iter()
+                    .enumerate()
+                    .find(|&(i, p)| i != pid && p.owner == old_owner && p.coastal)
+                    .map(|(i, _)| i);
+                for f in &mut self.fleets {
+                    if f.owner == old_owner && f.port_province == pid {
+                        if let Some(fp) = fallback_port {
+                            f.port_province = fp;
+                        } else {
+                            f.destroyers = 0;
+                            f.cruisers = 0;
+                            f.battleships = 0;
+                        }
+                    }
+                }
+                self.fleets.retain(|f| f.total_ships() > 0);
                 self.clamp_prod_lines(old_owner);
                 self.map_dirty = true;
+                need_supply_update = true;
                 let msg = format!(
                     "{:04}-{:02}-{:02}: {} захватила регион {}!",
                     self.year, self.month, self.day, self.countries[new_owner].tag, self.provinces[pid].name
@@ -833,24 +1487,33 @@ impl Sim {
             }
         }
 
+        if need_supply_update {
+            self.recompute_supply();
+        }
+
         if new_day {
             self.tick_day(player);
         }
     }
 
     fn tick_day(&mut self, player: usize) {
+        self.recompute_supply();
         let num_c = self.countries.len();
         let mut completed_logs: Vec<String> = Vec::new();
 
         for cid in 0..num_c {
             self.clamp_prod_lines(cid);
             let (civ, mil) = self.country_factories(cid);
-            let total_fac = (civ + mil) as f32;
+            let docks = self.country_dockyards(cid);
+            let total_fac = (civ + mil + docks) as f32;
 
             {
                 let c = &mut self.countries[cid];
                 c.manpower += total_fac * 0.16;
                 c.pp = (c.pp + 0.65).min(500.0);
+                if self.is_country_at_war(cid) {
+                    c.army_xp = (c.army_xp + 0.15).min(500.0);
+                }
 
                 if c.line_rifles > 0 {
                     c.eff_rifles = (c.eff_rifles + 0.0022).min(1.0);
@@ -863,6 +1526,10 @@ impl Sim {
                 if c.line_support > 0 {
                     c.eff_support = (c.eff_support + 0.0020).min(1.0);
                     c.support += c.line_support as f32 * 1.4 * c.eff_support;
+                }
+                if c.line_planes > 0 {
+                    c.eff_planes = (c.eff_planes + 0.0018).min(1.0);
+                    c.planes += c.line_planes as f32 * 0.45 * c.eff_planes;
                 }
             }
 
@@ -904,6 +1571,15 @@ impl Sim {
                                 false
                             }
                         }
+                        BuildKind::Dockyard => {
+                            if p.coastal && p.used_slots() < p.total_slots() {
+                                p.dockyards += 1;
+                                true
+                            } else {
+                                order.count = 0;
+                                false
+                            }
+                        }
                         BuildKind::Infrastructure => {
                             if p.infrastructure < 5 {
                                 p.infrastructure += 1;
@@ -930,6 +1606,18 @@ impl Sim {
                                 false
                             }
                         }
+                        BuildKind::Airbase => {
+                            if p.airbase < 5 {
+                                p.airbase += 1;
+                                if p.airbase >= 5 {
+                                    order.count = 0;
+                                }
+                                true
+                            } else {
+                                order.count = 0;
+                                false
+                            }
+                        }
                     };
 
                     if built && cid == player {
@@ -945,6 +1633,108 @@ impl Sim {
             }
             q.retain(|o| o.count > 0 && self.provinces[o.province].owner == cid);
             self.countries[cid].build_queue = q;
+
+            let mut tq = std::mem::take(&mut self.countries[cid].train_queue);
+            for ord in &mut tq {
+                if ord.count == 0 || self.provinces[ord.deploy_province].owner != cid {
+                    ord.count = 0;
+                    continue;
+                }
+                let t = self.countries[cid].templates[ord.template_idx].clone();
+                if !ord.equipped {
+                    let c = &mut self.countries[cid];
+                    if c.manpower >= t.req_manpower
+                        && c.rifles >= t.req_rifles
+                        && c.artillery >= t.req_artillery
+                        && c.support >= t.req_support
+                    {
+                        c.manpower -= t.req_manpower;
+                        c.rifles -= t.req_rifles;
+                        c.artillery -= t.req_artillery;
+                        c.support -= t.req_support;
+                        ord.equipped = true;
+                    }
+                }
+                if ord.equipped {
+                    ord.progress += 1.0;
+                    if ord.progress >= t.train_days {
+                        ord.progress = 0.0;
+                        ord.equipped = false;
+                        ord.count -= 1;
+                        self.divisions.push(Division {
+                            owner: cid,
+                            template_idx: ord.template_idx,
+                            province: ord.deploy_province,
+                            hp: 100.0,
+                            org: t.max_org * 0.85,
+                            entrench: 0.0,
+                            supplied: self.provinces[ord.deploy_province].supplied,
+                            moving_to: None,
+                            move_progress: 0.0,
+                        });
+                        if cid == player {
+                            completed_logs.push(format!(
+                                "{:04}-{:02}-{:02}: Развёрнута дивизия ({}) — {}",
+                                self.year, self.month, self.day, t.name, self.provinces[ord.deploy_province].name
+                            ));
+                        }
+                    }
+                }
+            }
+            tq.retain(|o| o.count > 0);
+            self.countries[cid].train_queue = tq;
+
+            if docks > 0 {
+                let mut nq = std::mem::take(&mut self.countries[cid].naval_queue);
+                if let Some(first) = nq.first_mut() {
+                    let used_d = docks.min(10);
+                    first.progress += used_d as f32 * 22.0;
+                    while first.count > 0 && first.progress >= first.cost {
+                        let mp = first.kind.manpower();
+                        if self.countries[cid].manpower < mp {
+                            first.progress = first.cost;
+                            break;
+                        }
+                        self.countries[cid].manpower -= mp;
+                        first.progress -= first.cost;
+                        first.count -= 1;
+                        let kind = first.kind;
+
+                        if let Some(fl) = self.fleets.iter_mut().find(|f| f.owner == cid) {
+                            match kind {
+                                ShipKind::Destroyer => fl.destroyers += 1,
+                                ShipKind::Cruiser => fl.cruisers += 1,
+                                ShipKind::Battleship => fl.battleships += 1,
+                            }
+                        } else if let Some(port) = self
+                            .provinces
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, p)| p.owner == cid && p.coastal)
+                            .max_by_key(|(_, p)| p.dockyards * 10 + p.used_slots())
+                            .map(|(i, _)| i)
+                        {
+                            self.fleets.push(Fleet {
+                                owner: cid,
+                                port_province: port,
+                                destroyers: u32::from(kind == ShipKind::Destroyer),
+                                cruisers: u32::from(kind == ShipKind::Cruiser),
+                                battleships: u32::from(kind == ShipKind::Battleship),
+                                patrol_active: true,
+                            });
+                        }
+
+                        if cid == player {
+                            completed_logs.push(format!(
+                                "{:04}-{:02}-{:02}: Спущен на воду — {} ({})",
+                                self.year, self.month, self.day, kind.label(), self.countries[cid].tag
+                            ));
+                        }
+                    }
+                }
+                nq.retain(|o| o.count > 0);
+                self.countries[cid].naval_queue = nq;
+            }
         }
 
         for l in completed_logs {
@@ -952,14 +1742,56 @@ impl Sim {
         }
 
         for d in &mut self.divisions {
-            if d.moving_to.is_none() {
-                d.org = (d.org + 3.5).min(100.0);
+            let max_org = self.countries[d.owner].templates[d.template_idx].max_org;
+            if !d.supplied {
+                d.org = (d.org - 2.2).max(10.0);
+                d.hp = (d.hp - 0.6).max(15.0);
+            } else if d.moving_to.is_none() {
+                d.org = (d.org + 3.5).min(max_org);
                 if d.hp < 100.0 && self.countries[d.owner].manpower >= 0.5 && self.countries[d.owner].rifles >= 2.0 {
                     d.hp = (d.hp + 2.0).min(100.0);
                     self.countries[d.owner].manpower -= 0.2;
                     self.countries[d.owner].rifles -= 2.0;
                 }
             }
+        }
+
+        if self.day % 3 == 0 {
+            let f_len = self.fleets.len();
+            let mut dd_loss = vec![0u32; f_len];
+            let mut ca_loss = vec![0u32; f_len];
+            for i in 0..f_len {
+                if !self.fleets[i].patrol_active {
+                    continue;
+                }
+                for j in (i + 1)..f_len {
+                    if !self.fleets[j].patrol_active {
+                        continue;
+                    }
+                    let a = self.fleets[i].owner;
+                    let b = self.fleets[j].owner;
+                    if !self.is_at_war(a, b) {
+                        continue;
+                    }
+                    let pa = self.fleets[i].naval_power();
+                    let pb = self.fleets[j].naval_power();
+                    if pa > pb * 1.15 && self.fleets[j].destroyers > 0 {
+                        dd_loss[j] = 1;
+                    } else if pb > pa * 1.15 && self.fleets[i].destroyers > 0 {
+                        dd_loss[i] = 1;
+                    } else if pa > pb * 1.6 && self.fleets[j].cruisers > 0 {
+                        ca_loss[j] = 1;
+                    } else if pb > pa * 1.6 && self.fleets[i].cruisers > 0 {
+                        ca_loss[i] = 1;
+                    }
+                    break;
+                }
+            }
+            for i in 0..f_len {
+                self.fleets[i].destroyers = self.fleets[i].destroyers.saturating_sub(dd_loss[i]);
+                self.fleets[i].cruisers = self.fleets[i].cruisers.saturating_sub(ca_loss[i]);
+            }
+            self.fleets.retain(|f| f.total_ships() > 0);
         }
 
         let mut pending_wars = Vec::new();
@@ -1047,24 +1879,33 @@ impl Sim {
                     });
                 }
             }
-            if self.countries[cid].rifles >= 140.0
+            if self.countries[cid].train_queue.is_empty()
+                && self.countries[cid].rifles >= 160.0
                 && self.countries[cid].artillery >= 20.0
                 && self.countries[cid].manpower >= 15.0
             {
                 if let Some(pid) = self.provinces.iter().position(|p| p.owner == cid) {
-                    self.countries[cid].rifles -= 100.0;
-                    self.countries[cid].artillery -= 15.0;
-                    self.countries[cid].manpower -= 10.0;
-                    self.divisions.push(Division {
-                        owner: cid,
-                        province: pid,
-                        hp: 100.0,
-                        org: 85.0,
-                        entrench: 0.0,
-                        moving_to: None,
-                        move_progress: 0.0,
+                    self.countries[cid].train_queue.push(TrainingOrder {
+                        template_idx: 0,
+                        deploy_province: pid,
+                        count: 1,
+                        progress: 0.0,
+                        equipped: false,
                     });
                 }
+            }
+            if self.country_dockyards(cid) > 0 && self.countries[cid].naval_queue.is_empty() {
+                let kind = if self.day % 6 == 0 {
+                    ShipKind::Cruiser
+                } else {
+                    ShipKind::Destroyer
+                };
+                self.countries[cid].naval_queue.push(NavalOrder {
+                    kind,
+                    count: 1,
+                    progress: 0.0,
+                    cost: kind.cost(),
+                });
             }
         }
 
