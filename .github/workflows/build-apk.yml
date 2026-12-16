@@ -48,44 +48,114 @@ jobs:
       - name: Build Android APK
         run: cargo quad-apk build --release
 
-      - name: Patch Manifest & Sign for Modern Android (SDK 34)
+      - name: Prepare raw APK for signing job
         run: |
           APK_IN=$(find target/android-artifacts -name "*.apk" | head -n 1)
+          if [ -z "$APK_IN" ]; then
+            echo "ERROR: APK not found in target/android-artifacts"
+            exit 1
+          fi
           echo "Found APK: $APK_IN"
-          apt-get update && apt-get install -y apktool apksigner zipalign
-          apktool d -f "$APK_IN" -o decoded
+          cp "$APK_IN" raw.apk
 
-          # 1. Android 12+ требует android:exported="true" у главной Activity
-          sed -i 's/android:exported="false"/android:exported="true"/g' decoded/AndroidManifest.xml
-          if ! grep -q 'android:exported=' decoded/AndroidManifest.xml; then
-            sed -i 's/<activity /<activity android:exported="true" /' decoded/AndroidManifest.xml
-          fi
+      - name: Upload raw APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-apk
+          path: raw.apk
+          retention-days: 1
 
-          # 2. Android 14+ требует актуальный targetSdkVersion и extractNativeLibs для Rust .so
-          if [ -f decoded/apktool.yml ]; then
-            sed -i -E "s/targetSdkVersion: '?[0-9]+'?/targetSdkVersion: '34'/" decoded/apktool.yml
-          fi
-          if ! grep -q 'android:extractNativeLibs=' decoded/AndroidManifest.xml; then
-            sed -i 's/<application /<application android:extractNativeLibs="true" /' decoded/AndroidManifest.xml
-          fi
+  patch-and-sign:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-          # 3. Вшиваем иконку приложения во все mipmap-*
-          if [ -f ic_launcher.png ]; then
-            for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
-              mkdir -p "decoded/res/$d"
-              cp ic_launcher.png "decoded/res/$d/ic_launcher.png"
-            done
-            if grep -q 'android:icon=' decoded/AndroidManifest.xml; then
-              sed -i 's/android:icon="[^"]*"/android:icon="@mipmap\/ic_launcher"/' decoded/AndroidManifest.xml
-            else
-              sed -i 's/<application /<application android:icon="@mipmap\/ic_launcher" /' decoded/AndroidManifest.xml
-            fi
-          fi
+      - name: Download raw APK
+        uses: actions/download-artifact@v4
+        with:
+          name: raw-apk
 
-          apktool b decoded -o unsigned.apk
-          zipalign -f -p 4 unsigned.apk aligned.apk
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Iron_Front_1910.apk aligned.apk
+      - name: Install apktool and signing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool zipalign apksigner
+
+      - name: Patch Manifest, Icon & SDK 34 compatibility
+        run: |
+          apktool d -f raw.apk -o decoded
+
+          python3 - << 'PY'
+          import os, re, shutil
+
+          manifest_path = "decoded/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              xml = f.read()
+
+          # 1. Android 12+: android:exported="true" на всех Activity
+          def patch_activity(m):
+              tag = m.group(0)
+              if 'android:exported=' in tag:
+                  return re.sub(r'android:exported="[^"]*"', 'android:exported="true"', tag)
+              return tag.replace('<activity', '<activity android:exported="true"', 1)
+
+          xml = re.sub(r'<activity[^>]*>', patch_activity, xml)
+
+          # 2. Android 14+: extractNativeLibs="true" и иконка в <application>
+          def patch_application(m):
+              tag = m.group(0)
+              if 'android:extractNativeLibs=' in tag:
+                  tag = re.sub(r'android:extractNativeLibs="[^"]*"', 'android:extractNativeLibs="true"', tag)
+              else:
+                  tag = tag.replace('<application', '<application android:extractNativeLibs="true"', 1)
+              if os.path.exists("ic_launcher.png"):
+                  if 'android:icon=' in tag:
+                      tag = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', tag)
+                  else:
+                      tag = tag.replace('<application', '<application android:icon="@mipmap/ic_launcher"', 1)
+              return tag
+
+          xml = re.sub(r'<application[^>]*>', patch_application, xml)
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(xml)
+
+          # 3. Поднимаем targetSdkVersion до 34 в apktool.yml
+          yml_path = "decoded/apktool.yml"
+          if os.path.exists(yml_path):
+              with open(yml_path, "r", encoding="utf-8") as f:
+                  yml = f.read()
+              yml = re.sub(r"targetSdkVersion:\s*'?[0-9]+'?", "targetSdkVersion: '34'", yml)
+              with open(yml_path, "w", encoding="utf-8") as f:
+                  f.write(yml)
+
+          # 4. Раскладываем ic_launcher.png по всем плотностям
+          if os.path.exists("ic_launcher.png"):
+              for d in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
+                  os.makedirs(f"decoded/res/{d}", exist_ok=True)
+                  shutil.copy("ic_launcher.png", f"decoded/res/{d}/ic_launcher.png")
+          PY
+
+          echo "=== Patched AndroidManifest.xml ==="
+          cat decoded/AndroidManifest.xml
+
+      - name: Rebuild, Align & Sign APK
+        run: |
+          apktool b --use-aapt2 decoded -o unsigned.apk || apktool b decoded -o unsigned.apk
+
+          BT_DIR=$(ls -1d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+          ZIPALIGN="${BT_DIR:+$BT_DIR/zipalign}"
+          APKSIGNER="${BT_DIR:+$BT_DIR/apksigner}"
+          [ -x "$ZIPALIGN" ] || ZIPALIGN=$(command -v zipalign)
+          [ -x "$APKSIGNER" ] || APKSIGNER=$(command -v apksigner)
+
+          "$ZIPALIGN" -f -p 4 unsigned.apk aligned.apk
+          rm -f debug.keystore
+          keytool -genkey -v -noprompt -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          "$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Iron_Front_1910.apk aligned.apk
+          "$APKSIGNER" verify --verbose Iron_Front_1910.apk
+          unzip -l Iron_Front_1910.apk | grep -E '\.so$|ic_launcher' || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
