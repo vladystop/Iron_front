@@ -82,7 +82,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y apktool zipalign apksigner
 
-      - name: Patch Manifest, Icon & SDK 34 compatibility
+      - name: Patch Manifest, Icon and SDK 34 compatibility
         run: |
           apktool d -f raw.apk -o decoded
 
@@ -93,16 +93,14 @@ jobs:
           with open(manifest_path, "r", encoding="utf-8") as f:
               xml = f.read()
 
-          # 1. Android 12+: android:exported="true" на всех Activity
           def patch_activity(m):
               tag = m.group(0)
               if 'android:exported=' in tag:
                   return re.sub(r'android:exported="[^"]*"', 'android:exported="true"', tag)
               return tag.replace('<activity', '<activity android:exported="true"', 1)
 
-          xml = re.sub(r'<activity[^>]*>', patch_activity, xml)
+          xml = re.sub(r'<activity\b[^>]*>', patch_activity, xml)
 
-          # 2. Android 14+: extractNativeLibs="true" и иконка в <application>
           def patch_application(m):
               tag = m.group(0)
               if 'android:extractNativeLibs=' in tag:
@@ -116,12 +114,11 @@ jobs:
                       tag = tag.replace('<application', '<application android:icon="@mipmap/ic_launcher"', 1)
               return tag
 
-          xml = re.sub(r'<application[^>]*>', patch_application, xml)
+          xml = re.sub(r'<application\b[^>]*>', patch_application, xml)
 
           with open(manifest_path, "w", encoding="utf-8") as f:
               f.write(xml)
 
-          # 3. Поднимаем targetSdkVersion до 34 в apktool.yml
           yml_path = "decoded/apktool.yml"
           if os.path.exists(yml_path):
               with open(yml_path, "r", encoding="utf-8") as f:
@@ -130,7 +127,6 @@ jobs:
               with open(yml_path, "w", encoding="utf-8") as f:
                   f.write(yml)
 
-          # 4. Раскладываем ic_launcher.png по всем плотностям
           if os.path.exists("ic_launcher.png"):
               for d in ("mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"):
                   os.makedirs(f"decoded/res/{d}", exist_ok=True)
@@ -140,7 +136,7 @@ jobs:
           echo "=== Patched AndroidManifest.xml ==="
           cat decoded/AndroidManifest.xml
 
-      - name: Rebuild, Align & Sign APK
+      - name: Rebuild, Align and Sign APK
         run: |
           apktool b --use-aapt2 decoded -o unsigned.apk || apktool b decoded -o unsigned.apk
 
