@@ -38,10 +38,12 @@ jobs:
             done
           fi
 
-      - name: Pin libm to a version compatible with the old Rust in the image
+      - name: Update Rust toolchain (image has an old Rust)
         run: |
-          [ -f Cargo.lock ] || cargo generate-lockfile
-          cargo update -p libm --precise 0.2.11
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          rustc --version
 
       - name: Build Android APK
         run: cargo quad-apk build --release
