@@ -37,9 +37,7 @@ struct GameState {
 
     // Карта
     prov_grid: Vec<Option<usize>>,
-    map_image: Image,
-    map_texture: Texture2D,
-    last_lod_bucket: i32,
+    atlas: MapAtlas,
 }
 
 fn ui_scale() -> f32 {
@@ -78,10 +76,7 @@ impl GameState {
     fn new(font: Option<Font>) -> Self {
         let sim = Sim::new();
         let prov_grid = build_province_grid(&sim.provinces);
-        let mut map_image = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
-        let map_texture = Texture2D::from_image(&map_image);
-        map_texture.set_filter(FilterMode::Nearest);
-        repaint_map_lod(&sim.provinces, &sim.countries, &prov_grid, 2.3, &mut map_image, &map_texture);
+        let atlas = MapAtlas::build(&sim.provinces, &sim.countries, &prov_grid);
 
         Self {
             started: false,
@@ -107,9 +102,7 @@ impl GameState {
             tap_pos: None,
             right_click_pos: None,
             prov_grid,
-            map_image,
-            map_texture,
-            last_lod_bucket: 23,
+            atlas,
         }
     }
 
@@ -307,6 +300,7 @@ impl GameState {
         let size = vec2(MAP_W as f32 * self.zoom, MAP_H as f32 * self.zoom);
         let font = self.font.as_ref();
 
+        let detail_alpha = ((self.zoom - 1.25) / 0.85).clamp(0.0, 1.0);
         for wrap in -1..=1 {
             let offset_x = wrap as f32 * MAP_W as f32;
             let tl = self.world_to_screen(offset_x, 0.0);
@@ -314,7 +308,7 @@ impl GameState {
                 continue;
             }
             draw_texture_ex(
-                &self.map_texture,
+                &self.atlas.country_tex,
                 tl.x,
                 tl.y,
                 WHITE,
@@ -323,6 +317,19 @@ impl GameState {
                     ..Default::default()
                 },
             );
+            if detail_alpha > 0.01 {
+                let a = (detail_alpha * 255.0).round() as u8;
+                draw_texture_ex(
+                    &self.atlas.prov_tex,
+                    tl.x,
+                    tl.y,
+                    Color::from_rgba(255, 255, 255, a),
+                    DrawTextureParams {
+                        dest_size: Some(size),
+                        ..Default::default()
+                    },
+                );
+            }
         }
 
         if let Some(sel) = self.selected_prov {
@@ -672,18 +679,9 @@ async fn main() {
         game.handle_input(dt);
         game.update_simulation(dt);
 
-        let bucket = (game.zoom * 10.0).round() as i32;
-        if game.sim.map_dirty || (bucket - game.last_lod_bucket).abs() >= 1 {
-            repaint_map_lod(
-                &game.sim.provinces,
-                &game.sim.countries,
-                &game.prov_grid,
-                game.zoom,
-                &mut game.map_image,
-                &game.map_texture,
-            );
+        if game.sim.map_dirty {
+            game.atlas.refresh(&game.sim.provinces, &game.sim.countries, &game.prov_grid);
             game.sim.map_dirty = false;
-            game.last_lod_bucket = bucket;
         }
 
         clear_background(Color::from_rgba(14, 28, 44, 255));

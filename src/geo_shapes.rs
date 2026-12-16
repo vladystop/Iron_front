@@ -283,75 +283,155 @@ fn has_land_within(grid: &[Option<usize>], px: usize, py: usize, radius: i32) ->
     false
 }
 
-pub fn repaint_map_lod(
-    provinces: &[Province],
-    countries: &[Country],
-    grid: &[Option<usize>],
-    zoom: f32,
-    image: &mut Image,
-    texture: &Texture2D,
-) {
-    // 0.0 = максимальное отдаление (только страны), 1.0 = приближение (все регионы и детали)
-    let detail_t = ((zoom - 1.25) / 1.05).clamp(0.0, 1.0);
+pub struct MapAtlas {
+    pub country_tex: Texture2D,
+    pub prov_tex: Texture2D,
+}
 
-    for py in 0..MAP_H {
-        for px in 0..MAP_W {
-            let idx = py * MAP_W + px;
-            let color = match grid[idx] {
-                None => {
-                    if has_land_within(grid, px, py, 2) {
-                        Color::from_rgba(38, 78, 114, 255)
-                    } else if has_land_within(grid, px, py, 5) {
-                        Color::from_rgba(27, 58, 86, 255)
-                    } else if py % 60 == 0 || px % 60 == 0 {
-                        Color::from_rgba(22, 46, 70, 255)
-                    } else {
-                        Color::from_rgba(16, 36, 56, 255)
+impl MapAtlas {
+    pub fn build(provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) -> Self {
+        let mut country_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
+        let mut prov_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
+
+        for py in 0..MAP_H {
+            for px in 0..MAP_W {
+                let idx = py * MAP_W + px;
+                match grid[idx] {
+                    None => {
+                        let c = if has_land_within(grid, px, py, 2) {
+                            Color::from_rgba(38, 78, 114, 255)
+                        } else if has_land_within(grid, px, py, 5) {
+                            Color::from_rgba(27, 58, 86, 255)
+                        } else if py % 60 == 0 || px % 60 == 0 {
+                            Color::from_rgba(22, 46, 70, 255)
+                        } else {
+                            Color::from_rgba(16, 36, 56, 255)
+                        };
+                        country_img.set_pixel(px as u32, py as u32, c);
+                        prov_img.set_pixel(px as u32, py as u32, c);
                     }
-                }
-                Some(pid) => {
-                    let owner = provinces[pid].owner;
-                    let mut rgb = countries[owner].color;
-                    let mut is_country_border = false;
-                    let mut is_prov_border = false;
+                    Some(pid) => {
+                        let owner = provinces[pid].owner;
+                        let base = countries[owner].color;
+                        let mut is_country_border = false;
+                        let mut is_prov_border = false;
 
-                    for (dx, dy) in [(-1i32, 0), (1, 0), (0, -1), (0, 1)] {
-                        let nx = (px as i32 + dx).rem_euclid(MAP_W as i32) as usize;
-                        let ny = py as i32 + dy;
-                        if ny >= 0 && ny < MAP_H as i32 {
-                            match grid[ny as usize * MAP_W + nx] {
-                                None => is_country_border = true,
-                                Some(npid) if npid != pid => {
-                                    if provinces[npid].owner != owner {
-                                        is_country_border = true;
-                                    } else {
-                                        is_prov_border = true;
+                        for (dx, dy) in [(-1i32, 0), (1, 0), (0, -1), (0, 1)] {
+                            let nx = (px as i32 + dx).rem_euclid(MAP_W as i32) as usize;
+                            let ny = py as i32 + dy;
+                            if ny >= 0 && ny < MAP_H as i32 {
+                                match grid[ny as usize * MAP_W + nx] {
+                                    None => is_country_border = true,
+                                    Some(npid) if npid != pid => {
+                                        if provinces[npid].owner != owner {
+                                            is_country_border = true;
+                                        } else {
+                                            is_prov_border = true;
+                                        }
                                     }
+                                    _ => {}
                                 }
-                                _ => {}
                             }
                         }
-                    }
 
-                    if is_country_border {
-                        rgb = [
-                            (rgb[0] as f32 * 0.36) as u8,
-                            (rgb[1] as f32 * 0.36) as u8,
-                            (rgb[2] as f32 * 0.36) as u8,
-                        ];
-                    } else if is_prov_border && detail_t > 0.02 {
-                        let shade = 1.0 - 0.24 * detail_t;
-                        rgb = [
-                            (rgb[0] as f32 * shade) as u8,
-                            (rgb[1] as f32 * shade) as u8,
-                            (rgb[2] as f32 * shade) as u8,
-                        ];
+                        let c_rgb = if is_country_border {
+                            [
+                                (base[0] as f32 * 0.36) as u8,
+                                (base[1] as f32 * 0.36) as u8,
+                                (base[2] as f32 * 0.36) as u8,
+                            ]
+                        } else {
+                            base
+                        };
+
+                        let p_rgb = if is_country_border {
+                            c_rgb
+                        } else if is_prov_border {
+                            [
+                                (base[0] as f32 * 0.76) as u8,
+                                (base[1] as f32 * 0.76) as u8,
+                                (base[2] as f32 * 0.76) as u8,
+                            ]
+                        } else {
+                            base
+                        };
+
+                        country_img.set_pixel(px as u32, py as u32, Color::from_rgba(c_rgb[0], c_rgb[1], c_rgb[2], 255));
+                        prov_img.set_pixel(px as u32, py as u32, Color::from_rgba(p_rgb[0], p_rgb[1], p_rgb[2], 255));
                     }
-                    Color::from_rgba(rgb[0], rgb[1], rgb[2], 255)
                 }
-            };
-            image.set_pixel(px as u32, py as u32, color);
+            }
         }
+
+        let country_tex = Texture2D::from_image(&country_img);
+        country_tex.set_filter(FilterMode::Nearest);
+        let prov_tex = Texture2D::from_image(&prov_img);
+        prov_tex.set_filter(FilterMode::Nearest);
+
+        Self { country_tex, prov_tex }
     }
-    texture.update(image);
+
+    pub fn refresh(&self, provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) {
+        let mut country_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
+        let mut prov_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
+        for py in 0..MAP_H {
+            for px in 0..MAP_W {
+                let idx = py * MAP_W + px;
+                match grid[idx] {
+                    None => {
+                        let c = if has_land_within(grid, px, py, 2) {
+                            Color::from_rgba(38, 78, 114, 255)
+                        } else if has_land_within(grid, px, py, 5) {
+                            Color::from_rgba(27, 58, 86, 255)
+                        } else if py % 60 == 0 || px % 60 == 0 {
+                            Color::from_rgba(22, 46, 70, 255)
+                        } else {
+                            Color::from_rgba(16, 36, 56, 255)
+                        };
+                        country_img.set_pixel(px as u32, py as u32, c);
+                        prov_img.set_pixel(px as u32, py as u32, c);
+                    }
+                    Some(pid) => {
+                        let owner = provinces[pid].owner;
+                        let base = countries[owner].color;
+                        let mut is_country_border = false;
+                        let mut is_prov_border = false;
+                        for (dx, dy) in [(-1i32, 0), (1, 0), (0, -1), (0, 1)] {
+                            let nx = (px as i32 + dx).rem_euclid(MAP_W as i32) as usize;
+                            let ny = py as i32 + dy;
+                            if ny >= 0 && ny < MAP_H as i32 {
+                                match grid[ny as usize * MAP_W + nx] {
+                                    None => is_country_border = true,
+                                    Some(npid) if npid != pid => {
+                                        if provinces[npid].owner != owner {
+                                            is_country_border = true;
+                                        } else {
+                                            is_prov_border = true;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        let c_rgb = if is_country_border {
+                            [(base[0] as f32 * 0.36) as u8, (base[1] as f32 * 0.36) as u8, (base[2] as f32 * 0.36) as u8]
+                        } else {
+                            base
+                        };
+                        let p_rgb = if is_country_border {
+                            c_rgb
+                        } else if is_prov_border {
+                            [(base[0] as f32 * 0.76) as u8, (base[1] as f32 * 0.76) as u8, (base[2] as f32 * 0.76) as u8]
+                        } else {
+                            base
+                        };
+                        country_img.set_pixel(px as u32, py as u32, Color::from_rgba(c_rgb[0], c_rgb[1], c_rgb[2], 255));
+                        prov_img.set_pixel(px as u32, py as u32, Color::from_rgba(p_rgb[0], p_rgb[1], p_rgb[2], 255));
+                    }
+                }
+            }
+        }
+        self.country_tex.update(&country_img);
+        self.prov_tex.update(&prov_img);
+    }
 }
