@@ -18,7 +18,7 @@ jobs:
             -v "${{ github.workspace }}:/root/src" \
             -w /root/src \
             notfl3/cargo-apk \
-            sh -c "rustup update && cargo quad-apk build --release"
+            sh -c "unset RUSTUP_TOOLCHAIN && rustup toolchain install stable && rustup default stable && rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android && cargo quad-apk build --release"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
