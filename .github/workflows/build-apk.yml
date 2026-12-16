@@ -22,6 +22,20 @@ jobs:
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
+      - name: Ensure Android SDK Platform is installed
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          mkdir -p "$SDK_ROOT"
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --sdk_root="$SDK_ROOT" "platforms;android-34" "platforms;android-33" "build-tools;34.0.0" || true
+          fi
+          if [ ! -d "$SDK_ROOT/platforms/android-30" ]; then
+            INSTALLED_PLAT=$(ls -1 "$SDK_ROOT/platforms" 2>/dev/null | grep -E '^android-[0-9]+$' | sort -V | tail -n 1 || true)
+            if [ -n "$INSTALLED_PLAT" ]; then
+              ln -s "$SDK_ROOT/platforms/$INSTALLED_PLAT" "$SDK_ROOT/platforms/android-30" || true
+            fi
+          fi
+
       - name: Prepare Android Icon Resources
         run: |
           mkdir -p res
