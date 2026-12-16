@@ -1,0 +1,27 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Android APK
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/root/src" \
+            -w /root/src \
+            notfl3/cargo-apk \
+            sh -c "rustup update && cargo quad-apk build --release"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: iron-front-1910-apk
+          path: target/android-artifacts/release/apk/*.apk
