@@ -14,14 +14,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Ensure cargo-apk is on PATH
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          if ! cargo apk --version >/dev/null 2>&1; then
-            cargo install cargo-apk --locked
-          fi
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
       - name: Ensure Android SDK Platform is installed
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
@@ -47,11 +39,11 @@ jobs:
           fi
 
       - name: Build Android APK
-        run: cargo apk build --release
+        run: cargo quad-apk build --release
 
       - name: Patch Manifest for Modern Android (SDK 34)
         run: |
-          APK_IN=$(find target/release/apk -name "*.apk" | head -n 1)
+          APK_IN=$(find target/android-artifacts -name "*.apk" | head -n 1)
           echo "Found APK: $APK_IN"
           apt-get update && apt-get install -y apktool apksigner zipalign
           apktool d -f "$APK_IN" -o decoded
