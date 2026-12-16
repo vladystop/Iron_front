@@ -12,6 +12,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Prepare Cyrillic Font & Build Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y apktool fonts-liberation
+          FONT_PATH=$(find /usr/share/fonts -name "LiberationSans-Regular.ttf" | head -n 1)
+          cp "$FONT_PATH" src/font.ttf
+
       - name: Build Android APK
         run: |
           docker run --rm \
@@ -22,7 +28,6 @@ jobs:
 
       - name: Patch Manifest for Modern Android (SDK 34) & Re-sign
         run: |
-          sudo apt-get update && sudo apt-get install -y apktool
           APK=$(ls target/android-artifacts/release/apk/*.apk | head -n 1)
           mkdir -p patched
           apktool d -s -f "$APK" -o patched/unpacked
