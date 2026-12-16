@@ -61,12 +61,12 @@ pub fn days_in_month(year: i32, month: u32) -> u32 {
 
 pub fn terrain_name(t: u8) -> &'static str {
     match t {
-        0 => "Plains",
-        1 => "Forest",
-        2 => "Mountains",
-        3 => "Desert",
-        4 => "Jungle",
-        _ => "Plains",
+        0 => "Равнины",
+        1 => "Леса",
+        2 => "Горы",
+        3 => "Пустыня",
+        4 => "Джунгли",
+        _ => "Равнины",
     }
 }
 
@@ -108,11 +108,7 @@ impl Sim {
             })
             .collect();
 
-        let mut links = province_links();
-        // Переправа через Берингов пролив (Аляска <-> Дальний Восток)
-        links.push((0, 52));
-
-        for (a, b) in links {
+        for (a, b) in province_links() {
             if a < provinces.len() && b < provinces.len() {
                 if !provinces[a].neighbors.contains(&b) {
                     provinces[a].neighbors.push(b);
@@ -147,7 +143,7 @@ impl Sim {
             divisions,
             wars: Vec::new(),
             events,
-            logs: vec!["1910-01-01: World awaits the coming storm.".to_string()],
+            logs: vec!["1910-01-01: Мир замер в ожидании грядущей бури.".to_string()],
             year: 1910,
             month: 1,
             day: 1,
@@ -166,7 +162,7 @@ impl Sim {
         }
         self.wars.push((a, b));
         let msg = format!(
-            "{:04}-{:02}-{:02}: {} declared WAR on {}!",
+            "{:04}-{:02}-{:02}: {} объявила ВОЙНУ державе {}!",
             self.year, self.month, self.day, self.countries[a].tag, self.countries[b].tag
         );
         self.push_log(msg);
@@ -175,7 +171,7 @@ impl Sim {
     pub fn make_peace(&mut self, a: usize, b: usize) {
         self.wars.retain(|&(x, y)| !((x == a && y == b) || (x == b && y == a)));
         let msg = format!(
-            "{:04}-{:02}-{:02}: Peace signed between {} and {}.",
+            "{:04}-{:02}-{:02}: Подписан мир: {} и {}.",
             self.year, self.month, self.day, self.countries[a].tag, self.countries[b].tag
         );
         self.push_log(msg);
@@ -195,7 +191,7 @@ impl Sim {
         let target_owner = self.provinces[to_prov].owner;
         if target_owner != player && !self.is_at_war(player, target_owner) {
             self.push_log(format!(
-                "Declare war on {} to enter {}!",
+                "Объявите войну {}, чтобы войти в {}!",
                 self.countries[target_owner].tag, self.provinces[to_prov].name
             ));
             return;
@@ -210,7 +206,7 @@ impl Sim {
         }
         if ordered > 0 {
             self.push_log(format!(
-                "Ordered {} div(s): {} -> {}",
+                "Приказ ({} див.): {} -> {}",
                 ordered, self.provinces[from_prov].name, self.provinces[to_prov].name
             ));
         }
@@ -323,7 +319,7 @@ impl Sim {
                 self.provinces[pid].owner = new_owner;
                 self.map_dirty = true;
                 let msg = format!(
-                    "{:04}-{:02}-{:02}: {} captured {}!",
+                    "{:04}-{:02}-{:02}: {} захватила регион {}!",
                     self.year, self.month, self.day, self.countries[new_owner].tag, self.provinces[pid].name
                 );
                 self.push_log(msg);
@@ -368,7 +364,7 @@ impl Sim {
             {
                 *fired = true;
                 pending_logs.push(format!(
-                    "{:04}-{:02}-{:02} [EVENT]: {}",
+                    "{:04}-{:02}-{:02} [СОБЫТИЕ]: {}",
                     self.year, self.month, self.day, ev.title
                 ));
                 if let Some(w) = ev.war {

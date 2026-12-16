@@ -10,6 +10,7 @@ struct GameState {
     started: bool,
     player: usize,
     sim: Sim,
+    font: Option<Font>,
 
     // Реальное время
     paused: bool,
@@ -58,8 +59,22 @@ fn shortest_dx(x1: f32, x2: f32) -> f32 {
     dx
 }
 
+fn draw_txt(text: &str, x: f32, y: f32, size: f32, color: Color, font: Option<&Font>) {
+    draw_text_ex(
+        text,
+        x,
+        y,
+        TextParams {
+            font,
+            font_size: size.round().max(8.0) as u16,
+            color,
+            ..Default::default()
+        },
+    );
+}
+
 impl GameState {
-    fn new() -> Self {
+    fn new(font: Option<Font>) -> Self {
         let sim = Sim::new();
         let prov_grid = build_province_grid(&sim.provinces);
         let mut map_image = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
@@ -71,13 +86,14 @@ impl GameState {
             started: false,
             player: 0,
             sim,
+            font,
             paused: true,
             speed: 2,
             hour_accum: 0.0,
-            cam_x: MAP_W as f32 * 0.53,
-            cam_y: MAP_H as f32 * 0.30,
-            zoom: 2.6,
-            selected_prov: Some(31),
+            cam_x: MAP_W as f32 * 0.58,
+            cam_y: MAP_H as f32 * 0.22,
+            zoom: 2.7,
+            selected_prov: Some(68), // Москва и Центр
             order_mode: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
@@ -105,10 +121,10 @@ impl GameState {
         if p.x >= sw - 54.0 * s && p.y >= 54.0 * s && p.y <= 146.0 * s {
             return true;
         }
-        if self.selected_prov.is_some() && p.x <= 336.0 * s && p.y >= sh - 176.0 * s {
+        if self.selected_prov.is_some() && p.x <= 360.0 * s && p.y >= sh - 178.0 * s {
             return true;
         }
-        if p.x >= sw - 366.0 * s && p.y >= sh - 134.0 * s {
+        if p.x >= sw - 398.0 * s && p.y >= sh - 134.0 * s {
             return true;
         }
         false
@@ -273,7 +289,6 @@ impl GameState {
             }
         }
 
-        // Бесшовное зацикливание мира по горизонтали + ограничение полюсов по вертикали
         self.zoom = self.zoom.clamp(min_zoom, max_zoom);
         self.cam_x = self.cam_x.rem_euclid(MAP_W as f32);
         let half_h = (screen_height() * 0.5) / self.zoom;
@@ -288,8 +303,8 @@ impl GameState {
         let s = ui_scale();
         let sw = screen_width();
         let size = vec2(MAP_W as f32 * self.zoom, MAP_H as f32 * self.zoom);
+        let font = self.font.as_ref();
 
-        // Рисуем 3 копии карты подряд (-1, 0, +1) для бесшовной прокрутки влево/вправо
         for wrap in -1..=1 {
             let offset_x = wrap as f32 * MAP_W as f32;
             let tl = self.world_to_screen(offset_x, 0.0);
@@ -308,7 +323,6 @@ impl GameState {
             );
         }
 
-        // Линии связей выбранной провинции (по кратчайшему пути через океаны)
         if let Some(sel) = self.selected_prov {
             let (px, py) = lonlat_to_pixel(self.sim.provinces[sel].lon, self.sim.provinces[sel].lat);
             for wrap in -1..=1 {
@@ -340,7 +354,6 @@ impl GameState {
             }
         }
 
-        // Стрелки марша и атак
         for d in &self.sim.divisions {
             if let Some(target) = d.moving_to {
                 let (x1, y1) = lonlat_to_pixel(self.sim.provinces[d.province].lon, self.sim.provinces[d.province].lat);
@@ -362,8 +375,7 @@ impl GameState {
             }
         }
 
-        // Счётчики дивизий (масштабируются при отдалении, чтобы Европа не сливалась)
-        let bs = s * (self.zoom / 2.6).clamp(0.70, 1.12);
+        let bs = s * (self.zoom / 2.7).clamp(0.68, 1.12);
         for (pid, p) in self.sim.provinces.iter().enumerate() {
             let (px, py) = lonlat_to_pixel(p.lon, p.lat);
             let mut count = 0u32;
@@ -381,13 +393,13 @@ impl GameState {
 
             for wrap in -1..=1 {
                 let pos = self.world_to_screen(px + wrap as f32 * MAP_W as f32, py);
-                if pos.x < -40.0 || pos.x > sw + 40.0 {
+                if pos.x < -45.0 || pos.x > sw + 45.0 {
                     continue;
                 }
                 if count > 0 {
                     let org = avg_org / count as f32;
-                    let bw = 36.0 * bs;
-                    let bh = 16.0 * bs;
+                    let bw = 44.0 * bs;
+                    let bh = 16.5 * bs;
                     draw_rectangle(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, Color::from_rgba(20, 24, 30, 235));
                     draw_rectangle(
                         pos.x - bw * 0.5 + 1.0 * bs,
@@ -404,7 +416,7 @@ impl GameState {
                         Color::from_rgba(90, 220, 110, 255),
                     );
                     draw_rectangle_lines(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, 1.0 * bs, LIGHTGRAY);
-                    draw_text(&format!("{} {}", owner_tag, count), pos.x - 10.5 * bs, pos.y + 3.0 * bs, 12.0 * bs, WHITE);
+                    draw_txt(&format!("{} {}", owner_tag, count), pos.x - 14.5 * bs, pos.y + 3.0 * bs, 11.5 * bs, WHITE, font);
                 } else {
                     draw_circle(pos.x, pos.y, 2.2 * bs, Color::from_rgba(255, 255, 255, 160));
                 }
@@ -417,6 +429,7 @@ impl GameState {
         let sh = screen_height();
         let s = ui_scale();
         let tap = self.tap_pos;
+        let font = self.font.as_ref();
         let mut ui_hit = false;
 
         if self.started {
@@ -438,83 +451,86 @@ impl GameState {
 
         let total_fac: u32 = self.sim.provinces.iter().filter(|p| p.owner == self.player).map(|p| p.factories).sum();
         let total_div = self.sim.divisions.iter().filter(|d| d.owner == self.player).count();
-        draw_text(
+        draw_txt(
             &format!(
-                "{} | MP:{:.0}k  IC:{:.0}(+{})  PP:{:.0}  DIV:{}",
+                "{} | ЛЮД:{:.0}к  ПРОМ:{:.0}(+{})  ПВ:{:.0}  ДИВ:{}",
                 pc.tag, pc.manpower, pc.treasury, total_fac, pc.pp, total_div
             ),
             40.0 * s,
             28.0 * s,
-            17.0 * s,
+            16.0 * s,
             WHITE,
+            font,
         );
 
-        let date_str = format!("{:04}-{:02}-{:02} {:02}h", self.sim.year, self.sim.month, self.sim.day, self.sim.hour);
-        draw_text(&date_str, sw - 332.0 * s, 28.0 * s, 18.0 * s, GOLD);
+        let date_str = format!("{:04}-{:02}-{:02} {:02}ч", self.sim.year, self.sim.month, self.sim.day, self.sim.hour);
+        draw_txt(&date_str, sw - 336.0 * s, 28.0 * s, 17.0 * s, GOLD, font);
 
         if self.started {
-            if ui_button(sw - 196.0 * s, 7.0 * s, 68.0 * s, 30.0 * s, if self.paused { "PLAY" } else { "PAUSE" }, !self.paused, s, tap) {
+            if ui_button(sw - 198.0 * s, 7.0 * s, 70.0 * s, 30.0 * s, if self.paused { "ПУСК" } else { "ПАУЗА" }, !self.paused, s, tap, font) {
                 self.paused = !self.paused;
                 ui_hit = true;
             }
             for sp in 1..=5u8 {
                 let bx = sw - 122.0 * s + (sp as f32 - 1.0) * 23.0 * s;
-                if ui_button(bx, 7.0 * s, 21.0 * s, 30.0 * s, &format!("{}", sp), self.speed == sp, s, tap) {
+                if ui_button(bx, 7.0 * s, 21.0 * s, 30.0 * s, &format!("{}", sp), self.speed == sp, s, tap, font) {
                     self.speed = sp;
                     ui_hit = true;
                 }
             }
         } else {
-            if ui_button(sw - 160.0 * s, 7.0 * s, 150.0 * s, 30.0 * s, "START 1910", true, s, tap) {
+            if ui_button(sw - 160.0 * s, 7.0 * s, 150.0 * s, 30.0 * s, "СТАРТ 1910", true, s, tap, font) {
                 self.started = true;
                 self.paused = false;
                 ui_hit = true;
             }
-            draw_rectangle(sw * 0.5 - 220.0 * s, 52.0 * s, 440.0 * s, 30.0 * s, Color::from_rgba(18, 22, 28, 225));
-            draw_text("Tap ANY country on the map, then press START 1910", sw * 0.5 - 208.0 * s, 72.0 * s, 16.0 * s, GOLD);
+            draw_rectangle(sw * 0.5 - 245.0 * s, 52.0 * s, 490.0 * s, 30.0 * s, Color::from_rgba(18, 22, 28, 225));
+            draw_txt("Нажмите на ЛЮБУЮ страну на карте, затем СТАРТ 1910", sw * 0.5 - 232.0 * s, 72.0 * s, 15.5 * s, GOLD, font);
         }
 
         if self.started && self.order_mode {
-            draw_rectangle(sw * 0.5 - 190.0 * s, 52.0 * s, 380.0 * s, 28.0 * s, Color::from_rgba(24, 58, 32, 235));
-            draw_rectangle_lines(sw * 0.5 - 190.0 * s, 52.0 * s, 380.0 * s, 28.0 * s, 1.5 * s, GREEN);
-            draw_text("TAP A HIGHLIGHTED NEIGHBOR PROVINCE", sw * 0.5 - 165.0 * s, 71.0 * s, 16.0 * s, WHITE);
+            draw_rectangle(sw * 0.5 - 210.0 * s, 52.0 * s, 420.0 * s, 28.0 * s, Color::from_rgba(24, 58, 32, 235));
+            draw_rectangle_lines(sw * 0.5 - 210.0 * s, 52.0 * s, 420.0 * s, 28.0 * s, 1.5 * s, GREEN);
+            draw_txt("ВЫБЕРИТЕ ПОДСВЕЧЕННЫЙ СОСЕДНИЙ РЕГИОН", sw * 0.5 - 192.0 * s, 71.0 * s, 15.0 * s, WHITE, font);
         }
 
         let (min_zoom, max_zoom) = self.zoom_bounds();
-        if ui_button(sw - 46.0 * s, 58.0 * s, 38.0 * s, 38.0 * s, " +", false, s, tap) {
+        if ui_button(sw - 46.0 * s, 58.0 * s, 38.0 * s, 38.0 * s, " +", false, s, tap, font) {
             self.zoom = (self.zoom * 1.28).clamp(min_zoom, max_zoom);
             ui_hit = true;
         }
-        if ui_button(sw - 46.0 * s, 102.0 * s, 38.0 * s, 38.0 * s, " -", false, s, tap) {
+        if ui_button(sw - 46.0 * s, 102.0 * s, 38.0 * s, 38.0 * s, " -", false, s, tap, font) {
             self.zoom = (self.zoom * 0.78).clamp(min_zoom, max_zoom);
             ui_hit = true;
         }
 
+        // Нижняя левая панель выбранного региона
         if let Some(pid) = self.selected_prov {
             let px = 10.0 * s;
             let py = sh - 170.0 * s;
-            draw_rectangle(px, py, 322.0 * s, 160.0 * s, Color::from_rgba(18, 22, 28, 238));
-            draw_rectangle_lines(px, py, 322.0 * s, 160.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
+            draw_rectangle(px, py, 344.0 * s, 160.0 * s, Color::from_rgba(18, 22, 28, 238));
+            draw_rectangle_lines(px, py, 344.0 * s, 160.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
 
             let p_name = self.sim.provinces[pid].name;
             let owner = self.sim.provinces[pid].owner;
-                         let p_terrain = self.sim.provinces[pid].terrain;
+            let p_terrain = self.sim.provinces[pid].terrain;
             let p_fac = self.sim.provinces[pid].factories;
             let divs_here = self.sim.divisions.iter().filter(|d| d.province == pid && d.owner == owner).count();
 
-            draw_text(p_name, px + 10.0 * s, py + 23.0 * s, 19.0 * s, GOLD);
-            draw_text(
+            draw_txt(p_name, px + 10.0 * s, py + 23.0 * s, 18.0 * s, GOLD, font);
+            draw_txt(
                 &format!("{} [{}] | {}", self.sim.countries[owner].name, self.sim.countries[owner].tag, terrain_name(p_terrain)),
                 px + 10.0 * s,
                 py + 44.0 * s,
-                14.5 * s,
+                14.0 * s,
                 WHITE,
+                font,
             );
-            draw_text(&format!("Factories: {}  |  Divisions: {}", p_fac, divs_here), px + 10.0 * s, py + 64.0 * s, 14.5 * s, LIGHTGRAY);
+            draw_txt(&format!("Заводы: {}  |  Дивизии: {}", p_fac, divs_here), px + 10.0 * s, py + 64.0 * s, 14.0 * s, LIGHTGRAY, font);
 
             if self.started {
                 if owner == self.player {
-                    if ui_button(px + 10.0 * s, py + 76.0 * s, 148.0 * s, 34.0 * s, "+ Div (50 IC)", false, s, tap) {
+                    if ui_button(px + 10.0 * s, py + 76.0 * s, 158.0 * s, 34.0 * s, "+ Див. (50 Пром)", false, s, tap, font) {
                         ui_hit = true;
                         if self.sim.countries[self.player].treasury >= 50.0 && self.sim.countries[self.player].manpower >= 10.0 {
                             self.sim.countries[self.player].treasury -= 50.0;
@@ -528,26 +544,27 @@ impl GameState {
                                 moving_to: None,
                                 move_progress: 0.0,
                             });
-                            self.sim.push_log(format!("Recruited 1 division in {}.", p_name));
+                            self.sim.push_log(format!("Сформирована 1 див.: {}.", p_name));
                         }
                     }
-                    if ui_button(px + 164.0 * s, py + 76.0 * s, 148.0 * s, 34.0 * s, "+ Fac (120 IC)", false, s, tap) {
+                    if ui_button(px + 174.0 * s, py + 76.0 * s, 160.0 * s, 34.0 * s, "+ Завод (120 Пром)", false, s, tap, font) {
                         ui_hit = true;
                         if self.sim.countries[self.player].treasury >= 120.0 {
                             self.sim.countries[self.player].treasury -= 120.0;
                             self.sim.provinces[pid].factories += 1;
-                            self.sim.push_log(format!("Built factory in {}.", p_name));
+                            self.sim.push_log(format!("Построен завод: {}.", p_name));
                         }
                     }
                     if ui_button(
                         px + 10.0 * s,
                         py + 116.0 * s,
-                        302.0 * s,
+                        324.0 * s,
                         34.0 * s,
-                        if self.order_mode { "CANCEL ORDER" } else { "MOVE / ATTACK NEIGHBOR" },
+                        if self.order_mode { "ОТМЕНА ПРИКАЗА" } else { "ДВИЖЕНИЕ / АТАКА СОСЕДА" },
                         self.order_mode,
                         s,
                         tap,
+                        font,
                     ) {
                         self.order_mode = !self.order_mode;
                         ui_hit = true;
@@ -555,14 +572,14 @@ impl GameState {
                 } else {
                     let at_war = self.sim.is_at_war(self.player, owner);
                     if !at_war {
-                        if ui_button(px + 10.0 * s, py + 92.0 * s, 302.0 * s, 40.0 * s, "DECLARE WAR (25 PP)", false, s, tap) {
+                        if ui_button(px + 10.0 * s, py + 92.0 * s, 324.0 * s, 40.0 * s, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
                             ui_hit = true;
                             if self.sim.countries[self.player].pp >= 25.0 {
                                 self.sim.countries[self.player].pp -= 25.0;
                                 self.sim.declare_war(self.player, owner);
                             }
                         }
-                    } else if ui_button(px + 10.0 * s, py + 92.0 * s, 302.0 * s, 40.0 * s, "SIGN WHITE PEACE (50 PP)", true, s, tap) {
+                    } else if ui_button(px + 10.0 * s, py + 92.0 * s, 324.0 * s, 40.0 * s, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
                         ui_hit = true;
                         if self.sim.countries[self.player].pp >= 50.0 {
                             self.sim.countries[self.player].pp -= 50.0;
@@ -573,13 +590,14 @@ impl GameState {
             }
         }
 
-        let lx = sw - 360.0 * s;
+        // Нижняя правая панель хроники
+        let lx = sw - 392.0 * s;
         let ly = sh - 128.0 * s;
-        draw_rectangle(lx, ly, 350.0 * s, 118.0 * s, Color::from_rgba(18, 22, 28, 225));
-        draw_rectangle_lines(lx, ly, 350.0 * s, 118.0 * s, 1.0 * s, DARKGRAY);
-        draw_text("WORLD CHRONICLE (Iron Front: 1910)", lx + 8.0 * s, ly + 17.0 * s, 14.0 * s, GOLD);
+        draw_rectangle(lx, ly, 382.0 * s, 118.0 * s, Color::from_rgba(18, 22, 28, 225));
+        draw_rectangle_lines(lx, ly, 382.0 * s, 118.0 * s, 1.0 * s, DARKGRAY);
+        draw_txt("МИРОВАЯ ХРОНИКА (Железный фронт: 1910)", lx + 8.0 * s, ly + 17.0 * s, 13.5 * s, GOLD, font);
         for (i, line) in self.sim.logs.iter().enumerate() {
-            draw_text(line, lx + 8.0 * s, ly + 36.0 * s + i as f32 * 17.0 * s, 13.5 * s, LIGHTGRAY);
+            draw_txt(line, lx + 8.0 * s, ly + 36.0 * s + i as f32 * 17.0 * s, 13.0 * s, LIGHTGRAY, font);
         }
 
         if !ui_hit {
@@ -613,12 +631,12 @@ impl GameState {
     }
 }
 
-fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, s: f32, tap: Option<Vec2>) -> bool {
+fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, s: f32, tap: Option<Vec2>, font: Option<&Font>) -> bool {
     let clicked = tap.map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).unwrap_or(false);
     let bg = if active { Color::from_rgba(165, 128, 48, 245) } else { Color::from_rgba(40, 48, 60, 245) };
     draw_rectangle(x, y, w, h, bg);
     draw_rectangle_lines(x, y, w, h, 1.2 * s, if active { GOLD } else { GRAY });
-    draw_text(label, x + 7.0 * s, y + h * 0.66, 15.0 * s, WHITE);
+    draw_txt(label, x + 7.0 * s, y + h * 0.66, 14.5 * s, WHITE, font);
     clicked
 }
 
@@ -634,7 +652,8 @@ fn window_conf() -> Conf {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let mut game = GameState::new();
+    let font = load_ttf_font_from_bytes(include_bytes!("font.ttf")).ok();
+    let mut game = GameState::new(font);
 
     loop {
         let dt = get_frame_time();
@@ -659,4 +678,3 @@ async fn main() {
         next_frame().await;
     }
 }
-           
