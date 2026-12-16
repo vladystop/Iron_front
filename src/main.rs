@@ -1364,10 +1364,14 @@ impl GameState {
                 }
 
                 // Прогресс верфей
-                if let Some(first_ship) = self.sim.countries[self.player].naval_queue.first() {
-                    let pct = (first_ship.progress / first_ship.cost * 100.0).clamp(0.0, 100.0);
+                let first_ship_info = self.sim.countries[self.player]
+                    .naval_queue
+                    .first()
+                    .map(|sh_ord| (sh_ord.kind.label(), sh_ord.count, sh_ord.progress, sh_ord.cost));
+                if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
+                    let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
                     draw_txt(
-                        &format!("Строится: {} x{} ({:.0}%)", first_ship.kind.label(), first_ship.count, pct),
+                        &format!("Строится: {} x{} ({:.0}%)", sh_lbl, sh_cnt, pct),
                         dx + 10.0 * s,
                         dy + 88.0 * s,
                         11.8 * s,
@@ -1567,6 +1571,7 @@ impl GameState {
                 let p_cap = p.total_slots();
                 let p_inf = p.infrastructure;
                 let p_fort = p.forts;
+                let p_coastal = p.coastal;
                 let p_sup = p.supplied;
                 let q_fac = self.sim.queued_factory_slots(owner, pid);
                 let free_slots = self.sim.free_building_slots(owner, pid);
@@ -1621,7 +1626,7 @@ impl GameState {
                             let bw = 56.0 * s;
                             let bh = 36.0 * s;
                             let blocked = (kind.uses_factory_slot() && free_slots == 0)
-                                || (*kind == BuildKind::Dockyard && !p.coastal);
+                                || (*kind == BuildKind::Dockyard && !p_coastal);
                             let accent = if blocked { Color::from_rgba(185, 70, 70, 255) } else { build_kind_color(*kind) };
                             let clicked = tap
                                 .map(|pt| pt.x >= bx && pt.x <= bx + bw && pt.y >= by && pt.y <= by + bh)

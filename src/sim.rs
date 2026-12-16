@@ -835,12 +835,14 @@ impl Sim {
         }
 
         if kind.uses_factory_slot() && self.free_building_slots(cid, pid) == 0 {
-            let p = &self.provinces[pid];
-            let cap = p.total_slots();
-            let used = p.used_slots() + self.queued_factory_slots(cid, pid);
+            let (pname, cap, used_now) = {
+                let p = &self.provinces[pid];
+                (p.name, p.total_slots(), p.used_slots())
+            };
+            let used = used_now + self.queued_factory_slots(cid, pid);
             self.push_log(format!(
                 "{}: нет свободных ячеек стройки ({}/{})!",
-                p.name, used, cap
+                pname, used, cap
             ));
             return false;
         }
@@ -940,37 +942,39 @@ impl Sim {
 
     // ===== АРМИЯ: ШАБЛОНЫ, ОБУЧЕНИЕ И СНАБЖЕНИЕ =====
     pub fn edit_template_battalion(&mut self, cid: usize, tpl_idx: usize, kind: u8, delta: i32) -> bool {
-        let c = &mut self.countries[cid];
-        if tpl_idx >= c.templates.len() {
+        if tpl_idx >= self.countries[cid].templates.len() {
             return false;
         }
         if delta > 0 {
-            if c.army_xp < 5.0 {
+            if self.countries[cid].army_xp < 5.0 {
                 self.push_log("Нужно 5 опыта армии для добавления батальона!".to_string());
                 return false;
             }
-            let t = &mut c.templates[tpl_idx];
-            if t.inf + t.cav + t.art + t.eng >= 12 {
+            let (b_sum, cur_eng) = {
+                let t = &self.countries[cid].templates[tpl_idx];
+                (t.inf + t.cav + t.art + t.eng, t.eng)
+            };
+            if b_sum >= 12 {
                 self.push_log("Максимум 12 батальонов в шаблоне!".to_string());
                 return false;
             }
+            if kind >= 3 && cur_eng >= 2 {
+                self.push_log("Максимум 2 сапёрные роты!".to_string());
+                return false;
+            }
+            let c = &mut self.countries[cid];
+            let t = &mut c.templates[tpl_idx];
             match kind {
                 0 => t.inf += 1,
                 1 => t.cav += 1,
                 2 => t.art += 1,
-                _ => {
-                    if t.eng >= 2 {
-                        self.push_log("Максимум 2 сапёрные роты!".to_string());
-                        return false;
-                    }
-                    t.eng += 1;
-                }
+                _ => t.eng += 1,
             }
             t.recompute();
             c.army_xp -= 5.0;
             true
         } else if delta < 0 {
-            let t = &mut c.templates[tpl_idx];
+            let t = &mut self.countries[cid].templates[tpl_idx];
             if t.inf + t.cav + t.art + t.eng <= 2 {
                 return false;
             }
@@ -1337,7 +1341,10 @@ impl Sim {
 
         for i in 0..n {
             let att_owner = self.divisions[i].owner;
-            let tpl_att = &self.countries[att_owner].templates[self.divisions[i].template_idx];
+            let (att_soft, att_brk, att_spd) = {
+                let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
+                (t.soft_attack, t.breakthrough, t.speed)
+            };
 
             let Some(target) = self.divisions[i].moving_to else {
                 self.divisions[i].entrench = (self.divisions[i].entrench + 0.08).min(10.0);
@@ -1361,7 +1368,10 @@ impl Sim {
             if !defenders.is_empty() {
                 let def_id = defenders[i % defenders.len()];
                 let def_owner = self.divisions[def_id].owner;
-                let tpl_def = &self.countries[def_owner].templates[self.divisions[def_id].template_idx];
+                let (def_soft, def_def) = {
+                    let t = &self.countries[def_owner].templates[self.divisions[def_id].template_idx];
+                    (t.soft_attack, t.defense)
+                };
 
                 let terrain_mult = terrain_defense_bonus(self.provinces[target].terrain);
                 let fort_mult = 1.0 + self.provinces[target].forts as f32 * 0.12;
@@ -1372,11 +1382,11 @@ impl Sim {
                 let (att_cas, att_air) = self.air_support_for_province(att_owner, target);
                 let (def_cas, def_air) = self.air_support_for_province(def_owner, target);
 
-                let att_eff = (tpl_att.soft_attack * 0.7 + tpl_att.breakthrough * 0.3)
+                let att_eff = (att_soft * 0.7 + att_brk * 0.3)
                     * (self.divisions[i].hp / 100.0)
                     * att_sup_mult
                     * (1.0 + att_cas + att_air);
-                let def_eff = (tpl_def.soft_attack * 0.55 + tpl_def.defense * 0.45)
+                let def_eff = (def_soft * 0.55 + def_def * 0.45)
                     * terrain_mult
                     * fort_mult
                     * entrench_mult
@@ -1397,7 +1407,7 @@ impl Sim {
             } else {
                 let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
                 let sup_mult = if self.divisions[i].supplied { 1.0 } else { 0.65 };
-                let base_spd = (tpl_att.speed / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
+                let base_spd = (att_spd / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
                 self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
             }
         }
@@ -1507,11 +1517,12 @@ impl Sim {
             let docks = self.country_dockyards(cid);
             let total_fac = (civ + mil + docks) as f32;
 
+            let at_war = self.is_country_at_war(cid);
             {
                 let c = &mut self.countries[cid];
                 c.manpower += total_fac * 0.16;
                 c.pp = (c.pp + 0.65).min(500.0);
-                if self.is_country_at_war(cid) {
+                if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
                 }
 
