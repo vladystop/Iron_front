@@ -48,11 +48,44 @@ jobs:
       - name: Build Android APK
         run: cargo quad-apk build --release
 
-      - name: Collect APK
+      - name: Patch Manifest & Sign for Modern Android (SDK 34)
         run: |
           APK_IN=$(find target/android-artifacts -name "*.apk" | head -n 1)
           echo "Found APK: $APK_IN"
-          cp "$APK_IN" Iron_Front_1910.apk
+          apt-get update && apt-get install -y apktool apksigner zipalign
+          apktool d -f "$APK_IN" -o decoded
+
+          # 1. Android 12+ требует android:exported="true" у главной Activity
+          sed -i 's/android:exported="false"/android:exported="true"/g' decoded/AndroidManifest.xml
+          if ! grep -q 'android:exported=' decoded/AndroidManifest.xml; then
+            sed -i 's/<activity /<activity android:exported="true" /' decoded/AndroidManifest.xml
+          fi
+
+          # 2. Android 14+ требует актуальный targetSdkVersion и extractNativeLibs для Rust .so
+          if [ -f decoded/apktool.yml ]; then
+            sed -i -E "s/targetSdkVersion: '?[0-9]+'?/targetSdkVersion: '34'/" decoded/apktool.yml
+          fi
+          if ! grep -q 'android:extractNativeLibs=' decoded/AndroidManifest.xml; then
+            sed -i 's/<application /<application android:extractNativeLibs="true" /' decoded/AndroidManifest.xml
+          fi
+
+          # 3. Вшиваем иконку приложения во все mipmap-*
+          if [ -f ic_launcher.png ]; then
+            for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "decoded/res/$d"
+              cp ic_launcher.png "decoded/res/$d/ic_launcher.png"
+            done
+            if grep -q 'android:icon=' decoded/AndroidManifest.xml; then
+              sed -i 's/android:icon="[^"]*"/android:icon="@mipmap\/ic_launcher"/' decoded/AndroidManifest.xml
+            else
+              sed -i 's/<application /<application android:icon="@mipmap\/ic_launcher" /' decoded/AndroidManifest.xml
+            fi
+          fi
+
+          apktool b decoded -o unsigned.apk
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Iron_Front_1910.apk aligned.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
