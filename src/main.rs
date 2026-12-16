@@ -89,7 +89,7 @@ impl GameState {
             cam_x: MAP_W as f32 * 0.58,
             cam_y: MAP_H as f32 * 0.22,
             zoom: 2.3,
-            selected_prov: Some(226), // Москва и Подмосковье
+            selected_prov: None,
             order_mode: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
@@ -384,58 +384,7 @@ impl GameState {
             }
         }
 
-        let show_all_badges = self.zoom >= 2.05;
-        let show_major_badges = self.zoom >= 1.35;
-        let bs = s * (self.zoom / 2.4).clamp(0.55, 1.05);
-        for (pid, p) in self.sim.provinces.iter().enumerate() {
-            let is_sel = self.selected_prov == Some(pid);
-            let is_major = p.factories >= 3 || p.neighbors.len() >= 6;
-            if !show_major_badges && !is_sel {
-                continue;
-            }
-            if !show_all_badges && !is_major && !is_sel {
-                continue;
-            }
-            let (px, py) = lonlat_to_pixel(p.lon, p.lat);
-            let mut count = 0u32;
-            let mut avg_org = 0.0f32;
-            let mut owner_col = self.sim.countries[p.owner].color;
-            for d in &self.sim.divisions {
-                if d.province == pid {
-                    count += 1;
-                    avg_org += d.org;
-                    owner_col = self.sim.countries[d.owner].color;
-                }
-            }
 
-            for wrap in -1..=1 {
-                let pos = self.world_to_screen(px + wrap as f32 * MAP_W as f32, py);
-                if pos.x < -45.0 || pos.x > sw + 45.0 {
-                    continue;
-                }
-                if count > 0 {
-                    let org = avg_org / count as f32;
-                    let bw = (22.0 + (count.min(6) as f32) * 3.5) * bs;
-                    let bh = 11.0 * bs;
-                    draw_rectangle(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, Color::from_rgba(18, 22, 28, 235));
-                    draw_rectangle(
-                        pos.x - bw * 0.5 + 1.0 * bs,
-                        pos.y - bh * 0.5 + 1.0 * bs,
-                        5.0 * bs,
-                        bh - 2.0 * bs,
-                        Color::from_rgba(owner_col[0], owner_col[1], owner_col[2], 255),
-                    );
-                    draw_rectangle(
-                        pos.x - bw * 0.5 + 7.0 * bs,
-                        pos.y - bh * 0.5 + 2.2 * bs,
-                        (bw - 8.5 * bs) * (org / 100.0),
-                        bh - 4.4 * bs,
-                        Color::from_rgba(95, 220, 115, 240),
-                    );
-                    draw_rectangle_lines(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, 1.0 * bs, LIGHTGRAY);
-                }
-            }
-        }
     }
 
     fn draw_hud_and_actions(&mut self) {
@@ -626,9 +575,13 @@ impl GameState {
                                 self.sim.issue_move_order(self.player, from, pid);
                             }
                             self.order_mode = false;
+                        } else if self.selected_prov == Some(pid) {
+                            self.selected_prov = None;
                         } else {
                             self.selected_prov = Some(pid);
                         }
+                    } else {
+                        self.selected_prov = None;
                     }
                 }
             }
