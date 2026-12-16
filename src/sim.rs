@@ -18,12 +18,21 @@ impl BuildKind {
         }
     }
 
-    pub fn cost(self) -> f32 {
+    pub fn short_label(self) -> &'static str {
         match self {
-            BuildKind::CivFactory => 110.0,
-            BuildKind::MilFactory => 80.0,
-            BuildKind::Infrastructure => 55.0,
-            BuildKind::Fort => 45.0,
+            BuildKind::CivFactory => "Гр. фаб.",
+            BuildKind::MilFactory => "Воен. зав.",
+            BuildKind::Infrastructure => "Инфр.",
+            BuildKind::Fort => "Дот",
+        }
+    }
+
+    pub fn base_cost(self) -> f32 {
+        match self {
+            BuildKind::CivFactory => 10800.0,
+            BuildKind::MilFactory => 7200.0,
+            BuildKind::Infrastructure => 4500.0,
+            BuildKind::Fort => 1500.0,
         }
     }
 }
@@ -48,11 +57,13 @@ pub struct Country {
     pub artillery: f32,
     pub support: f32,
 
-    // Производственные линии (число назначенных военных заводов)
+    // Производственные линии (число назначенных военных заводов и их эффективность 0.1..1.0)
     pub line_rifles: u32,
     pub line_artillery: u32,
     pub line_support: u32,
-    pub prod_efficiency: f32,
+    pub eff_rifles: f32,
+    pub eff_artillery: f32,
+    pub eff_support: f32,
 
     // Очередь строительства
     pub build_queue: Vec<BuildOrder>,
@@ -148,7 +159,9 @@ impl Sim {
                 line_rifles: 0,
                 line_artillery: 0,
                 line_support: 0,
-                prod_efficiency: 0.55,
+                eff_rifles: 0.55,
+                eff_artillery: 0.50,
+                eff_support: 0.50,
                 build_queue: Vec::new(),
             })
             .collect();
@@ -191,7 +204,7 @@ impl Sim {
             }
         }
 
-        // Распределяем стартовые военные заводы по производственным линиям
+        // Распределяем стартовые военные заводы по линиям производства
         let mut mil_totals = vec![0u32; countries.len()];
         for p in &provinces {
             mil_totals[p.owner] += p.mil_factories;
@@ -294,24 +307,47 @@ impl Sim {
 
     pub fn adjust_prod_line(&mut self, cid: usize, line: u8, delta: i32) {
         if delta > 0 {
-            if self.free_mil(cid) == 0 {
+            let can_add = self.free_mil(cid).min(delta as u32);
+            if can_add == 0 {
                 return;
             }
             let c = &mut self.countries[cid];
-            match line {
-                0 => c.line_rifles += 1,
-                1 => c.line_artillery += 1,
-                _ => c.line_support += 1,
-            }
+            let (assigned, eff) = match line {
+                0 => (&mut c.line_rifles, &mut c.eff_rifles),
+                1 => (&mut c.line_artillery, &mut c.eff_artillery),
+                _ => (&mut c.line_support, &mut c.eff_support),
+            };
+            let old = *assigned as f32;
+            let add = can_add as f32;
+            // Новые заводы на линии стартуют с низкой эффективностью (как в HoI4)
+            *eff = ((old * *eff + add * 0.25) / (old + add)).clamp(0.20, 1.0);
+            *assigned += can_add;
         } else if delta < 0 {
+            let want_sub = (-delta) as u32;
             let c = &mut self.countries[cid];
             match line {
-                0 if c.line_rifles > 0 => c.line_rifles -= 1,
-                1 if c.line_artillery > 0 => c.line_artillery -= 1,
-                2 if c.line_support > 0 => c.line_support -= 1,
-                _ => {}
+                0 => c.line_rifles = c.line_rifles.saturating_sub(want_sub),
+                1 => c.line_artillery = c.line_artillery.saturating_sub(want_sub),
+                _ => c.line_support = c.line_support.saturating_sub(want_sub),
             }
         }
+    }
+
+    pub fn daily_build_rate(&self, province: usize, used_civ: u32) -> f32 {
+        let infra_bonus = 1.0 + self.provinces[province].infrastructure as f32 * 0.15;
+        used_civ as f32 * 5.0 * infra_bonus
+    }
+
+    pub fn estimate_build_days(&self, order: &BuildOrder, used_civ: u32) -> Option<u32> {
+        if used_civ == 0 {
+            return None;
+        }
+        let rate = self.daily_build_rate(order.province, used_civ);
+        if rate <= 0.01 {
+            return None;
+        }
+        let rem = (order.cost - order.progress).max(0.0);
+        Some((rem / rate).ceil().max(1.0) as u32)
     }
 
     pub fn queue_building(&mut self, cid: usize, pid: usize, kind: BuildKind) -> bool {
@@ -336,16 +372,24 @@ impl Sim {
             _ => {}
         }
 
-        if self.countries[cid].build_queue.len() >= 12 {
-            self.push_log("Очередь строительства заполнена (макс. 12).".to_string());
+        if self.countries[cid].build_queue.len() >= 18 {
+            self.push_log("Очередь строительства заполнена (макс. 18).".to_string());
             return false;
         }
+
+        let cost = match kind {
+            BuildKind::Fort => {
+                let next_lvl = (self.provinces[pid].forts + queued_same) as f32;
+                kind.base_cost() + next_lvl * 600.0
+            }
+            _ => kind.base_cost(),
+        };
 
         self.countries[cid].build_queue.push(BuildOrder {
             province: pid,
             kind,
             progress: 0.0,
-            cost: kind.cost(),
+            cost,
         });
         self.push_log(format!(
             "В очередь: {} ({})",
@@ -353,6 +397,18 @@ impl Sim {
             self.provinces[pid].name
         ));
         true
+    }
+
+    pub fn move_building(&mut self, cid: usize, idx: usize, delta: i32) {
+        let q = &mut self.countries[cid].build_queue;
+        if idx >= q.len() {
+            return;
+        }
+        if delta < 0 && idx > 0 {
+            q.swap(idx, idx - 1);
+        } else if delta > 0 && idx + 1 < q.len() {
+            q.swap(idx, idx + 1);
+        }
     }
 
     pub fn cancel_building(&mut self, cid: usize, idx: usize) {
@@ -579,21 +635,27 @@ impl Sim {
             let (civ, mil) = self.country_factories(cid);
             let total_fac = (civ + mil) as f32;
 
-            // Политвласть, людские ресурсы и рост эффективности производства
             {
                 let c = &mut self.countries[cid];
                 c.manpower += total_fac * 0.16;
                 c.pp = (c.pp + 0.65).min(500.0);
-                c.prod_efficiency = (c.prod_efficiency + 0.0025).min(1.0);
 
-                // Военное производство на склад
-                let eff = c.prod_efficiency;
-                c.rifles += c.line_rifles as f32 * 4.5 * eff;
-                c.artillery += c.line_artillery as f32 * 0.85 * eff;
-                c.support += c.line_support as f32 * 1.4 * eff;
+                // Индивидуальный рост эффективности производства на каждой линии (как в HoI4)
+                if c.line_rifles > 0 {
+                    c.eff_rifles = (c.eff_rifles + 0.0022).min(1.0);
+                    c.rifles += c.line_rifles as f32 * 4.5 * c.eff_rifles;
+                }
+                if c.line_artillery > 0 {
+                    c.eff_artillery = (c.eff_artillery + 0.0020).min(1.0);
+                    c.artillery += c.line_artillery as f32 * 0.85 * c.eff_artillery;
+                }
+                if c.line_support > 0 {
+                    c.eff_support = (c.eff_support + 0.0020).min(1.0);
+                    c.support += c.line_support as f32 * 1.4 * c.eff_support;
+                }
             }
 
-            // Очередь строительства (гражданские фабрики за вычетом ширпотреба)
+            // Очередь строительства (реалистичный темп HoI4: 5 IC/фабрику в день, макс 15 фабрик на объект)
             let mut free_civ = self.available_civ(cid);
             let mut finished: Vec<(usize, BuildKind)> = Vec::new();
             let mut q = std::mem::take(&mut self.countries[cid].build_queue);
@@ -606,8 +668,8 @@ impl Sim {
                 }
                 let used = free_civ.min(15);
                 free_civ -= used;
-                let infra_bonus = 1.0 + self.provinces[order.province].infrastructure as f32 * 0.20;
-                order.progress += used as f32 * 0.55 * infra_bonus;
+                let rate = self.daily_build_rate(order.province, used);
+                order.progress += rate;
                 if order.progress >= order.cost {
                     finished.push((order.province, order.kind));
                 }
@@ -684,7 +746,6 @@ impl Sim {
             if cid == player {
                 continue;
             }
-            // ИИ распределяет свободные военные заводы
             let free_m = self.free_mil(cid);
             if free_m > 0 {
                 let c = &mut self.countries[cid];
@@ -694,7 +755,6 @@ impl Sim {
                     c.line_artillery += free_m;
                 }
             }
-            // ИИ ставит в очередь строительство
             if self.countries[cid].build_queue.is_empty() {
                 if let Some(pid) = self.provinces.iter().position(|p| p.owner == cid) {
                     let kind = if self.is_country_at_war(cid) {
@@ -708,11 +768,10 @@ impl Sim {
                         province: pid,
                         kind,
                         progress: 0.0,
-                        cost: kind.cost(),
+                        cost: kind.base_cost(),
                     });
                 }
             }
-            // ИИ формирует дивизии из склада
             if self.countries[cid].rifles >= 140.0
                 && self.countries[cid].artillery >= 20.0
                 && self.countries[cid].manpower >= 15.0
