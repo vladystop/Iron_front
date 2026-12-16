@@ -293,7 +293,7 @@ pub fn compute_coastal_provinces(provinces: &[Province], grid: &[Option<usize>])
                 let nidx = ny as usize * MAP_W + nx;
                 if !ocean[nidx] && grid[nidx].is_none() {
                     ocean[nidx] = true;
-                    q.push((nx, ny));
+                    q.push((nx, ny as usize));
                 }
             }
         }
