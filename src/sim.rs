@@ -1,5 +1,7 @@
 use crate::world_1910::*;
 
+pub const MAX_BUILD_QUEUE: usize = 64;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BuildKind {
     CivFactory,
@@ -35,6 +37,10 @@ impl BuildKind {
             BuildKind::Fort => 1500.0,
         }
     }
+
+    pub fn uses_factory_slot(self) -> bool {
+        matches!(self, BuildKind::CivFactory | BuildKind::MilFactory)
+    }
 }
 
 #[derive(Clone)]
@@ -57,7 +63,7 @@ pub struct Country {
     pub artillery: f32,
     pub support: f32,
 
-    // Производственные линии (число назначенных военных заводов и их эффективность 0.1..1.0)
+    // Производственные линии (число назначенных военных заводов и их эффективность 0.2..1.0)
     pub line_rifles: u32,
     pub line_artillery: u32,
     pub line_support: u32,
@@ -65,7 +71,7 @@ pub struct Country {
     pub eff_artillery: f32,
     pub eff_support: f32,
 
-    // Очередь строительства
+    // Очередь строительства (до 64 позиций)
     pub build_queue: Vec<BuildOrder>,
 }
 
@@ -77,10 +83,22 @@ pub struct Province {
     pub region: u8,
     pub civ_factories: u32,
     pub mil_factories: u32,
+    pub max_slots: u32,
+    pub bonus_slots: u32, // Задел под будущую индустриализацию и фокусы
     pub infrastructure: u8,
     pub forts: u8,
     pub terrain: u8,
     pub neighbors: Vec<usize>,
+}
+
+impl Province {
+    pub fn total_slots(&self) -> u32 {
+        self.max_slots + self.bonus_slots
+    }
+
+    pub fn used_slots(&self) -> u32 {
+        self.civ_factories + self.mil_factories
+    }
 }
 
 pub struct Division {
@@ -143,6 +161,105 @@ pub fn terrain_defense_bonus(t: u8) -> f32 {
     }
 }
 
+pub fn slot_category(slots: u32) -> &'static str {
+    match slots {
+        12.. => "Мегаполис",
+        9..=11 => "Метрополия",
+        7..=8 => "Крупный город",
+        5..=6 => "Развитый регион",
+        3..=4 => "Сельский регион",
+        2 => "Окраина / Колония",
+        _ => "Пустошь / Колония",
+    }
+}
+
+fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, terrain: u8, start_used: u32) -> u32 {
+    let slots = match region {
+        // Европа и Британские острова — развитая промышленная база
+        2 | 3 => match fac {
+            7.. => 12,
+            6 => 10,
+            5 => 8,
+            4 => 7,
+            3 => 6,
+            _ => if terrain <= 1 { 4 } else { 3 },
+        },
+        // Северная Америка и Карибы
+        0 => {
+            if owner == 7 && lat > 24.0 && lat < 55.0 {
+                match fac {
+                    8.. => 12,
+                    6..=7 => 10,
+                    4..=5 => 8,
+                    3 => 6,
+                    _ => if terrain == 3 { 3 } else { 4 },
+                }
+            } else if owner == 4 && lat < 52.0 && fac >= 3 {
+                7
+            } else if owner == 18 && fac >= 3 {
+                6
+            } else if lat >= 58.0 {
+                2
+            } else if fac >= 2 {
+                3
+            } else {
+                2
+            }
+        }
+        // Япония
+        7 => match fac {
+            6.. => 10,
+            4..=5 => 8,
+            3 => 6,
+            _ => 4,
+        },
+        // Азия (развитые центры Китая/Индии/Кавказа vs слаборазвитые Сибирь/Средняя Азия/Тибет/пустыни)
+        6 => {
+            if lat >= 58.0 && lon >= 60.0 {
+                2
+            } else if terrain == 3 && fac <= 2 {
+                2
+            } else {
+                match fac {
+                    5.. => 7,
+                    4 => 6,
+                    3 => 4,
+                    2 => 3,
+                    _ => 2,
+                }
+            }
+        }
+        // Африка и Мадагаскар (колонии с малым числом ячеек)
+        4 | 5 => match fac {
+            4.. => 5,
+            3 => 4,
+            2 => if terrain <= 2 { 3 } else { 2 },
+            _ => if terrain == 3 { 1 } else { 2 },
+        },
+        // Южная Америка
+        1 => match fac {
+            5.. => 8,
+            3..=4 => 5,
+            2 => 3,
+            _ => 2,
+        },
+        // Австралия и Новая Зеландия
+        9 | 10 => match fac {
+            4.. => 7,
+            3 => 6,
+            2 => if terrain == 3 { 3 } else { 4 },
+            _ => 2,
+        },
+        // Острова Океании и Ост-Индия
+        _ => match fac {
+            3.. => 4,
+            2 => 3,
+            _ => 2,
+        },
+    };
+    slots.max(start_used)
+}
+
 impl Sim {
     pub fn new() -> Self {
         let mut countries: Vec<Country> = countries_1910()
@@ -177,6 +294,15 @@ impl Sim {
                     2..=4 => 2,
                     _ => 3,
                 };
+                let max_slots = initial_max_slots(
+                    p.owner,
+                    p.lon,
+                    p.lat,
+                    p.region,
+                    p.factories,
+                    p.terrain,
+                    civ + mil,
+                );
                 Province {
                     name: p.name,
                     owner: p.owner,
@@ -185,6 +311,8 @@ impl Sim {
                     region: p.region,
                     civ_factories: civ,
                     mil_factories: mil,
+                    max_slots,
+                    bonus_slots: 0,
                     infrastructure: infra,
                     forts: 0,
                     terrain: p.terrain,
@@ -192,6 +320,22 @@ impl Sim {
                 }
             })
             .collect();
+
+        // У каждой державы в её крупнейшем регионе гарантированно есть хотя бы 1 свободная ячейка для развития
+        for cid in 0..countries.len() {
+            let best_pid = provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid)
+                .max_by_key(|(_, p)| p.used_slots())
+                .map(|(i, _)| i);
+            if let Some(pid) = best_pid {
+                let min_cap = provinces[pid].used_slots() + 1;
+                if provinces[pid].max_slots < min_cap {
+                    provinces[pid].max_slots = min_cap;
+                }
+            }
+        }
 
         for (a, b) in province_links() {
             if a < provinces.len() && b < provinces.len() {
@@ -319,7 +463,6 @@ impl Sim {
             };
             let old = *assigned as f32;
             let add = can_add as f32;
-            // Новые заводы на линии стартуют с низкой эффективностью (как в HoI4)
             *eff = ((old * *eff + add * 0.25) / (old + add)).clamp(0.20, 1.0);
             *assigned += can_add;
         } else if delta < 0 {
@@ -331,6 +474,33 @@ impl Sim {
                 _ => c.line_support = c.line_support.saturating_sub(want_sub),
             }
         }
+    }
+
+    pub fn queued_factory_slots(&self, cid: usize, pid: usize) -> u32 {
+        self.countries[cid]
+            .build_queue
+            .iter()
+            .filter(|b| b.province == pid && b.kind.uses_factory_slot())
+            .count() as u32
+    }
+
+    pub fn queued_kind_count(&self, cid: usize, pid: usize, kind: BuildKind) -> u8 {
+        self.countries[cid]
+            .build_queue
+            .iter()
+            .filter(|b| b.province == pid && b.kind == kind)
+            .count() as u8
+    }
+
+    pub fn free_building_slots(&self, cid: usize, pid: usize) -> u32 {
+        let p = &self.provinces[pid];
+        let total = p.total_slots();
+        let used = p.used_slots() + self.queued_factory_slots(cid, pid);
+        total.saturating_sub(used)
+    }
+
+    pub fn infra_speed_pct(&self, pid: usize) -> u32 {
+        self.provinces[pid].infrastructure as u32 * 15
     }
 
     pub fn daily_build_rate(&self, province: usize, used_civ: u32) -> f32 {
@@ -354,12 +524,24 @@ impl Sim {
         if self.provinces[pid].owner != cid {
             return false;
         }
-        let queued_same = self.countries[cid]
-            .build_queue
-            .iter()
-            .filter(|b| b.province == pid && b.kind == kind)
-            .count() as u8;
 
+        if self.countries[cid].build_queue.len() >= MAX_BUILD_QUEUE {
+            self.push_log(format!("Очередь строительства заполнена (макс. {}).", MAX_BUILD_QUEUE));
+            return false;
+        }
+
+        if kind.uses_factory_slot() && self.free_building_slots(cid, pid) == 0 {
+            let p = &self.provinces[pid];
+            let cap = p.total_slots();
+            let used = p.used_slots() + self.queued_factory_slots(cid, pid);
+            self.push_log(format!(
+                "{}: нет свободных ячеек стройки ({}/{})!",
+                p.name, used, cap
+            ));
+            return false;
+        }
+
+        let queued_same = self.queued_kind_count(cid, pid, kind);
         match kind {
             BuildKind::Infrastructure if self.provinces[pid].infrastructure + queued_same >= 5 => {
                 self.push_log(format!("{}: инфраструктура уже макс. (5 ур.)", self.provinces[pid].name));
@@ -370,11 +552,6 @@ impl Sim {
                 return false;
             }
             _ => {}
-        }
-
-        if self.countries[cid].build_queue.len() >= 18 {
-            self.push_log("Очередь строительства заполнена (макс. 18).".to_string());
-            return false;
         }
 
         let cost = match kind {
@@ -640,7 +817,6 @@ impl Sim {
                 c.manpower += total_fac * 0.16;
                 c.pp = (c.pp + 0.65).min(500.0);
 
-                // Индивидуальный рост эффективности производства на каждой линии (как в HoI4)
                 if c.line_rifles > 0 {
                     c.eff_rifles = (c.eff_rifles + 0.0022).min(1.0);
                     c.rifles += c.line_rifles as f32 * 4.5 * c.eff_rifles;
@@ -655,7 +831,6 @@ impl Sim {
                 }
             }
 
-            // Очередь строительства (реалистичный темп HoI4: 5 IC/фабрику в день, макс 15 фабрик на объект)
             let mut free_civ = self.available_civ(cid);
             let mut finished: Vec<(usize, BuildKind)> = Vec::new();
             let mut q = std::mem::take(&mut self.countries[cid].build_queue);
@@ -680,8 +855,16 @@ impl Sim {
             for (pid, kind) in finished {
                 let p = &mut self.provinces[pid];
                 match kind {
-                    BuildKind::CivFactory => p.civ_factories += 1,
-                    BuildKind::MilFactory => p.mil_factories += 1,
+                    BuildKind::CivFactory => {
+                        if p.used_slots() < p.total_slots() {
+                            p.civ_factories += 1;
+                        }
+                    }
+                    BuildKind::MilFactory => {
+                        if p.used_slots() < p.total_slots() {
+                            p.mil_factories += 1;
+                        }
+                    }
                     BuildKind::Infrastructure => p.infrastructure = (p.infrastructure + 1).min(5),
                     BuildKind::Fort => p.forts = (p.forts + 1).min(5),
                 }
@@ -756,7 +939,15 @@ impl Sim {
                 }
             }
             if self.countries[cid].build_queue.is_empty() {
-                if let Some(pid) = self.provinces.iter().position(|p| p.owner == cid) {
+                let build_prov = self
+                    .provinces
+                    .iter()
+                    .enumerate()
+                    .filter(|&(pid, p)| p.owner == cid && self.free_building_slots(cid, pid) > 0)
+                    .max_by_key(|(_, p)| (p.infrastructure as u32) * 10 + p.total_slots())
+                    .map(|(pid, _)| pid);
+
+                if let Some(pid) = build_prov {
                     let kind = if self.is_country_at_war(cid) {
                         BuildKind::MilFactory
                     } else if self.day % 2 == 0 {
@@ -764,6 +955,18 @@ impl Sim {
                     } else {
                         BuildKind::MilFactory
                     };
+                    self.countries[cid].build_queue.push(BuildOrder {
+                        province: pid,
+                        kind,
+                        progress: 0.0,
+                        cost: kind.base_cost(),
+                    });
+                } else if let Some(pid) = self
+                    .provinces
+                    .iter()
+                    .position(|p| p.owner == cid && p.infrastructure < 5)
+                {
+                    let kind = BuildKind::Infrastructure;
                     self.countries[cid].build_queue.push(BuildOrder {
                         province: pid,
                         kind,

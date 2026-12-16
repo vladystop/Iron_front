@@ -91,9 +91,7 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
         BuildKind::CivFactory => {
             let col = build_kind_color(kind);
             let shade = Color::from_rgba(186, 108, 22, 255);
-            // Основной цех
             draw_rectangle(cx - sz * 0.44, cy - sz * 0.02, sz * 0.88, sz * 0.44, col);
-            // Зубчатая фабричная крыша (2 зубца)
             draw_triangle(
                 vec2(cx - sz * 0.44, cy - sz * 0.02),
                 vec2(cx - sz * 0.44, cy - sz * 0.28),
@@ -106,10 +104,8 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
                 vec2(cx + sz * 0.16, cy - sz * 0.02),
                 col,
             );
-            // Высокая труба справа + дымок
             draw_rectangle(cx + sz * 0.22, cy - sz * 0.44, sz * 0.16, sz * 0.44, shade);
             draw_rectangle(cx + sz * 0.20, cy - sz * 0.46, sz * 0.20, sz * 0.07, col);
-            // Окна цеха
             for i in 0..3 {
                 let wx = cx - sz * 0.34 + i as f32 * sz * 0.24;
                 draw_rectangle(wx, cy + sz * 0.10, sz * 0.14, sz * 0.16, dark);
@@ -119,14 +115,10 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
             let col = build_kind_color(kind);
             let shade = Color::from_rgba(48, 134, 58, 255);
             let accent = Color::from_rgba(235, 220, 120, 255);
-            // Основной корпус арсенала
             draw_rectangle(cx - sz * 0.44, cy - sz * 0.04, sz * 0.88, sz * 0.46, col);
-            // Две трубы слева
             draw_rectangle(cx - sz * 0.38, cy - sz * 0.42, sz * 0.12, sz * 0.38, shade);
             draw_rectangle(cx - sz * 0.20, cy - sz * 0.36, sz * 0.12, sz * 0.32, shade);
-            // Бронированная крыша
             draw_rectangle(cx - sz * 0.04, cy - sz * 0.16, sz * 0.46, sz * 0.12, shade);
-            // Значок пушки/шестерни на фасаде (отличает военный завод)
             draw_circle(cx + sz * 0.06, cy + sz * 0.22, sz * 0.12, dark);
             draw_circle(cx + sz * 0.06, cy + sz * 0.22, sz * 0.06, accent);
             draw_line(cx + sz * 0.06, cy + sz * 0.20, cx + sz * 0.34, cy + sz * 0.06, (sz * 0.09).max(1.5), accent);
@@ -134,25 +126,20 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
         BuildKind::Infrastructure => {
             let col = build_kind_color(kind);
             let tie = Color::from_rgba(180, 224, 255, 255);
-            // Поперечные шпалы (перспектива)
             for i in 0..4 {
                 let t = i as f32 / 3.0;
                 let y = cy - sz * 0.30 + t * sz * 0.64;
                 let hw = sz * (0.18 + t * 0.24);
                 draw_line(cx - hw, y, cx + hw, y, (sz * 0.09).max(1.5), tie);
             }
-            // Два сходящихся рельса
             draw_line(cx - sz * 0.34, cy + sz * 0.40, cx - sz * 0.12, cy - sz * 0.40, (sz * 0.11).max(2.0), col);
             draw_line(cx + sz * 0.34, cy + sz * 0.40, cx + sz * 0.12, cy - sz * 0.40, (sz * 0.11).max(2.0), col);
         }
         BuildKind::Fort => {
             let col = build_kind_color(kind);
             let shade = Color::from_rgba(116, 126, 140, 255);
-            // Фундамент бункера
             draw_rectangle(cx - sz * 0.46, cy + sz * 0.24, sz * 0.92, sz * 0.18, shade);
-            // Бетонная стена дота
             draw_rectangle(cx - sz * 0.40, cy - sz * 0.10, sz * 0.80, sz * 0.36, col);
-            // Трапециевидная бронекрыша
             draw_rectangle(cx - sz * 0.30, cy - sz * 0.30, sz * 0.60, sz * 0.20, col);
             draw_triangle(
                 vec2(cx - sz * 0.42, cy - sz * 0.08),
@@ -166,7 +153,6 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
                 vec2(cx + sz * 0.30, cy - sz * 0.08),
                 shade,
             );
-            // Чёрная бойница / амбразура в центре
             draw_rectangle(cx - sz * 0.26, cy - sz * 0.02, sz * 0.52, sz * 0.14, dark);
         }
     }
@@ -175,7 +161,6 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
 fn draw_equip_icon(line_id: u8, cx: f32, cy: f32, sz: f32) {
     match line_id {
         0 => {
-            // Винтовка (деревянный приклад + стальной ствол)
             let wood = Color::from_rgba(198, 134, 68, 255);
             let steel = Color::from_rgba(195, 206, 220, 255);
             draw_line(cx - sz * 0.40, cy + sz * 0.26, cx - sz * 0.02, cy + sz * 0.02, (sz * 0.16).max(2.0), wood);
@@ -183,7 +168,6 @@ fn draw_equip_icon(line_id: u8, cx: f32, cy: f32, sz: f32) {
             draw_line(cx + sz * 0.32, cy - sz * 0.22, cx + sz * 0.44, cy - sz * 0.30, (sz * 0.07).max(1.2), WHITE);
         }
         1 => {
-            // Полевая артиллерия (колесо + ствол пушки)
             let gun = Color::from_rgba(170, 188, 148, 255);
             let wheel = Color::from_rgba(198, 152, 78, 255);
             draw_line(cx - sz * 0.36, cy + sz * 0.24, cx + sz * 0.04, cy + sz * 0.08, (sz * 0.11).max(1.8), gun);
@@ -192,7 +176,6 @@ fn draw_equip_icon(line_id: u8, cx: f32, cy: f32, sz: f32) {
             draw_circle(cx + sz * 0.02, cy + sz * 0.18, sz * 0.06, wheel);
         }
         _ => {
-            // Снаряжение поддержки (ящик с крестом)
             let box_c = Color::from_rgba(116, 178, 198, 255);
             let cross = Color::from_rgba(240, 245, 250, 255);
             draw_rectangle(cx - sz * 0.34, cy - sz * 0.28, sz * 0.68, sz * 0.56, box_c);
@@ -272,7 +255,7 @@ impl GameState {
         if p.x >= sw - 54.0 * s && p.y >= 54.0 * s && p.y <= 146.0 * s {
             return true;
         }
-        if self.active_tab == 0 && self.selected_prov.is_some() && p.x <= 368.0 * s && p.y >= sh - 202.0 * s {
+        if self.active_tab == 0 && self.selected_prov.is_some() && p.x <= 368.0 * s && p.y >= sh - 214.0 * s {
             return true;
         }
         if p.x >= sw - 398.0 * s && p.y >= sh - 134.0 * s {
@@ -453,10 +436,11 @@ impl GameState {
     fn draw_map(&self) {
         let s = ui_scale();
         let sw = screen_width();
+        let sh = screen_height();
         let size = vec2(MAP_W as f32 * self.zoom, MAP_H as f32 * self.zoom);
+        let font = self.font.as_ref();
 
         let mut detail_alpha = ((self.zoom - 1.25) / 0.85).clamp(0.0, 1.0);
-        // В режиме строительства (как в HoI4) границы провинций всегда чётко видны
         if self.started && self.active_tab == 1 {
             detail_alpha = detail_alpha.max(0.90);
         }
@@ -502,6 +486,106 @@ impl GameState {
                         ..Default::default()
                     },
                 );
+            }
+        }
+
+        // Плашки ячеек стройки на карте (как в HoI4: `6/10` + `+45%`), только когда открыта вкладка СТРОЙКА!
+        if self.started && self.active_tab == 1 {
+            let bs = s * (self.zoom / 2.6).clamp(0.62, 1.05);
+            let show_all = self.zoom >= 1.65;
+            let show_major = self.zoom >= 1.15;
+
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                if p.owner != self.player {
+                    continue;
+                }
+                let q_fac = self.sim.queued_factory_slots(self.player, pid);
+                let q_inf = self.sim.queued_kind_count(self.player, pid, BuildKind::Infrastructure) as u32;
+                let q_fort = self.sim.queued_kind_count(self.player, pid, BuildKind::Fort) as u32;
+                let has_any_q = q_fac + q_inf + q_fort > 0;
+
+                if !show_all {
+                    if show_major {
+                        if !has_any_q && p.total_slots() < 6 {
+                            continue;
+                        }
+                    } else if !has_any_q {
+                        continue;
+                    }
+                }
+
+                let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+                let (top_str, bot_str, is_full, is_queued, bot_col) = match self.build_brush {
+                    Some(BuildKind::Infrastructure) => {
+                        let cur = p.infrastructure as u32;
+                        let t = if q_inf > 0 { format!("{}+{}/5", cur, q_inf) } else { format!("{}/5", cur) };
+                        let pct = self.sim.infra_speed_pct(pid);
+                        let bc = if pct >= 60 {
+                            Color::from_rgba(110, 235, 130, 255)
+                        } else if pct >= 30 {
+                            Color::from_rgba(240, 200, 82, 255)
+                        } else {
+                            Color::from_rgba(240, 145, 72, 255)
+                        };
+                        (t, format!("+{}%", pct), cur + q_inf >= 5, q_inf > 0, bc)
+                    }
+                    Some(BuildKind::Fort) => {
+                        let cur = p.forts as u32;
+                        let t = if q_fort > 0 { format!("{}+{}/5", cur, q_fort) } else { format!("{}/5", cur) };
+                        let def_pct = cur * 12;
+                        (t, format!("+{}%", def_pct), cur + q_fort >= 5, q_fort > 0, Color::from_rgba(195, 210, 228, 255))
+                    }
+                    _ => {
+                        let used = p.used_slots();
+                        let cap = p.total_slots();
+                        let t = if q_fac > 0 { format!("{}+{}/{}", used, q_fac, cap) } else { format!("{}/{}", used, cap) };
+                        let pct = self.sim.infra_speed_pct(pid);
+                        let bc = if pct >= 60 {
+                            Color::from_rgba(110, 235, 130, 255)
+                        } else if pct >= 30 {
+                            Color::from_rgba(240, 200, 82, 255)
+                        } else {
+                            Color::from_rgba(240, 145, 72, 255)
+                        };
+                        (t, format!("+{}%", pct), used + q_fac >= cap, q_fac > 0, bc)
+                    }
+                };
+
+                let bw = 46.0 * bs;
+                let bh = 23.0 * bs;
+                let border_col = if is_queued {
+                    self.build_brush.map(build_kind_color).unwrap_or(GOLD)
+                } else if is_full {
+                    Color::from_rgba(195, 72, 72, 230)
+                } else {
+                    Color::from_rgba(110, 122, 138, 215)
+                };
+                let top_col = if is_full && !is_queued {
+                    Color::from_rgba(235, 120, 110, 255)
+                } else if is_queued {
+                    GOLD
+                } else {
+                    WHITE
+                };
+
+                for wrap in -1..=1 {
+                    let pos = self.world_to_screen(px + wrap as f32 * MAP_W as f32, py);
+                    if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 44.0 * s || pos.y > sh {
+                        continue;
+                    }
+                    let rx = pos.x - bw * 0.5;
+                    let ry = pos.y - bh * 0.5;
+                    draw_rectangle(rx, ry, bw, bh, Color::from_rgba(16, 20, 26, 222));
+                    draw_rectangle(rx, ry, bw, bh * 0.48, Color::from_rgba(28, 34, 44, 210));
+                    draw_rectangle_lines(rx, ry, bw, bh, 1.1 * bs, border_col);
+
+                    draw_txt(&top_str, rx + 5.0 * bs, ry + 9.5 * bs, 9.8 * bs, top_col, font);
+                    let ix = rx + 5.5 * bs;
+                    let iy = ry + 13.5 * bs;
+                    draw_rectangle(ix, iy, 5.0 * bs, 6.5 * bs, Color::from_rgba(235, 152, 42, 235));
+                    draw_rectangle(ix + 1.4 * bs, iy + 1.0 * bs, 2.2 * bs, 4.5 * bs, Color::from_rgba(24, 28, 34, 255));
+                    draw_txt(&bot_str, rx + 13.0 * bs, ry + 20.5 * bs, 9.5 * bs, bot_col, font);
+                }
             }
         }
 
@@ -665,7 +749,6 @@ impl GameState {
                     font,
                 );
 
-                // 4 иконки построек (вместо надписей с цифрами — цветные значки как в HoI4!)
                 let kinds = [
                     (BuildKind::CivFactory, "Фабрика"),
                     (BuildKind::MilFactory, "Воен. зав."),
@@ -722,7 +805,7 @@ impl GameState {
                     );
                 }
 
-                // Очередь строительства с перестановкой (выше/ниже) и 15 слотами фабрик как в HoI4
+                // Очередь строительства (до 64 позиций!) с перестановкой и быстрой прокруткой
                 let q_len = self.sim.countries[self.player].build_queue.len();
                 let visible = 4usize;
                 if self.queue_scroll > q_len.saturating_sub(visible) {
@@ -730,16 +813,31 @@ impl GameState {
                 }
 
                 draw_line(dx + 8.0 * s, dy + 121.0 * s, dx + dw - 8.0 * s, dy + 121.0 * s, 1.0 * s, DARKGRAY);
-                draw_txt(&format!("ОЧЕРЕДЬ ({}/18)", q_len), dx + 10.0 * s, dy + 135.0 * s, 12.5 * s, GOLD, font);
+                draw_txt(
+                    &format!("ОЧЕРЕДЬ ({}/{})", q_len, MAX_BUILD_QUEUE),
+                    dx + 10.0 * s,
+                    dy + 135.0 * s,
+                    12.5 * s,
+                    GOLD,
+                    font,
+                );
                 if q_len > visible {
-                    if ui_button(dx + dw - 74.0 * s, dy + 123.0 * s, 30.0 * s, 18.0 * s, " ^", false, s, tap, font) {
+                    if ui_button(dx + dw - 134.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, "<<", false, s, tap, font) {
+                        self.queue_scroll = self.queue_scroll.saturating_sub(4);
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + dw - 102.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, " ^", false, s, tap, font) {
                         self.queue_scroll = self.queue_scroll.saturating_sub(1);
                         ui_hit = true;
                     }
-                    if ui_button(dx + dw - 40.0 * s, dy + 123.0 * s, 30.0 * s, 18.0 * s, " v", false, s, tap, font) {
+                    if ui_button(dx + dw - 70.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, " v", false, s, tap, font) {
                         if self.queue_scroll + visible < q_len {
                             self.queue_scroll += 1;
                         }
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + dw - 38.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, ">>", false, s, tap, font) {
+                        self.queue_scroll = (self.queue_scroll + 4).min(q_len.saturating_sub(visible));
                         ui_hit = true;
                     }
                 }
@@ -773,11 +871,9 @@ impl GameState {
                         draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 52.0 * s, Color::from_rgba(26, 32, 42, 235));
                         draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 52.0 * s, 1.0 * s, Color::from_rgba(70, 78, 92, 255));
 
-                        // Цветной значок типа постройки слева
                         draw_rectangle(dx + 12.0 * s, ry + 6.0 * s, 26.0 * s, 26.0 * s, Color::from_rgba(18, 22, 28, 255));
                         draw_build_icon(order.kind, dx + 25.0 * s, ry + 19.0 * s, 20.0 * s);
 
-                        // Строка 1: Название провинции + оставшиеся дни
                         draw_txt(
                             &format!("{}. {}", idx + 1, pname),
                             dx + 44.0 * s,
@@ -795,7 +891,6 @@ impl GameState {
                             font,
                         );
 
-                        // Строка 2: 15 слотов гражданских фабрик (оранжевые квадраты)
                         for slot in 0..15u32 {
                             let sx = dx + 44.0 * s + slot as f32 * 12.0 * s;
                             let sy = ry + 20.0 * s;
@@ -808,12 +903,10 @@ impl GameState {
                         }
                         draw_txt(&format!("{}/15", used), dx + 228.0 * s, ry + 29.5 * s, 11.2 * s, GOLD, font);
 
-                        // Строка 3: Прогресс-бар
                         draw_rectangle(dx + 12.0 * s, ry + 36.0 * s, 288.0 * s, 11.0 * s, Color::from_rgba(38, 44, 54, 255));
                         draw_rectangle(dx + 12.0 * s, ry + 36.0 * s, 288.0 * s * (pct / 100.0), 11.0 * s, Color::from_rgba(78, 175, 96, 255));
                         draw_txt(&format!("{:.0}%", pct), dx + 272.0 * s, ry + 45.5 * s, 10.5 * s, WHITE, font);
 
-                        // Кнопки перестановки приоритета (выше / ниже) и отмены
                         if ui_button(dx + 312.0 * s, ry + 6.0 * s, 26.0 * s, 38.0 * s, "^", false, s, tap, font) {
                             move_cmd = Some((idx, -1));
                             ui_hit = true;
@@ -894,11 +987,9 @@ impl GameState {
                     draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 76.0 * s, Color::from_rgba(26, 32, 42, 240));
                     draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 76.0 * s, 1.0 * s, Color::from_rgba(74, 84, 100, 255));
 
-                    // Значок снаряжения слева
                     draw_rectangle(dx + 14.0 * s, ry + 6.0 * s, 30.0 * s, 30.0 * s, Color::from_rgba(18, 22, 28, 255));
                     draw_equip_icon(*line_id, dx + 29.0 * s, ry + 21.0 * s, 24.0 * s);
 
-                    // Заголовок линии + выпуск + склад
                     draw_txt(name, dx + 50.0 * s, ry + 18.0 * s, 13.5 * s, WHITE, font);
                     draw_txt(
                         &format!("+{:.1}/д  |  Склад: {:.0}", daily, stock),
@@ -909,7 +1000,6 @@ impl GameState {
                         font,
                     );
 
-                    // Полоса эффективности производства
                     draw_txt(&format!("Эфф: {:.0}%", eff * 100.0), dx + 50.0 * s, ry + 35.0 * s, 11.2 * s, LIGHTGRAY, font);
                     draw_rectangle(dx + 114.0 * s, ry + 26.0 * s, 140.0 * s, 10.0 * s, Color::from_rgba(38, 44, 54, 255));
                     let eff_col = if *eff >= 0.75 {
@@ -919,7 +1009,6 @@ impl GameState {
                     };
                     draw_rectangle(dx + 114.0 * s, ry + 26.0 * s, 140.0 * s * eff.clamp(0.0, 1.0), 10.0 * s, eff_col);
 
-                    // 15 визуальных слотов военных заводов (зелёные квадраты как в HoI4!)
                     let shown_slots = (*assigned).min(15);
                     for slot in 0..15u32 {
                         let sx = dx + 14.0 * s + slot as f32 * 13.5 * s;
@@ -988,9 +1077,9 @@ impl GameState {
         if self.active_tab == 0 {
             if let Some(pid) = self.selected_prov {
                 let px = 10.0 * s;
-                let py = sh - 194.0 * s;
-                draw_rectangle(px, py, 352.0 * s, 184.0 * s, Color::from_rgba(18, 22, 28, 238));
-                draw_rectangle_lines(px, py, 352.0 * s, 184.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
+                let py = sh - 208.0 * s;
+                draw_rectangle(px, py, 352.0 * s, 198.0 * s, Color::from_rgba(18, 22, 28, 238));
+                draw_rectangle_lines(px, py, 352.0 * s, 198.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
 
                 let p = &self.sim.provinces[pid];
                 let p_name = p.name;
@@ -998,64 +1087,81 @@ impl GameState {
                 let p_terrain = p.terrain;
                 let p_civ = p.civ_factories;
                 let p_mil = p.mil_factories;
+                let p_used = p.used_slots();
+                let p_cap = p.total_slots();
                 let p_inf = p.infrastructure;
                 let p_fort = p.forts;
+                let q_fac = self.sim.queued_factory_slots(owner, pid);
+                let free_slots = self.sim.free_building_slots(owner, pid);
                 let divs_here = self.sim.divisions.iter().filter(|d| d.province == pid && d.owner == owner).count();
 
-                draw_txt(p_name, px + 10.0 * s, py + 21.0 * s, 17.0 * s, GOLD, font);
+                draw_txt(p_name, px + 10.0 * s, py + 20.0 * s, 16.5 * s, GOLD, font);
                 draw_txt(
                     &format!("{} [{}] | {}", self.sim.countries[owner].name, self.sim.countries[owner].tag, terrain_name(p_terrain)),
                     px + 10.0 * s,
-                    py + 40.0 * s,
-                    13.5 * s,
+                    py + 38.0 * s,
+                    13.0 * s,
                     WHITE,
                     font,
                 );
+                let slots_txt = if q_fac > 0 {
+                    format!("Ячейки: {}+{}/{} [{}]", p_used, q_fac, p_cap, slot_category(p_cap))
+                } else {
+                    format!("Ячейки: {}/{} [{}]", p_used, p_cap, slot_category(p_cap))
+                };
                 draw_txt(
-                    &format!("Гр:{}  Воен:{}  Инфр:{}/5  Доты:{}/5  Див:{}", p_civ, p_mil, p_inf, p_fort, divs_here),
+                    &slots_txt,
                     px + 10.0 * s,
-                    py + 59.0 * s,
-                    13.0 * s,
+                    py + 55.0 * s,
+                    12.5 * s,
+                    if free_slots == 0 { Color::from_rgba(235, 115, 105, 255) } else { Color::from_rgba(140, 235, 155, 255) },
+                    font,
+                );
+                draw_txt(
+                    &format!("Гр:{}  Воен:{}  Инфр:{}/5 (+{}%)  Доты:{}/5  Див:{}", p_civ, p_mil, p_inf, p_inf as u32 * 15, p_fort, divs_here),
+                    px + 10.0 * s,
+                    py + 72.0 * s,
+                    12.5 * s,
                     LIGHTGRAY,
                     font,
                 );
 
                 if self.started {
                     if owner == self.player {
-                        // 4 быстрые кнопки стройки со значками
                         let quick = [
-                            (BuildKind::CivFactory, "+"),
-                            (BuildKind::MilFactory, "+"),
-                            (BuildKind::Infrastructure, "+"),
-                            (BuildKind::Fort, "+"),
+                            BuildKind::CivFactory,
+                            BuildKind::MilFactory,
+                            BuildKind::Infrastructure,
+                            BuildKind::Fort,
                         ];
-                        for (qi, (kind, _)) in quick.iter().enumerate() {
+                        for (qi, kind) in quick.iter().enumerate() {
                             let bx = px + 10.0 * s + qi as f32 * 84.0 * s;
-                            let by = py + 68.0 * s;
+                            let by = py + 82.0 * s;
                             let bw = 80.0 * s;
                             let bh = 36.0 * s;
-                            let accent = build_kind_color(*kind);
+                            let blocked = kind.uses_factory_slot() && free_slots == 0;
+                            let accent = if blocked { Color::from_rgba(185, 70, 70, 255) } else { build_kind_color(*kind) };
                             let clicked = tap
                                 .map(|pt| pt.x >= bx && pt.x <= bx + bw && pt.y >= by && pt.y <= by + bh)
                                 .unwrap_or(false);
                             draw_rectangle(bx, by, bw, bh, Color::from_rgba(34, 42, 54, 245));
                             draw_rectangle(bx, by, bw, 2.5 * s, accent);
-                            draw_rectangle_lines(bx, by, bw, bh, 1.0 * s, GRAY);
+                            draw_rectangle_lines(bx, by, bw, bh, 1.0 * s, if blocked { accent } else { GRAY });
                             draw_build_icon(*kind, bx + 26.0 * s, by + 19.0 * s, 20.0 * s);
-                            draw_txt("+", bx + 48.0 * s, by + 24.0 * s, 18.0 * s, accent, font);
+                            draw_txt(if blocked { "0" } else { "+" }, bx + 48.0 * s, by + 24.0 * s, 17.0 * s, accent, font);
                             if clicked {
                                 self.sim.queue_building(self.player, pid, *kind);
                                 ui_hit = true;
                             }
                         }
 
-                        if ui_button(px + 10.0 * s, py + 110.0 * s, 332.0 * s, 30.0 * s, "+ Дивизия (10к люд., 100 винт., 15 арт.)", false, s, tap, font) {
+                        if ui_button(px + 10.0 * s, py + 124.0 * s, 332.0 * s, 30.0 * s, "+ Дивизия (10к люд., 100 винт., 15 арт.)", false, s, tap, font) {
                             self.sim.deploy_division(self.player, pid);
                             ui_hit = true;
                         }
                         if ui_button(
                             px + 10.0 * s,
-                            py + 145.0 * s,
+                            py + 159.0 * s,
                             332.0 * s,
                             30.0 * s,
                             if self.order_mode { "ОТМЕНА ПРИКАЗА" } else { "ДВИЖЕНИЕ / АТАКА СОСЕДА" },
@@ -1070,14 +1176,14 @@ impl GameState {
                     } else {
                         let at_war = self.sim.is_at_war(self.player, owner);
                         if !at_war {
-                            if ui_button(px + 10.0 * s, py + 96.0 * s, 332.0 * s, 40.0 * s, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
+                            if ui_button(px + 10.0 * s, py + 108.0 * s, 332.0 * s, 40.0 * s, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
                                 ui_hit = true;
                                 if self.sim.countries[self.player].pp >= 25.0 {
                                     self.sim.countries[self.player].pp -= 25.0;
                                     self.sim.declare_war(self.player, owner);
                                 }
                             }
-                        } else if ui_button(px + 10.0 * s, py + 96.0 * s, 332.0 * s, 40.0 * s, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
+                        } else if ui_button(px + 10.0 * s, py + 108.0 * s, 332.0 * s, 40.0 * s, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
                             ui_hit = true;
                             if self.sim.countries[self.player].pp >= 50.0 {
                                 self.sim.countries[self.player].pp -= 50.0;
