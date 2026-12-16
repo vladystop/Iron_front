@@ -8,84 +8,51 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    container:
+      image: notfl3/cargo-apk:latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Prepare Cyrillic Font & Build Tools
+      - name: Prepare Android Icon Resources
         run: |
-          sudo apt-get update && sudo apt-get install -y apktool fonts-liberation
-          FONT_PATH=$(find /usr/share/fonts -name "LiberationSans-Regular.ttf" | head -n 1)
-          cp "$FONT_PATH" src/font.ttf
+          mkdir -p res
+          if [ -f ic_launcher.png ]; then
+            for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "res/$d"
+              cp ic_launcher.png "res/$d/ic_launcher.png"
+            done
+          fi
 
       - name: Build Android APK
+        run: cargo apk build --release
+
+      - name: Patch Manifest for Modern Android (SDK 34)
         run: |
-          docker run --rm \
-            -v "${{ github.workspace }}:/root/src" \
-            -w /root/src \
-            notfl3/cargo-apk \
-            sh -c "unset RUSTUP_TOOLCHAIN && rustup toolchain install stable && rustup default stable && rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android && cargo quad-apk build --release"
-
-      - name: Patch Manifest for Modern Android (SDK 34) & Re-sign
-        run: |
-          APK=$(ls target/android-artifacts/release/apk/*.apk | head -n 1)
-          mkdir -p patched
-          apktool d -s -f "$APK" -o patched/unpacked
-
-          python3 - <<'EOF'
-          import re
-          from pathlib import Path
-
-          yml_path = Path("patched/unpacked/apktool.yml")
-          yml = yml_path.read_text()
-          if "sdkInfo:" in yml:
-              yml = re.sub(r"minSdkVersion:.*", "minSdkVersion: '21'", yml)
-              if "targetSdkVersion:" in yml:
-                  yml = re.sub(r"targetSdkVersion:.*", "targetSdkVersion: '34'", yml)
-              else:
-                  yml = re.sub(r"(minSdkVersion:.*)", r"\1\n  targetSdkVersion: '34'", yml)
-          else:
-              yml += "\nsdkInfo:\n  minSdkVersion: '21'\n  targetSdkVersion: '34'\n"
-          yml_path.write_text(yml)
-
-          man_path = Path("patched/unpacked/AndroidManifest.xml")
-          man = man_path.read_text()
-          man = re.sub(r"<uses-sdk\b[^>]*/>", "", man)
-
-          def set_attr(tag_match, attr, val):
-              tag = tag_match.group(0)
-              if f"{attr}=" in tag:
-                  return re.sub(rf'{attr}="[^"]*"', f'{attr}="{val}"', tag)
-              return re.sub(r"^<(\w+)", rf'<\1 {attr}="{val}"', tag)
-
-          man = re.sub(r"<application\b[^>]*>", lambda m: set_attr(m, "android:extractNativeLibs", "true"), man, count=1)
-          man = re.sub(r"<application\b[^>]*>", lambda m: set_attr(m, "android:label", "Iron Front 1910"), man, count=1)
-          man = re.sub(r"<activity\b[^>]*>", lambda m: set_attr(m, "android:exported", "true"), man, count=1)
-          man = re.sub(r"<activity\b[^>]*>", lambda m: set_attr(m, "android:screenOrientation", "userLandscape"), man, count=1)
-          man_path.write_text(man)
-          EOF
-
-          apktool b patched/unpacked -o patched/unsigned.apk
-
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
-
-          "$BUILD_TOOLS/zipalign" -p -f 4 patched/unsigned.apk patched/aligned.apk
-          keytool -genkeypair -v -keystore patched/debug.keystore \
-            -storepass android -alias androiddebugkey -keypass android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks patched/debug.keystore \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --ks-key-alias androiddebugkey \
-            --out patched/iron_front_1910.apk \
-            patched/aligned.apk
-          "$BUILD_TOOLS/apksigner" verify patched/iron_front_1910.apk
+          APK_IN=$(find target/release/apk -name "*.apk" | head -n 1)
+          echo "Found APK: $APK_IN"
+          apt-get update && apt-get install -y apktool apksigner zipalign
+          apktool d -f "$APK_IN" -o decoded
+          sed -i 's/android:exported="false"/android:exported="true"/g' decoded/AndroidManifest.xml
+          if ! grep -q 'android:exported=' decoded/AndroidManifest.xml; then
+            sed -i 's/<activity /<activity android:exported="true" /' decoded/AndroidManifest.xml
+          fi
+          if [ -f ic_launcher.png ]; then
+            for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "decoded/res/$d"
+              cp ic_launcher.png "decoded/res/$d/ic_launcher.png"
+            done
+            if ! grep -q 'android:icon=' decoded/AndroidManifest.xml; then
+              sed -i 's/<application /<application android:icon="@mipmap\/ic_launcher" /' decoded/AndroidManifest.xml
+            fi
+          fi
+          apktool b decoded -o unsigned.apk
+          zipalign -f -p 4 unsigned.apk aligned.apk
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Iron_Front_1910.apk aligned.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: iron-front-1910-apk
-          path: patched/iron_front_1910.apk
+          name: Iron_Front_1910-APK
+          path: Iron_Front_1910.apk
