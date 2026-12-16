@@ -306,4 +306,11 @@ pub fn historical_events() -> Vec<HistEventDef> {
         HistEventDef { year: 1910, month: 11, day: 20, title: "Mexican Revolution begins",                 war: None },
         HistEventDef { year: 1911, month: 9,  day: 29, title: "Italo-Turkish War erupts over Libya!",      war: Some((6, 5)) },
         HistEventDef { year: 1911, month: 10, day: 10, title: "Xinhai Revolution shakes Qing Empire",      war: None },
-        HistEventDef { year: 1912, month: 10, day: 8,  title: "First Balkan War: Serbia vs Ottomans!",     war: 
+                HistEventDef { year: 1912, month: 10, day: 8,  title: "First Balkan War: Serbia vs Ottomans!",     war: Some((15, 5)) },
+        HistEventDef { year: 1914, month: 6,  day: 28, title: "Assassination in Sarajevo! Europe on edge", war: None },
+        HistEventDef { year: 1914, month: 7,  day: 28, title: "THE GREAT WAR: Austria-Hungary vs Serbia!", war: Some((2, 15)) },
+        HistEventDef { year: 1914, month: 8,  day: 1,  title: "Germany declares war on Russian Empire!",   war: Some((1, 0)) },
+        HistEventDef { year: 1914, month: 8,  day: 3,  title: "Germany declares war on France!",           war: Some((1, 3)) },
+    ]
+}
+
