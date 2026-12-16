@@ -20,8 +20,67 @@ jobs:
             notfl3/cargo-apk \
             sh -c "unset RUSTUP_TOOLCHAIN && rustup toolchain install stable && rustup default stable && rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android && cargo quad-apk build --release"
 
+      - name: Patch Manifest for Modern Android (SDK 34) & Re-sign
+        run: |
+          sudo apt-get update && sudo apt-get install -y apktool
+          APK=$(ls target/android-artifacts/release/apk/*.apk | head -n 1)
+          mkdir -p patched
+          apktool d -s -f "$APK" -o patched/unpacked
+
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+
+          yml_path = Path("patched/unpacked/apktool.yml")
+          yml = yml_path.read_text()
+          if "sdkInfo:" in yml:
+              yml = re.sub(r"minSdkVersion:.*", "minSdkVersion: '21'", yml)
+              if "targetSdkVersion:" in yml:
+                  yml = re.sub(r"targetSdkVersion:.*", "targetSdkVersion: '34'", yml)
+              else:
+                  yml = re.sub(r"(minSdkVersion:.*)", r"\1\n  targetSdkVersion: '34'", yml)
+          else:
+              yml += "\nsdkInfo:\n  minSdkVersion: '21'\n  targetSdkVersion: '34'\n"
+          yml_path.write_text(yml)
+
+          man_path = Path("patched/unpacked/AndroidManifest.xml")
+          man = man_path.read_text()
+          man = re.sub(r"<uses-sdk\b[^>]*/>", "", man)
+
+          def set_attr(tag_match, attr, val):
+              tag = tag_match.group(0)
+              if f"{attr}=" in tag:
+                  return re.sub(rf'{attr}="[^"]*"', f'{attr}="{val}"', tag)
+              return re.sub(r"^<(\w+)", rf'<\1 {attr}="{val}"', tag)
+
+          man = re.sub(r"<application\b[^>]*>", lambda m: set_attr(m, "android:extractNativeLibs", "true"), man, count=1)
+          man = re.sub(r"<application\b[^>]*>", lambda m: set_attr(m, "android:label", "Iron Front 1910"), man, count=1)
+          man = re.sub(r"<activity\b[^>]*>", lambda m: set_attr(m, "android:exported", "true"), man, count=1)
+          man = re.sub(r"<activity\b[^>]*>", lambda m: set_attr(m, "android:screenOrientation", "userLandscape"), man, count=1)
+          man_path.write_text(man)
+          EOF
+
+          apktool b patched/unpacked -o patched/unsigned.apk
+
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
+
+          "$BUILD_TOOLS/zipalign" -p -f 4 patched/unsigned.apk patched/aligned.apk
+          keytool -genkeypair -v -keystore patched/debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks patched/debug.keystore \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --out patched/iron_front_1910.apk \
+            patched/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify patched/iron_front_1910.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: iron-front-1910-apk
-          path: target/android-artifacts/release/apk/*.apk
+          path: patched/iron_front_1910.apk
