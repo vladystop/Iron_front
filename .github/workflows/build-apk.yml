@@ -38,6 +38,11 @@ jobs:
             done
           fi
 
+      - name: Pin libm to a version compatible with the old Rust in the image
+        run: |
+          [ -f Cargo.lock ] || cargo generate-lockfile
+          cargo update -p libm --precise 0.2.11
+
       - name: Build Android APK
         run: cargo quad-apk build --release
 
