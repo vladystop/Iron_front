@@ -328,7 +328,7 @@ pub fn build_province_grid(provinces: &[Province]) -> Vec<Option<usize>> {
             let mut region_found = None;
             for lm in &lands {
                 if point_in_poly(lon, lat, lm.bbox, lm.poly) {
-                    region_found = Some(lm.region);
+                    region_found = Some(lm.id);
                     break;
                 }
             }
@@ -377,7 +377,7 @@ pub fn build_province_grid(provinces: &[Province]) -> Vec<Option<usize>> {
                     let d2 = dlon * dlon + dlat * dlat;
                     if d2 < best_dist {
                         best_dist = d2;
-          best_id = Some(idx);
+                        best_id = Some(idx);
                     }
                 }
             }
