@@ -93,7 +93,7 @@ impl GameState {
             cam_x: MAP_W as f32 * 0.58,
             cam_y: MAP_H as f32 * 0.22,
             zoom: 2.7,
-            selected_prov: Some(68), // Москва и Центр
+            selected_prov: Some(142), // Москва и Подмосковье
             order_mode: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
