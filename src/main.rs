@@ -92,8 +92,8 @@ impl GameState {
             hour_accum: 0.0,
             cam_x: MAP_W as f32 * 0.58,
             cam_y: MAP_H as f32 * 0.22,
-            zoom: 2.7,
-            selected_prov: Some(142), // Москва и Подмосковье
+            zoom: 2.3,
+            selected_prov: Some(226), // Москва и Подмосковье
             order_mode: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
@@ -375,7 +375,7 @@ impl GameState {
             }
         }
 
-        let bs = s * (self.zoom / 2.7).clamp(0.68, 1.12);
+        let bs = s * (self.zoom / 2.4).clamp(0.55, 1.05);
         for (pid, p) in self.sim.provinces.iter().enumerate() {
             let (px, py) = lonlat_to_pixel(p.lon, p.lat);
             let mut count = 0u32;
@@ -417,8 +417,8 @@ impl GameState {
                     );
                     draw_rectangle_lines(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, 1.0 * bs, LIGHTGRAY);
                     draw_txt(&format!("{} {}", owner_tag, count), pos.x - 14.5 * bs, pos.y + 3.0 * bs, 11.5 * bs, WHITE, font);
-                } else {
-                    draw_circle(pos.x, pos.y, 2.2 * bs, Color::from_rgba(255, 255, 255, 160));
+                } else if self.zoom >= 1.9 {
+                    draw_circle(pos.x, pos.y, 1.8 * bs, Color::from_rgba(255, 255, 255, 130));
                 }
             }
         }
