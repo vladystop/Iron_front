@@ -1162,8 +1162,11 @@ impl GameState {
                 }
             }
 
-            // Движущиеся и атакующие дивизии: шагают по маршруту и стреляют!
+            // Движущиеся и атакующие дивизии игрока: шагают по маршруту и стреляют!
             for (di, d) in self.sim.divisions.iter().enumerate() {
+                if d.owner != self.player {
+                    continue;
+                }
                 let Some(target) = d.moving_to else { continue; };
                 let p1 = &self.sim.provinces[d.province];
                 let p2 = &self.sim.provinces[target];
@@ -1226,7 +1229,7 @@ impl GameState {
         }
         if self.started {
             for d in &self.sim.divisions {
-                if d.moving_to.is_some() {
+                if d.owner != self.player || d.moving_to.is_some() {
                     continue;
                 }
                 let max_org = self.sim.countries[d.owner]
@@ -1291,9 +1294,12 @@ impl GameState {
             }
         }
 
-        // Стрелки движения и атаки дивизий (только после старта игры)
+        // Стрелки движения и атаки дивизий игрока (только после старта игры)
         if self.started {
             for d in &self.sim.divisions {
+                if d.owner != self.player {
+                    continue;
+                }
                 if let Some(target) = d.moving_to {
                     let (x1, y1) = lonlat_to_pixel(self.sim.provinces[d.province].lon, self.sim.provinces[d.province].lat);
                     let (x2, y2) = lonlat_to_pixel(self.sim.provinces[target].lon, self.sim.provinces[target].lat);
@@ -1383,8 +1389,11 @@ impl GameState {
                 }
             }
 
-            // Фишки движущихся дивизий
+            // Фишки движущихся дивизий игрока
             for d in &self.sim.divisions {
+                if d.owner != self.player {
+                    continue;
+                }
                 let Some(target) = d.moving_to else { continue; };
                 let (x1, y1) = lonlat_to_pixel(self.sim.provinces[d.province].lon, self.sim.provinces[d.province].lat);
                 let (x2, y2) = lonlat_to_pixel(self.sim.provinces[target].lon, self.sim.provinces[target].lat);
