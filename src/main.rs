@@ -39,6 +39,7 @@ struct GameState {
     prov_grid: Vec<Option<usize>>,
     map_image: Image,
     map_texture: Texture2D,
+    last_lod_bucket: i32,
 }
 
 fn ui_scale() -> f32 {
@@ -80,7 +81,7 @@ impl GameState {
         let mut map_image = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
         let map_texture = Texture2D::from_image(&map_image);
         map_texture.set_filter(FilterMode::Nearest);
-        repaint_map(&sim.provinces, &sim.countries, &prov_grid, &mut map_image, &map_texture);
+        repaint_map_lod(&sim.provinces, &sim.countries, &prov_grid, 2.3, &mut map_image, &map_texture);
 
         Self {
             started: false,
@@ -108,6 +109,7 @@ impl GameState {
             prov_grid,
             map_image,
             map_texture,
+            last_lod_bucket: 23,
         }
     }
 
@@ -175,7 +177,7 @@ impl GameState {
     fn zoom_bounds(&self) -> (f32, f32) {
         let sw = screen_width();
         let sh = screen_height();
-        let min_zoom = (sh / MAP_H as f32).max(sw / (MAP_W as f32 * 1.45));
+        let min_zoom = (sh / MAP_H as f32).max(sw / MAP_W as f32).max(0.55);
         (min_zoom, min_zoom * 8.5)
     }
 
@@ -375,8 +377,18 @@ impl GameState {
             }
         }
 
+        let show_all_badges = self.zoom >= 2.05;
+        let show_major_badges = self.zoom >= 1.35;
         let bs = s * (self.zoom / 2.4).clamp(0.55, 1.05);
         for (pid, p) in self.sim.provinces.iter().enumerate() {
+            let is_sel = self.selected_prov == Some(pid);
+            let is_major = p.factories >= 3 || p.neighbors.len() >= 6;
+            if !show_major_badges && !is_sel {
+                continue;
+            }
+            if !show_all_badges && !is_major && !is_sel {
+                continue;
+            }
             let (px, py) = lonlat_to_pixel(p.lon, p.lat);
             let mut count = 0u32;
             let mut avg_org = 0.0f32;
@@ -660,15 +672,18 @@ async fn main() {
         game.handle_input(dt);
         game.update_simulation(dt);
 
-        if game.sim.map_dirty {
-            repaint_map(
+        let bucket = (game.zoom * 10.0).round() as i32;
+        if game.sim.map_dirty || (bucket - game.last_lod_bucket).abs() >= 1 {
+            repaint_map_lod(
                 &game.sim.provinces,
                 &game.sim.countries,
                 &game.prov_grid,
+                game.zoom,
                 &mut game.map_image,
                 &game.map_texture,
             );
             game.sim.map_dirty = false;
+            game.last_lod_bucket = bucket;
         }
 
         clear_background(Color::from_rgba(14, 28, 44, 255));
