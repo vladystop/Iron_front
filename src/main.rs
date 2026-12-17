@@ -1782,7 +1782,7 @@ impl GameState {
         let half_w = MAP_W as f32 * 0.5;
         let half_h = MAP_H as f32 * 0.5;
         let plane_sz = vec2(half_w, half_h);
-        let layer_eps = (0.04 + (2.0 / self.zoom).min(0.18)).max(0.04);
+        let layer_eps = 0.25_f32;
 
         let vis_w = (screen_width() / self.zoom) * 0.72 + 18.0;
         let vis_h = (screen_height() / self.zoom) * 0.85 + 18.0;
@@ -2285,6 +2285,80 @@ impl GameState {
                         true,
                         ac,
                     );
+                }
+            }
+        }
+
+        // Счётчики дивизий другой страны на границе с позициями игрока
+        if self.started && self.active_tab != 1 {
+            let mut player_border_provs = vec![false; self.sim.provinces.len()];
+            for d in &self.sim.divisions {
+                if d.owner == self.player {
+                    let has_foreign_nb = self.sim.provinces[d.province]
+                        .neighbors
+                        .iter()
+                        .any(|&nb| self.sim.provinces[nb].owner != self.player);
+                    if has_foreign_nb {
+                        player_border_provs[d.province] = true;
+                    }
+                }
+            }
+
+            let mut shown_enemy_border = vec![false; self.sim.provinces.len()];
+            let bs = s * (self.zoom / 2.3).clamp(0.65, 1.02);
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                if !player_border_provs[pid] {
+                    continue;
+                }
+                for &nb in &p.neighbors {
+                    let n_own = self.sim.provinces[nb].owner;
+                    if n_own == self.player || shown_enemy_border[nb] {
+                        continue;
+                    }
+                    let en_divs: Vec<&Division> = self
+                        .sim
+                        .divisions
+                        .iter()
+                        .filter(|ed| ed.province == nb && ed.owner == n_own)
+                        .collect();
+                    if en_divs.is_empty() {
+                        continue;
+                    }
+                    shown_enemy_border[nb] = true;
+                    let cnt = en_divs.len();
+                    let at_war = self.sim.is_at_war(self.player, n_own);
+                    let tag = self.sim.countries[n_own].tag;
+                    let col = self.sim.countries[n_own].color;
+                    let (nx, ny) = lonlat_to_pixel(self.sim.provinces[nb].lon, self.sim.provinces[nb].lat);
+                    let lbl = format!("{}:{}", tag, cnt);
+                    let bw = (38.0 + lbl.chars().count() as f32 * 4.5).max(44.0) * bs;
+                    let bh = 15.0 * bs;
+                    for wrap in wraps.clone() {
+                        let Some(pos) = Self::project_3d(&vp, nx + wrap as f32 * MAP_W as f32, 0.25, ny) else { continue; };
+                        if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 46.0 * s || pos.y > sh {
+                            continue;
+                        }
+                        let rx = pos.x - bw * 0.5;
+                        let ry = pos.y - bh * 0.5 - 10.0 * bs;
+                        draw_rectangle(rx, ry, bw, bh, Color::from_rgba(16, 20, 28, 232));
+                        draw_rectangle(rx, ry, 4.0 * bs, bh, Color::from_rgba(col[0], col[1], col[2], 255));
+                        draw_rectangle_lines(
+                            rx,
+                            ry,
+                            bw,
+                            bh,
+                            1.1 * bs,
+                            if at_war { RED } else { Color::from_rgba(235, 195, 95, 235) },
+                        );
+                        draw_txt(
+                            &lbl,
+                            rx + 6.5 * bs,
+                            ry + 11.2 * bs,
+                            10.2 * bs,
+                            if at_war { Color::from_rgba(255, 130, 120, 255) } else { WHITE },
+                            font,
+                        );
+                    }
                 }
             }
         }
@@ -5277,6 +5351,30 @@ impl GameState {
                     LIGHTGRAY,
                     font,
                 );
+                let mut border_summary: Vec<String> = Vec::new();
+                for &nb in &self.sim.provinces[pid].neighbors {
+                    let nb_own = self.sim.provinces[nb].owner;
+                    if nb_own != owner {
+                        let nb_cnt = self.sim.divisions.iter().filter(|d| d.province == nb && d.owner == nb_own).count();
+                        if nb_cnt > 0 {
+                            let tag = self.sim.countries[nb_own].tag;
+                            let entry = format!("{}:{}", tag, nb_cnt);
+                            if !border_summary.contains(&entry) {
+                                border_summary.push(entry);
+                            }
+                        }
+                    }
+                }
+                if !border_summary.is_empty() {
+                    draw_txt(
+                        &format!("На границе: {}", border_summary.join(", ")),
+                        px + 10.0 * s,
+                        py + 98.0 * s,
+                        10.8 * s,
+                        Color::from_rgba(245, 185, 95, 255),
+                        font,
+                    );
+                }
 
                 if self.started {
                     if owner == self.player {

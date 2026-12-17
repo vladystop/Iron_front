@@ -5098,7 +5098,7 @@ impl Sim {
                     continue;
                 }
 
-                if army.execute_plan && at_war && self.divisions[di].org >= 22.0 {
+                if army.execute_plan && at_war && self.divisions[di].org >= 16.0 {
                     let mut best_target: Option<(usize, usize)> = None;
                     for &nb in &self.provinces[cur_p].neighbors {
                         if !self.is_at_war(owner, self.provinces[nb].owner) {
@@ -5428,8 +5428,13 @@ impl Sim {
                         * def_overwidth_pen
                         * (1.0 + def_cas + def_air + def_cmd_d);
 
-                    let dmg_to_def = (att_eff / 18.0).clamp(0.6, 6.5) * (1.0 - def_hp_save);
-                    let dmg_to_att = (def_eff / 20.0).clamp(0.5, 6.0) * (1.0 - att_hp_save);
+                    let dmg_to_def = (att_eff / 16.0).clamp(0.8, 7.2) * (1.0 - def_hp_save);
+                    let dmg_to_att = (def_eff / 22.0).clamp(0.4, 5.2) * (1.0 - att_hp_save);
+                    if self.divisions[i].org > 10.0 {
+                        let ratio = att_eff / def_eff.max(1.0);
+                        let adv = (ratio * 2.2).clamp(0.5, 4.2);
+                        self.divisions[i].move_progress += adv;
+                    }
 
                     org_dmg[def_id] += dmg_to_def;
                     hp_dmg[def_id] += dmg_to_def * 0.25;
@@ -5920,7 +5925,7 @@ impl Sim {
                 d.org = (d.org - 2.2 * (1.0 - sup_save)).max(10.0);
                 d.hp = (d.hp - 0.6 * (1.0 - sup_save)).max(15.0);
             } else if d.moving_to.is_none() {
-                d.org = (d.org + 3.5).min(max_org);
+                d.org = (d.org + 5.0).min(max_org);
                 if d.hp < 100.0 && self.countries[d.owner].manpower >= 0.5 && self.countries[d.owner].rifles >= 2.0 {
                     d.hp = (d.hp + 2.0).min(100.0);
                     self.countries[d.owner].manpower -= 0.2;

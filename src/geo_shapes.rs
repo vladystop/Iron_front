@@ -3,8 +3,8 @@ use macroquad::prelude::*;
 
 pub const MAP_W: usize = 1440;
 pub const MAP_H: usize = 720;
-pub const DAYNIGHT_W: usize = 256;
-pub const DAYNIGHT_H: usize = 128;
+pub const DAYNIGHT_W: usize = 512;
+pub const DAYNIGHT_H: usize = 256;
 
 struct Shape {
     id: u8,
