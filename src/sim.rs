@@ -868,6 +868,67 @@ pub struct AirWing {
     pub template_idx: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OccupationLaw {
+    CivilianOversight,
+    LocalPolice,
+    MilitaryGovernor,
+    MartialLaw,
+    BrutalOppression,
+}
+
+impl OccupationLaw {
+    pub fn all() -> [OccupationLaw; 5] {
+        [
+            OccupationLaw::CivilianOversight,
+            OccupationLaw::LocalPolice,
+            OccupationLaw::MilitaryGovernor,
+            OccupationLaw::MartialLaw,
+            OccupationLaw::BrutalOppression,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OccupationLaw::CivilianOversight => "Гражд. надзор",
+            OccupationLaw::LocalPolice => "Местн. полиция",
+            OccupationLaw::MilitaryGovernor => "Воен. губернатор",
+            OccupationLaw::MartialLaw => "Воен. положение",
+            OccupationLaw::BrutalOppression => "Жёсткий террор",
+        }
+    }
+
+    pub fn garrison_mult(self) -> f32 {
+        match self {
+            OccupationLaw::CivilianOversight => 0.60,
+            OccupationLaw::LocalPolice => 0.90,
+            OccupationLaw::MilitaryGovernor => 1.35,
+            OccupationLaw::MartialLaw => 1.85,
+            OccupationLaw::BrutalOppression => 2.40,
+        }
+    }
+
+    pub fn resistance_reduction(self) -> f32 {
+        match self {
+            OccupationLaw::CivilianOversight => 8.0,
+            OccupationLaw::LocalPolice => 18.0,
+            OccupationLaw::MilitaryGovernor => 30.0,
+            OccupationLaw::MartialLaw => 44.0,
+            OccupationLaw::BrutalOppression => 62.0,
+        }
+    }
+
+    pub fn compliance_gain(self) -> f32 {
+        match self {
+            OccupationLaw::CivilianOversight => 0.24,
+            OccupationLaw::LocalPolice => 0.16,
+            OccupationLaw::MilitaryGovernor => 0.10,
+            OccupationLaw::MartialLaw => 0.05,
+            OccupationLaw::BrutalOppression => 0.015,
+        }
+    }
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
@@ -896,6 +957,7 @@ pub struct Country {
     pub air_templates: Vec<AirTemplate>,
     pub train_queue: Vec<TrainingOrder>,
     pub naval_queue: Vec<NavalOrder>,
+    pub occupation_law: OccupationLaw,
 }
 
 pub struct Province {
@@ -916,6 +978,10 @@ pub struct Province {
     pub supplied: bool,
     pub terrain: u8,
     pub neighbors: Vec<usize>,
+    pub cores: Vec<usize>,
+    pub resistance: f32,
+    pub compliance: f32,
+    pub garrison_fill: f32,
 }
 
 impl Province {
@@ -925,6 +991,26 @@ impl Province {
 
     pub fn used_slots(&self) -> u32 {
         self.civ_factories + self.mil_factories + self.dockyards
+    }
+
+    pub fn is_core(&self, cid: usize) -> bool {
+        self.cores.contains(&cid)
+    }
+
+    pub fn effective_factory_mult(&self) -> f32 {
+        if self.is_core(self.owner) {
+            1.0
+        } else {
+            (0.25 + 0.65 * (self.compliance / 100.0)).clamp(0.25, 0.90)
+        }
+    }
+
+    pub fn effective_manpower_mult(&self) -> f32 {
+        if self.is_core(self.owner) {
+            1.0
+        } else {
+            (0.05 + 0.25 * (self.compliance / 100.0)).clamp(0.05, 0.30)
+        }
     }
 }
 
@@ -941,6 +1027,8 @@ pub struct FieldMarshal {
     pub attack_bonus: f32,
     pub defense_bonus: f32,
     pub frontline_enemy: Option<usize>,
+    pub frontline_provinces: Vec<usize>,
+    pub frontline_anchor: Option<(f32, f32)>,
     pub execute_plan: bool,
 }
 
@@ -955,6 +1043,8 @@ pub struct Army {
     pub defense_bonus: f32,
     pub marshal_id: Option<u32>,
     pub frontline_enemy: Option<usize>,
+    pub frontline_provinces: Vec<usize>,
+    pub frontline_anchor: Option<(f32, f32)>,
     pub execute_plan: bool,
 }
 
@@ -1310,6 +1400,7 @@ impl Sim {
                 air_templates: default_air_templates(),
                 train_queue: Vec::new(),
                 naval_queue: Vec::new(),
+                occupation_law: OccupationLaw::LocalPolice,
             })
             .collect();
 
@@ -1352,6 +1443,10 @@ impl Sim {
                     supplied: true,
                     terrain: p.terrain,
                     neighbors: Vec::new(),
+                    cores: vec![p.owner],
+                    resistance: 0.0,
+                    compliance: 100.0,
+                    garrison_fill: 1.0,
                 }
             })
             .collect();
@@ -1511,23 +1606,89 @@ impl Sim {
     }
 
     pub fn country_factories(&self, cid: usize) -> (u32, u32) {
-        let mut civ = 0u32;
-        let mut mil = 0u32;
+        let mut civ_f = 0.0f32;
+        let mut mil_f = 0.0f32;
+        let mut raw_civ = 0u32;
+        let mut raw_mil = 0u32;
         for p in &self.provinces {
             if p.owner == cid {
-                civ += p.civ_factories;
-                mil += p.mil_factories;
+                let mult = p.effective_factory_mult();
+                civ_f += p.civ_factories as f32 * mult;
+                mil_f += p.mil_factories as f32 * mult;
+                raw_civ += p.civ_factories;
+                raw_mil += p.mil_factories;
             }
         }
+        let civ = (civ_f.round() as u32).max(if raw_civ > 0 { 1 } else { 0 });
+        let mil = (mil_f.round() as u32).max(if raw_mil > 0 { 1 } else { 0 });
         (civ, mil)
     }
 
     pub fn country_dockyards(&self, cid: usize) -> u32 {
-        self.provinces
-            .iter()
-            .filter(|p| p.owner == cid)
-            .map(|p| p.dockyards)
-            .sum()
+        let mut dock_f = 0.0f32;
+        let mut raw_d = 0u32;
+        for p in &self.provinces {
+            if p.owner == cid {
+                dock_f += p.dockyards as f32 * p.effective_factory_mult();
+                raw_d += p.dockyards;
+            }
+        }
+        (dock_f.round() as u32).max(if raw_d > 0 { 1 } else { 0 })
+    }
+
+    pub fn set_occupation_law(&mut self, cid: usize, law: OccupationLaw) {
+        self.countries[cid].occupation_law = law;
+        self.push_log(format!("Закон оккупации: {}", law.label()));
+    }
+
+    pub fn integrate_province(&mut self, cid: usize, pid: usize) -> bool {
+        if self.provinces[pid].owner != cid {
+            return false;
+        }
+        if self.provinces[pid].is_core(cid) {
+            return false;
+        }
+        if self.provinces[pid].compliance < 80.0 {
+            self.push_log("Для национализации нужно минимум 80% подчинения!".to_string());
+            return false;
+        }
+        if self.provinces[pid].resistance > 20.0 {
+            self.push_log("Сначала подавите сопротивление ниже 20%!".to_string());
+            return false;
+        }
+        if self.countries[cid].pp < 50.0 {
+            self.push_log("Нужно 50 ПВ для национализации региона!".to_string());
+            return false;
+        }
+        self.countries[cid].pp -= 50.0;
+        let pname = self.provinces[pid].name;
+        self.provinces[pid].cores.push(cid);
+        self.provinces[pid].resistance = 0.0;
+        self.provinces[pid].compliance = 100.0;
+        self.provinces[pid].garrison_fill = 1.0;
+        self.push_log(format!("Регион {} стал национальной территорией!", pname));
+        true
+    }
+
+    pub fn country_occupation_stats(&self, cid: usize) -> (usize, f32, f32, f32) {
+        let mut cnt = 0usize;
+        let mut res_sum = 0.0f32;
+        let mut comp_sum = 0.0f32;
+        let mut gar_sum = 0.0f32;
+        for p in &self.provinces {
+            if p.owner == cid && !p.is_core(cid) {
+                cnt += 1;
+                res_sum += p.resistance;
+                comp_sum += p.compliance;
+                gar_sum += p.garrison_fill;
+            }
+        }
+        if cnt == 0 {
+            (0, 0.0, 0.0, 1.0)
+        } else {
+            let f = cnt as f32;
+            (cnt, res_sum / f, comp_sum / f, gar_sum / f)
+        }
     }
 
     pub fn is_country_at_war(&self, cid: usize) -> bool {
@@ -2402,6 +2563,8 @@ impl Sim {
             defense_bonus: skill as f32 * 0.035,
             marshal_id: None,
             frontline_enemy: None,
+            frontline_provinces: Vec::new(),
+            frontline_anchor: None,
             execute_plan: false,
         });
         self.push_log(format!("Назначен генерал: {} (навык {})", name, skill));
@@ -2425,6 +2588,8 @@ impl Sim {
             attack_bonus: skill as f32 * 0.03,
             defense_bonus: skill as f32 * 0.03,
             frontline_enemy: None,
+            frontline_provinces: Vec::new(),
+            frontline_anchor: None,
             execute_plan: false,
         });
         self.push_log(format!("Назначен фельдмаршал: {} (навык {})", name, skill));
@@ -2526,14 +2691,16 @@ impl Sim {
         }
         let fm_front = marshal_id
             .and_then(|mid| self.marshals.iter().find(|m| m.id == mid))
-            .map(|m| (m.name.clone(), m.frontline_enemy, m.execute_plan));
+            .map(|m| (m.name.clone(), m.frontline_enemy, m.frontline_provinces.clone(), m.frontline_anchor, m.execute_plan));
 
         let mut gname_opt = None;
         if let Some(a) = self.armies.iter_mut().find(|a| a.id == army_id && a.owner == cid) {
             a.marshal_id = marshal_id;
-            if let Some((_, mfront, mplan)) = &fm_front {
+            if let Some((_, mfront, mprovs, manchor, mplan)) = &fm_front {
                 if mfront.is_some() && a.frontline_enemy.is_none() {
                     a.frontline_enemy = *mfront;
+                    a.frontline_provinces = mprovs.clone();
+                    a.frontline_anchor = *manchor;
                     a.execute_plan = *mplan;
                 }
             }
@@ -2612,22 +2779,208 @@ impl Sim {
         res
     }
 
-    pub fn set_army_frontline(&mut self, cid: usize, army_id: u32, enemy_cid: Option<usize>) {
+    fn geo_dist_sq(lon1: f32, lat1: f32, lon2: f32, lat2: f32) -> f32 {
+        let mut dl = (lon2 - lon1).abs();
+        if dl > 180.0 {
+            dl = 360.0 - dl;
+        }
+        let dy = lat2 - lat1;
+        dl * dl + dy * dy
+    }
+
+    fn border_components(&self, owner: usize, enemy: usize) -> Vec<Vec<usize>> {
+        let all_border = self.border_provinces_against(owner, enemy);
+        if all_border.is_empty() {
+            return Vec::new();
+        }
+        let n = all_border.len();
+        let mut visited = vec![false; n];
+        let mut comps = Vec::new();
+
+        for i in 0..n {
+            if visited[i] {
+                continue;
+            }
+            let mut comp = Vec::new();
+            let mut q = std::collections::VecDeque::new();
+            visited[i] = true;
+            q.push_back(i);
+
+            while let Some(ci) = q.pop_front() {
+                let u = all_border[ci];
+                comp.push(u);
+                for j in 0..n {
+                    if visited[j] {
+                        continue;
+                    }
+                    let v = all_border[j];
+                    let direct = self.provinces[u].neighbors.contains(&v);
+                    let shared_enemy = !direct
+                        && self.provinces[u].neighbors.iter().any(|&eu| {
+                            self.provinces[eu].owner == enemy
+                                && (self.provinces[v].neighbors.contains(&eu)
+                                    || self.provinces[eu].neighbors.iter().any(|&ev| {
+                                        self.provinces[ev].owner == enemy
+                                            && self.provinces[v].neighbors.contains(&ev)
+                                    }))
+                        });
+                    if direct || shared_enemy {
+                        visited[j] = true;
+                        q.push_back(j);
+                    }
+                }
+            }
+            comps.push(comp);
+        }
+        comps
+    }
+
+    fn cluster_centroid(&self, provs: &[usize]) -> Option<(f32, f32)> {
+        if provs.is_empty() {
+            return None;
+        }
+        let mut sx = 0.0f32;
+        let mut sy = 0.0f32;
+        for &pid in provs {
+            sx += self.provinces[pid].lon;
+            sy += self.provinces[pid].lat;
+        }
+        let f = provs.len() as f32;
+        Some((sx / f, sy / f))
+    }
+
+    pub fn border_cluster_near(
+        &self,
+        owner: usize,
+        enemy: usize,
+        target_pid: Option<usize>,
+        prev_provs: &[usize],
+        anchor: Option<(f32, f32)>,
+    ) -> Vec<usize> {
+        let comps = self.border_components(owner, enemy);
+        if comps.is_empty() {
+            return Vec::new();
+        }
+        if let Some(tpid) = target_pid {
+            // 1. Компонента, непосредственно примыкающая к выбранной провинции
+            if let Some(c) = comps.iter().find(|comp| {
+                comp.iter()
+                    .any(|&bp| bp == tpid || self.provinces[bp].neighbors.contains(&tpid))
+            }) {
+                return c.clone();
+            }
+            // 2. Иначе — ближайшая к клику компонента границы
+            let (tlon, tlat) = (self.provinces[tpid].lon, self.provinces[tpid].lat);
+            let best = comps
+                .into_iter()
+                .min_by(|a, b| {
+                    let da = a
+                        .iter()
+                        .map(|&p| Self::geo_dist_sq(self.provinces[p].lon, self.provinces[p].lat, tlon, tlat))
+                        .fold(f32::INFINITY, f32::min);
+                    let db = b
+                        .iter()
+                        .map(|&p| Self::geo_dist_sq(self.provinces[p].lon, self.provinces[p].lat, tlon, tlat))
+                        .fold(f32::INFINITY, f32::min);
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .unwrap_or_default();
+            return best;
+        }
+
+        // Динамическое обновление существующей линии фронта (не перепрыгиваем на другой театр!)
+        if !prev_provs.is_empty() {
+            let mut merged = Vec::new();
+            for comp in &comps {
+                let touches = comp.iter().any(|&bp| {
+                    prev_provs.contains(&bp)
+                        || self.provinces[bp].neighbors.iter().any(|nb| prev_provs.contains(nb))
+                });
+                if touches {
+                    merged.extend(comp.iter().copied());
+                }
+            }
+            if !merged.is_empty() {
+                return merged;
+            }
+        }
+        if let Some((alon, alat)) = anchor {
+            let mut best_comp: Option<(f32, Vec<usize>)> = None;
+            for comp in comps {
+                let d = comp
+                    .iter()
+                    .map(|&p| Self::geo_dist_sq(self.provinces[p].lon, self.provinces[p].lat, alon, alat))
+                    .fold(f32::INFINITY, f32::min);
+                if d <= 18.0 * 18.0 {
+                    if best_comp.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true) {
+                        best_comp = Some((d, comp));
+                    }
+                }
+            }
+            if let Some((_, c)) = best_comp {
+                return c;
+            }
+        }
+        Vec::new()
+    }
+
+    pub fn refresh_frontlines(&mut self) {
+        let m_len = self.marshals.len();
+        for i in 0..m_len {
+            let Some(enemy) = self.marshals[i].frontline_enemy else {
+                continue;
+            };
+            let owner = self.marshals[i].owner;
+            let prev = self.marshals[i].frontline_provinces.clone();
+            let anc = self.marshals[i].frontline_anchor;
+            let next_p = self.border_cluster_near(owner, enemy, None, &prev, anc);
+            let next_a = self.cluster_centroid(&next_p).or(anc);
+            self.marshals[i].frontline_provinces = next_p;
+            self.marshals[i].frontline_anchor = next_a;
+        }
+
+        let a_len = self.armies.len();
+        for i in 0..a_len {
+            let Some(enemy) = self.armies[i].frontline_enemy else {
+                continue;
+            };
+            let owner = self.armies[i].owner;
+            let prev = self.armies[i].frontline_provinces.clone();
+            let anc = self.armies[i].frontline_anchor;
+            let next_p = self.border_cluster_near(owner, enemy, None, &prev, anc);
+            let next_a = self.cluster_centroid(&next_p).or(anc);
+            self.armies[i].frontline_provinces = next_p;
+            self.armies[i].frontline_anchor = next_a;
+        }
+    }
+
+    pub fn set_army_frontline(
+        &mut self,
+        cid: usize,
+        army_id: u32,
+        enemy_cid: Option<usize>,
+        target_pid: Option<usize>,
+    ) {
+        let mut cluster = Vec::new();
+        let mut anchor = None;
         if let Some(ec) = enemy_cid {
             if ec == cid {
                 self.push_log("Нельзя поставить линию фронта против собственной страны!".to_string());
                 return;
             }
-            let border = self.border_provinces_against(cid, ec);
-            if border.is_empty() {
+            cluster = self.border_cluster_near(cid, ec, target_pid, &[], None);
+            if cluster.is_empty() {
                 let cname = self.countries[ec].name;
                 self.push_log(format!("Нет общей сухопутной границы с {} для линии фронта!", cname));
                 return;
             }
+            anchor = self.cluster_centroid(&cluster);
         }
         let mut gname_opt = None;
         if let Some(a) = self.armies.iter_mut().find(|a| a.id == army_id && a.owner == cid) {
             a.frontline_enemy = enemy_cid;
+            a.frontline_provinces = cluster;
+            a.frontline_anchor = anchor;
             if enemy_cid.is_none() {
                 a.execute_plan = false;
             }
@@ -2636,7 +2989,7 @@ impl Sim {
         if let Some(gname) = gname_opt {
             if let Some(ec) = enemy_cid {
                 let cname = self.countries[ec].name;
-                self.push_log(format!("Фронт ген. {} выставлен на границе с {}!", gname, cname));
+                self.push_log(format!("Фронт ген. {} выставлен на участке с {}!", gname, cname));
             } else {
                 self.push_log(format!("Линия фронта ген. {} снята.", gname));
             }
@@ -2644,22 +2997,33 @@ impl Sim {
         }
     }
 
-    pub fn set_marshal_frontline(&mut self, cid: usize, marshal_id: u32, enemy_cid: Option<usize>) {
+    pub fn set_marshal_frontline(
+        &mut self,
+        cid: usize,
+        marshal_id: u32,
+        enemy_cid: Option<usize>,
+        target_pid: Option<usize>,
+    ) {
+        let mut cluster = Vec::new();
+        let mut anchor = None;
         if let Some(ec) = enemy_cid {
             if ec == cid {
                 self.push_log("Нельзя поставить линию фронта против собственной страны!".to_string());
                 return;
             }
-            let border = self.border_provinces_against(cid, ec);
-            if border.is_empty() {
+            cluster = self.border_cluster_near(cid, ec, target_pid, &[], None);
+            if cluster.is_empty() {
                 let cname = self.countries[ec].name;
                 self.push_log(format!("Нет общей сухопутной границы с {} для линии фронта!", cname));
                 return;
             }
+            anchor = self.cluster_centroid(&cluster);
         }
         let mut mname = String::new();
         if let Some(m) = self.marshals.iter_mut().find(|m| m.id == marshal_id && m.owner == cid) {
             m.frontline_enemy = enemy_cid;
+            m.frontline_provinces = cluster.clone();
+            m.frontline_anchor = anchor;
             if enemy_cid.is_none() {
                 m.execute_plan = false;
             }
@@ -2669,6 +3033,8 @@ impl Sim {
         for a in &mut self.armies {
             if a.owner == cid && a.marshal_id == Some(marshal_id) {
                 a.frontline_enemy = enemy_cid;
+                a.frontline_provinces = cluster.clone();
+                a.frontline_anchor = anchor;
                 if enemy_cid.is_none() {
                     a.execute_plan = false;
                 }
@@ -2678,7 +3044,7 @@ impl Sim {
         if let Some(ec) = enemy_cid {
             let cname = self.countries[ec].name;
             self.push_log(format!(
-                "Общий фронт фельдмаршала {} ({} арм.) -> граница с {}!",
+                "Фронт фельдмаршала {} ({} арм.) -> участок с {}!",
                 mname, synced, cname
             ));
         } else {
@@ -2782,6 +3148,7 @@ impl Sim {
     }
 
     pub fn run_frontlines(&mut self) {
+        self.refresh_frontlines();
         let armies_snap = self.armies.clone();
         let num_p = self.provinces.len();
         for army in armies_snap {
@@ -2789,7 +3156,7 @@ impl Sim {
                 continue;
             };
             let owner = army.owner;
-            let border = self.border_provinces_against(owner, enemy);
+            let border = &army.frontline_provinces;
             if border.is_empty() {
                 continue;
             }
@@ -3150,6 +3517,15 @@ impl Sim {
             let old_owner = self.provinces[pid].owner;
             if old_owner != new_owner {
                 self.provinces[pid].owner = new_owner;
+                if self.provinces[pid].is_core(new_owner) {
+                    self.provinces[pid].resistance = 0.0;
+                    self.provinces[pid].compliance = 100.0;
+                    self.provinces[pid].garrison_fill = 1.0;
+                } else {
+                    self.provinces[pid].resistance = 22.0;
+                    self.provinces[pid].compliance = 0.0;
+                    self.provinces[pid].garrison_fill = 0.0;
+                }
                 self.countries[old_owner].build_queue.retain(|b| b.province != pid);
                 self.countries[old_owner].train_queue.retain(|t| t.deploy_province != pid);
                 self.air_wings.retain(|w| w.province != pid);
@@ -3203,12 +3579,17 @@ impl Sim {
             self.clamp_prod_lines(cid);
             let (civ, mil) = self.country_factories(cid);
             let docks = self.country_dockyards(cid);
-            let total_fac = (civ + mil + docks) as f32;
+            let eff_mp_base: f32 = self
+                .provinces
+                .iter()
+                .filter(|p| p.owner == cid)
+                .map(|p| (p.used_slots().max(1) as f32) * p.effective_manpower_mult())
+                .sum();
 
             let at_war = self.is_country_at_war(cid);
             {
                 let c = &mut self.countries[cid];
-                c.manpower += total_fac * 0.16;
+                c.manpower += eff_mp_base * 0.16;
                 c.pp = (c.pp + 0.65).min(500.0);
                 if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
@@ -3434,6 +3815,71 @@ impl Sim {
                 }
                 nq.retain(|o| o.count > 0);
                 self.countries[cid].naval_queue = nq;
+            }
+        }
+
+        // Ежедневный расчёт гарнизонов, сопротивления и подчинения на ненациональных территориях (HoI4)
+        let num_p = self.provinces.len();
+        for pid in 0..num_p {
+            let cid = self.provinces[pid].owner;
+            if self.provinces[pid].is_core(cid) {
+                self.provinces[pid].resistance = 0.0;
+                self.provinces[pid].compliance = 100.0;
+                self.provinces[pid].garrison_fill = 1.0;
+                continue;
+            }
+            let law = self.countries[cid].occupation_law;
+            let slots_f = self.provinces[pid].total_slots().max(1) as f32;
+            let cur_res = self.provinces[pid].resistance;
+            let cur_comp = self.provinces[pid].compliance;
+            let cur_fill = self.provinces[pid].garrison_fill;
+
+            let war_with_core = self.provinces[pid]
+                .cores
+                .iter()
+                .any(|&core_c| core_c != cid && self.is_at_war(cid, core_c));
+
+            let req_mp = (0.18 + slots_f * 0.06) * law.garrison_mult() * (1.0 + cur_res * 0.008);
+            let req_rif = req_mp * 12.0;
+
+            // Пополнение гарнизона + небольшие ежедневные потери от партизан
+            let refill_gap = (1.0 - cur_fill).max(0.0);
+            let part_attr = if cur_res > 12.0 { (cur_res / 100.0) * 0.035 } else { 0.004 };
+            let need_mp = req_mp * (refill_gap * 0.35 + part_attr);
+            let need_rif = req_rif * (refill_gap * 0.35 + part_attr);
+
+            let new_fill = if self.countries[cid].manpower >= need_mp && self.countries[cid].rifles >= need_rif {
+                self.countries[cid].manpower -= need_mp;
+                self.countries[cid].rifles -= need_rif;
+                (cur_fill + 0.25).min(1.0)
+            } else {
+                let mp_r = if need_mp > 0.001 { (self.countries[cid].manpower / need_mp).clamp(0.0, 1.0) } else { 1.0 };
+                let rif_r = if need_rif > 0.001 { (self.countries[cid].rifles / need_rif).clamp(0.0, 1.0) } else { 1.0 };
+                let ratio = mp_r.min(rif_r);
+                self.countries[cid].manpower = (self.countries[cid].manpower - need_mp * ratio).max(0.0);
+                self.countries[cid].rifles = (self.countries[cid].rifles - need_rif * ratio).max(0.0);
+                (cur_fill * 0.88 + ratio * 0.12).clamp(0.0, 1.0)
+            };
+
+            let base_res: f32 = if war_with_core { 48.0 } else { 28.0 };
+            let shortage_pen: f32 = if new_fill < 0.85 { (0.85 - new_fill) * 45.0 } else { 0.0 };
+            let target_res = (base_res + shortage_pen - law.resistance_reduction() * new_fill - cur_comp * 0.40)
+                .clamp(0.0, 100.0);
+            let next_res = (cur_res + (target_res - cur_res) * 0.06).clamp(0.0, 100.0);
+            let comp_step = law.compliance_gain()
+                * (0.35 + 0.65 * new_fill)
+                * (1.0 - next_res / 140.0).max(0.15);
+            let next_comp = (cur_comp + comp_step).clamp(0.0, 100.0);
+
+            self.provinces[pid].garrison_fill = new_fill;
+            self.provinces[pid].resistance = next_res;
+            self.provinces[pid].compliance = next_comp;
+
+            if cid == player && next_res >= 75.0 && self.day % 12 == 0 {
+                completed_logs.push(format!(
+                    "ПАРТИЗАНЫ! В регионе {} сопротивление {:.0}% — усильте закон оккупации!",
+                    self.provinces[pid].name, next_res
+                ));
             }
         }
 
