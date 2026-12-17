@@ -463,6 +463,164 @@ impl Province {
     }
 }
 
+pub const MAX_ARMY_DIVISIONS: usize = 24;
+pub const MAX_MARSHAL_ARMIES: usize = 5;
+
+#[derive(Clone)]
+pub struct FieldMarshal {
+    pub id: u32,
+    pub owner: usize,
+    pub name: String,
+    pub color: [u8; 3],
+    pub skill: u8,
+    pub attack_bonus: f32,
+    pub defense_bonus: f32,
+    pub frontline_enemy: Option<usize>,
+    pub execute_plan: bool,
+}
+
+#[derive(Clone)]
+pub struct Army {
+    pub id: u32,
+    pub owner: usize,
+    pub general_name: String,
+    pub color: [u8; 3],
+    pub skill: u8,
+    pub attack_bonus: f32,
+    pub defense_bonus: f32,
+    pub marshal_id: Option<u32>,
+    pub frontline_enemy: Option<usize>,
+    pub execute_plan: bool,
+}
+
+pub fn army_palette_color(idx: usize) -> [u8; 3] {
+    const PALETTE: [[u8; 3]; 8] = [
+        [235, 185, 52],  // Золото
+        [68, 206, 232],  // Бирюза
+        [108, 224, 102], // Лайм
+        [242, 112, 86],  // Коралл
+        [188, 134, 246], // Сирень
+        [246, 152, 64],  // Янтарь
+        [96, 168, 248],  // Небо
+        [236, 118, 178], // Малина
+    ];
+    PALETTE[idx % PALETTE.len()]
+}
+
+fn historical_general_name(tag: &str, idx: usize) -> String {
+    let pool: &[&str] = match tag {
+        "РУС" | "RUS" => &[
+            "А. А. Брусилов",
+            "А. В. Самсонов",
+            "Н. Н. Юденич",
+            "П. К. Ренненкампф",
+            "А. М. Каледин",
+            "Л. Г. Корнилов",
+        ],
+        "ГЕР" | "GER" => &[
+            "Э. Людендорф",
+            "А. фон Макензен",
+            "А. фон Клюк",
+            "К. фон Бюлов",
+            "О. фон Белов",
+            "Ф. фон Сикст",
+        ],
+        "ФРА" | "FRA" => &[
+            "Ф. Петен",
+            "Ш. Ланрезак",
+            "Л. Франше д'Эспере",
+            "Р. Нивель",
+            "Э. де Кастельно",
+            "М. Монури",
+        ],
+        "ВБР" | "GBR" => &[
+            "Д. Хейг",
+            "Г. Плюмер",
+            "Э. Алленби",
+            "Г. Роулинсон",
+            "Дж. Френч",
+            "Я. Гамильтон",
+        ],
+        "АВГ" | "AUH" => &[
+            "С. Бороевич",
+            "В. Данкль",
+            "Э. фон Бём-Эрмоли",
+            "М. Ауффенберг",
+            "Г. Кёвесс",
+            "А. Арц",
+        ],
+        "ИТА" | "ITA" => &[
+            "А. Диас",
+            "Л. Капелло",
+            "П. Бадольо",
+            "Э. Кавилья",
+            "Г. Пекори-Джиральди",
+        ],
+        "ОСМ" | "OTT" => &[
+            "Мустафа Кемаль",
+            "Джемаль-паша",
+            "Ахмед Иззет-паша",
+            "Халиль-паша",
+            "Февзи-паша",
+        ],
+        "ЯПО" | "JAP" => &[
+            "Ноги Марэсукэ",
+            "Куроки Тамэмото",
+            "Оку Ясуката",
+            "Камио Мицуоми",
+            "Тэраути Масатакэ",
+        ],
+        "США" | "USA" => &[
+            "Дж. Першинг",
+            "Х. Лиггетт",
+            "Р. Буллард",
+            "Дж. Харборд",
+            "У. Митчелл",
+        ],
+        _ => &[
+            "Ген. А. фон Штаб",
+            "Ген. К. Морозов",
+            "Ген. М. Дюбуа",
+            "Ген. В. Орлов",
+            "Ген. Л. Варгас",
+            "Ген. Р. Кларк",
+        ],
+    };
+    if idx < pool.len() {
+        pool[idx].to_string()
+    } else {
+        format!("Генерал #{}-й армии", idx + 1)
+    }
+}
+
+fn historical_marshal_name(tag: &str, idx: usize) -> String {
+    let pool: &[&str] = match tag {
+        "РУС" | "RUS" => &[
+            "Вел. кн. Николай Николаевич",
+            "М. В. Алексеев",
+            "Н. И. Иванов",
+        ],
+        "ГЕР" | "GER" => &[
+            "П. фон Гинденбург",
+            "Х. фон Мольтке",
+            "Э. фон Фалькенхайн",
+        ],
+        "ФРА" | "FRA" => &["Ж. Жоффр", "Ф. Фош", "Ж. Галлиени"],
+        "ВБР" | "GBR" => &["Г. Китченер", "У. Робертсон", "Дж. Френч"],
+        "АВГ" | "AUH" => &["Ф. Конрад фон Гётцендорф", "Эрцг. Фридрих"],
+        "ИТА" | "ITA" => &["Л. Кадорна", "А. Диас"],
+        "ОСМ" | "OTT" => &["Энвер-паша", "Лиман фон Сандерс"],
+        "ЯПО" | "JAP" => &["Ямагата Аритомо", "Ояма Ивао"],
+        "США" | "USA" => &["Дж. Першинг", "П. Марч"],
+        _ => &["Фельдмаршал Штаба", "Главком Фронта"],
+    };
+    if idx < pool.len() {
+        pool[idx].to_string()
+    } else {
+        format!("Фельдмаршал #{}", idx + 1)
+    }
+}
+
 pub struct Division {
     pub owner: usize,
     pub template_idx: usize,
@@ -473,12 +631,16 @@ pub struct Division {
     pub supplied: bool,
     pub moving_to: Option<usize>,
     pub move_progress: f32,
+    pub army_id: Option<u32>,
 }
 
 pub struct Sim {
     pub countries: Vec<Country>,
     pub provinces: Vec<Province>,
     pub divisions: Vec<Division>,
+    pub armies: Vec<Army>,
+    pub marshals: Vec<FieldMarshal>,
+    pub next_cmd_id: u32,
     pub fleets: Vec<Fleet>,
     pub air_wings: Vec<AirWing>,
     pub wars: Vec<(usize, usize)>,
@@ -786,6 +948,7 @@ impl Sim {
                     supplied: true,
                     moving_to: None,
                     move_progress: 0.0,
+                    army_id: None,
                 });
             }
         }
@@ -813,6 +976,9 @@ impl Sim {
             countries,
             provinces,
             divisions,
+            armies: Vec::new(),
+            marshals: Vec::new(),
+            next_cmd_id: 1,
             fleets: Vec::new(),
             air_wings,
             wars: Vec::new(),
@@ -1564,6 +1730,533 @@ impl Sim {
         }
     }
 
+    pub fn commander_combat_bonus(&self, army_id: Option<u32>) -> (f32, f32) {
+        let Some(aid) = army_id else {
+            return (0.0, 0.0);
+        };
+        let Some(army) = self.armies.iter().find(|a| a.id == aid) else {
+            return (0.0, 0.0);
+        };
+        let mut att = army.attack_bonus;
+        let mut def = army.defense_bonus;
+        if let Some(mid) = army.marshal_id {
+            if let Some(fm) = self.marshals.iter().find(|m| m.id == mid) {
+                att += fm.attack_bonus * 0.5;
+                def += fm.defense_bonus * 0.5;
+            }
+        }
+        (att, def)
+    }
+
+    pub fn army_division_count(&self, army_id: u32) -> usize {
+        self.divisions.iter().filter(|d| d.army_id == Some(army_id)).count()
+    }
+
+    pub fn marshal_army_count(&self, marshal_id: u32) -> usize {
+        self.armies.iter().filter(|a| a.marshal_id == Some(marshal_id)).count()
+    }
+
+    pub fn army_color_by_id(&self, army_id: u32) -> Option<[u8; 3]> {
+        self.armies.iter().find(|a| a.id == army_id).map(|a| a.color)
+    }
+
+    pub fn create_army(&mut self, cid: usize) -> u32 {
+        let existing = self.armies.iter().filter(|a| a.owner == cid).count();
+        let id = self.next_cmd_id;
+        self.next_cmd_id += 1;
+        let tag = self.countries[cid].tag;
+        let name = historical_general_name(tag, existing);
+        let skill = (2 + (existing % 3) as u8).min(5);
+        let color = army_palette_color(existing);
+        self.armies.push(Army {
+            id,
+            owner: cid,
+            general_name: name.clone(),
+            color,
+            skill,
+            attack_bonus: skill as f32 * 0.035,
+            defense_bonus: skill as f32 * 0.035,
+            marshal_id: None,
+            frontline_enemy: None,
+            execute_plan: false,
+        });
+        self.push_log(format!("Назначен генерал: {} (навык {})", name, skill));
+        id
+    }
+
+    pub fn create_marshal(&mut self, cid: usize) -> u32 {
+        let existing = self.marshals.iter().filter(|m| m.owner == cid).count();
+        let id = self.next_cmd_id;
+        self.next_cmd_id += 1;
+        let tag = self.countries[cid].tag;
+        let name = historical_marshal_name(tag, existing);
+        let skill = (3 + (existing % 3) as u8).min(5);
+        let color = army_palette_color(existing + 4);
+        self.marshals.push(FieldMarshal {
+            id,
+            owner: cid,
+            name: name.clone(),
+            color,
+            skill,
+            attack_bonus: skill as f32 * 0.03,
+            defense_bonus: skill as f32 * 0.03,
+            frontline_enemy: None,
+            execute_plan: false,
+        });
+        self.push_log(format!("Назначен фельдмаршал: {} (навык {})", name, skill));
+        id
+    }
+
+    pub fn delete_army(&mut self, cid: usize, army_id: u32) {
+        if let Some(pos) = self.armies.iter().position(|a| a.id == army_id && a.owner == cid) {
+            let name = self.armies[pos].general_name.clone();
+            self.armies.remove(pos);
+            for d in &mut self.divisions {
+                if d.army_id == Some(army_id) {
+                    d.army_id = None;
+                }
+            }
+            self.push_log(format!("Армия генерала {} расформирована.", name));
+        }
+    }
+
+    pub fn delete_marshal(&mut self, cid: usize, marshal_id: u32) {
+        if let Some(pos) = self.marshals.iter().position(|m| m.id == marshal_id && m.owner == cid) {
+            let name = self.marshals[pos].name.clone();
+            self.marshals.remove(pos);
+            for a in &mut self.armies {
+                if a.marshal_id == Some(marshal_id) {
+                    a.marshal_id = None;
+                }
+            }
+            self.push_log(format!("Группа армий фельдмаршала {} расформирована.", name));
+        }
+    }
+
+    pub fn assign_province_divs_to_army(&mut self, cid: usize, pid: usize, army_id: u32) -> usize {
+        let gname = match self.armies.iter().find(|a| a.id == army_id && a.owner == cid) {
+            Some(a) => a.general_name.clone(),
+            None => return 0,
+        };
+        let mut current = self.army_division_count(army_id);
+        let mut added = 0usize;
+        for d in &mut self.divisions {
+            if current >= MAX_ARMY_DIVISIONS {
+                break;
+            }
+            if d.owner == cid && d.province == pid && d.army_id != Some(army_id) {
+                d.army_id = Some(army_id);
+                current += 1;
+                added += 1;
+            }
+        }
+        if added > 0 {
+            let pname = self.provinces[pid].name;
+            self.push_log(format!(
+                "+{} див. ({}) -> ген. {} ({}/{})",
+                added, pname, gname, current, MAX_ARMY_DIVISIONS
+            ));
+            self.run_frontlines();
+        }
+        added
+    }
+
+    pub fn assign_unassigned_to_army(&mut self, cid: usize, army_id: u32) -> usize {
+        let gname = match self.armies.iter().find(|a| a.id == army_id && a.owner == cid) {
+            Some(a) => a.general_name.clone(),
+            None => return 0,
+        };
+        let mut current = self.army_division_count(army_id);
+        let mut added = 0usize;
+        for d in &mut self.divisions {
+            if current >= MAX_ARMY_DIVISIONS {
+                break;
+            }
+            if d.owner == cid && d.army_id.is_none() {
+                d.army_id = Some(army_id);
+                current += 1;
+                added += 1;
+            }
+        }
+        if added > 0 {
+            self.push_log(format!(
+                "+{} своб. див. -> ген. {} ({}/{})",
+                added, gname, current, MAX_ARMY_DIVISIONS
+            ));
+            self.run_frontlines();
+        } else {
+            self.push_log("Нет свободных дивизий или армия уже полна (24/24).".to_string());
+        }
+        added
+    }
+
+    pub fn attach_army_to_marshal(&mut self, cid: usize, army_id: u32, marshal_id: Option<u32>) -> bool {
+        if let Some(mid) = marshal_id {
+            if !self.marshals.iter().any(|m| m.id == mid && m.owner == cid) {
+                return false;
+            }
+            if self.marshal_army_count(mid) >= MAX_MARSHAL_ARMIES {
+                self.push_log("У фельдмаршала максимум 5 армий!".to_string());
+                return false;
+            }
+        }
+        let fm_front = marshal_id
+            .and_then(|mid| self.marshals.iter().find(|m| m.id == mid))
+            .map(|m| (m.name.clone(), m.frontline_enemy, m.execute_plan));
+
+        let mut gname_opt = None;
+        if let Some(a) = self.armies.iter_mut().find(|a| a.id == army_id && a.owner == cid) {
+            a.marshal_id = marshal_id;
+            if let Some((_, mfront, mplan)) = &fm_front {
+                if mfront.is_some() && a.frontline_enemy.is_none() {
+                    a.frontline_enemy = *mfront;
+                    a.execute_plan = *mplan;
+                }
+            }
+            gname_opt = Some(a.general_name.clone());
+        }
+        if let Some(gname) = gname_opt {
+            if let Some((mname, _, _)) = fm_front {
+                self.push_log(format!("Ген. {} включён в группу фельдмаршала {}.", gname, mname));
+            } else {
+                self.push_log(format!("Ген. {} выведен из группы армий.", gname));
+            }
+            self.run_frontlines();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn auto_organize_armies(&mut self, cid: usize) -> Option<u32> {
+        let unassigned_count = self
+            .divisions
+            .iter()
+            .filter(|d| d.owner == cid && d.army_id.is_none())
+            .count();
+        if unassigned_count == 0 {
+            self.push_log("Все ваши дивизии уже распределены по армиям.".to_string());
+            return self.marshals.iter().find(|m| m.owner == cid).map(|m| m.id);
+        }
+        let existing_fm = self
+            .marshals
+            .iter()
+            .find(|m| m.owner == cid && self.marshal_army_count(m.id) < MAX_MARSHAL_ARMIES)
+            .map(|m| m.id);
+        let fm_id = match existing_fm {
+            Some(id) => id,
+            None => self.create_marshal(cid),
+        };
+
+        let mut created = 0usize;
+        loop {
+            let rem = self
+                .divisions
+                .iter()
+                .filter(|d| d.owner == cid && d.army_id.is_none())
+                .count();
+            if rem == 0 {
+                break;
+            }
+            let aid = self.create_army(cid);
+            self.assign_unassigned_to_army(cid, aid);
+            if self.marshal_army_count(fm_id) < MAX_MARSHAL_ARMIES {
+                self.attach_army_to_marshal(cid, aid, Some(fm_id));
+            }
+            created += 1;
+            if created >= 5 {
+                break;
+            }
+        }
+        self.push_log(format!(
+            "Сформировано {} арм. под командованием фельдмаршала!",
+            created
+        ));
+        Some(fm_id)
+    }
+
+    pub fn border_provinces_against(&self, owner: usize, enemy: usize) -> Vec<usize> {
+        let mut res = Vec::new();
+        for (pid, p) in self.provinces.iter().enumerate() {
+            if p.owner != owner {
+                continue;
+            }
+            if p.neighbors.iter().any(|&nb| self.provinces[nb].owner == enemy) {
+                res.push(pid);
+            }
+        }
+        res
+    }
+
+    pub fn set_army_frontline(&mut self, cid: usize, army_id: u32, enemy_cid: Option<usize>) {
+        if let Some(ec) = enemy_cid {
+            if ec == cid {
+                self.push_log("Нельзя поставить линию фронта против собственной страны!".to_string());
+                return;
+            }
+            let border = self.border_provinces_against(cid, ec);
+            if border.is_empty() {
+                let cname = self.countries[ec].name;
+                self.push_log(format!("Нет общей сухопутной границы с {} для линии фронта!", cname));
+                return;
+            }
+        }
+        let mut gname_opt = None;
+        if let Some(a) = self.armies.iter_mut().find(|a| a.id == army_id && a.owner == cid) {
+            a.frontline_enemy = enemy_cid;
+            if enemy_cid.is_none() {
+                a.execute_plan = false;
+            }
+            gname_opt = Some(a.general_name.clone());
+        }
+        if let Some(gname) = gname_opt {
+            if let Some(ec) = enemy_cid {
+                let cname = self.countries[ec].name;
+                self.push_log(format!("Фронт ген. {} выставлен на границе с {}!", gname, cname));
+            } else {
+                self.push_log(format!("Линия фронта ген. {} снята.", gname));
+            }
+            self.run_frontlines();
+        }
+    }
+
+    pub fn set_marshal_frontline(&mut self, cid: usize, marshal_id: u32, enemy_cid: Option<usize>) {
+        if let Some(ec) = enemy_cid {
+            if ec == cid {
+                self.push_log("Нельзя поставить линию фронта против собственной страны!".to_string());
+                return;
+            }
+            let border = self.border_provinces_against(cid, ec);
+            if border.is_empty() {
+                let cname = self.countries[ec].name;
+                self.push_log(format!("Нет общей сухопутной границы с {} для линии фронта!", cname));
+                return;
+            }
+        }
+        let mut mname = String::new();
+        if let Some(m) = self.marshals.iter_mut().find(|m| m.id == marshal_id && m.owner == cid) {
+            m.frontline_enemy = enemy_cid;
+            if enemy_cid.is_none() {
+                m.execute_plan = false;
+            }
+            mname = m.name.clone();
+        }
+        let mut synced = 0usize;
+        for a in &mut self.armies {
+            if a.owner == cid && a.marshal_id == Some(marshal_id) {
+                a.frontline_enemy = enemy_cid;
+                if enemy_cid.is_none() {
+                    a.execute_plan = false;
+                }
+                synced += 1;
+            }
+        }
+        if let Some(ec) = enemy_cid {
+            let cname = self.countries[ec].name;
+            self.push_log(format!(
+                "Общий фронт фельдмаршала {} ({} арм.) -> граница с {}!",
+                mname, synced, cname
+            ));
+        } else {
+            self.push_log(format!("Фронт группы армий фельдмаршала {} снят.", mname));
+        }
+        self.run_frontlines();
+    }
+
+    pub fn toggle_army_plan(&mut self, cid: usize, army_id: u32) {
+        let mut log_msg = None;
+        if let Some(a) = self.armies.iter_mut().find(|a| a.id == army_id && a.owner == cid) {
+            if a.frontline_enemy.is_none() {
+                log_msg = Some("Сначала поставьте линию фронта для этого генерала!".to_string());
+            } else {
+                a.execute_plan = !a.execute_plan;
+                log_msg = Some(if a.execute_plan {
+                    format!("Ген. {}: ПЛАН НАСТУПЛЕНИЯ ЗАПУЩЕН!", a.general_name)
+                } else {
+                    format!("Ген. {}: наступление остановлено (оборона фронта).", a.general_name)
+                });
+            }
+        }
+        if let Some(m) = log_msg {
+            self.push_log(m);
+        }
+        self.run_frontlines();
+    }
+
+    pub fn toggle_marshal_plan(&mut self, cid: usize, marshal_id: u32) {
+        let any_army_front = self
+            .armies
+            .iter()
+            .any(|a| a.owner == cid && a.marshal_id == Some(marshal_id) && a.frontline_enemy.is_some());
+        let mut new_state = false;
+        let mut mname = String::new();
+        let mut has_front = false;
+        if let Some(m) = self.marshals.iter_mut().find(|m| m.id == marshal_id && m.owner == cid) {
+            has_front = m.frontline_enemy.is_some() || any_army_front;
+            if has_front {
+                m.execute_plan = !m.execute_plan;
+                new_state = m.execute_plan;
+                mname = m.name.clone();
+            }
+        }
+        if !has_front {
+            self.push_log("Сначала поставьте линию фронта для фельдмаршала!".to_string());
+            return;
+        }
+        for a in &mut self.armies {
+            if a.owner == cid && a.marshal_id == Some(marshal_id) && a.frontline_enemy.is_some() {
+                a.execute_plan = new_state;
+            }
+        }
+        self.push_log(if new_state {
+            format!("Фельдмаршал {}: ОБЩЕЕ НАСТУПЛЕНИЕ ГРУППЫ АРМИЙ!", mname)
+        } else {
+            format!("Фельдмаршал {}: наступление группы остановлено.", mname)
+        });
+        self.run_frontlines();
+    }
+
+    fn next_friendly_step(&self, owner: usize, start: usize, targets: &[usize]) -> Option<usize> {
+        if targets.is_empty() || targets.contains(&start) {
+            return None;
+        }
+        let n = self.provinces.len();
+        let mut is_target = vec![false; n];
+        for &t in targets {
+            is_target[t] = true;
+        }
+        let mut first_step = vec![None; n];
+        let mut visited = vec![false; n];
+        let mut queue = std::collections::VecDeque::new();
+        visited[start] = true;
+
+        for &nb in &self.provinces[start].neighbors {
+            if self.provinces[nb].owner == owner {
+                visited[nb] = true;
+                first_step[nb] = Some(nb);
+                if is_target[nb] {
+                    return Some(nb);
+                }
+                queue.push_back(nb);
+            }
+        }
+
+        while let Some(cur) = queue.pop_front() {
+            let fs = first_step[cur];
+            for &nb in &self.provinces[cur].neighbors {
+                if !visited[nb] && self.provinces[nb].owner == owner {
+                    visited[nb] = true;
+                    first_step[nb] = fs;
+                    if is_target[nb] {
+                        return fs;
+                    }
+                    queue.push_back(nb);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn run_frontlines(&mut self) {
+        let armies_snap = self.armies.clone();
+        let num_p = self.provinces.len();
+        for army in armies_snap {
+            let Some(enemy) = army.frontline_enemy else {
+                continue;
+            };
+            let owner = army.owner;
+            let border = self.border_provinces_against(owner, enemy);
+            if border.is_empty() {
+                continue;
+            }
+            let at_war = self.is_at_war(owner, enemy);
+
+            let mut is_border = vec![false; num_p];
+            for &bp in &border {
+                is_border[bp] = true;
+            }
+
+            let mut border_load = vec![0u32; num_p];
+            for d in &self.divisions {
+                if d.owner == owner && d.army_id == Some(army.id) {
+                    if let Some(mt) = d.moving_to {
+                        if is_border[mt] {
+                            border_load[mt] += 1;
+                        }
+                    } else if is_border[d.province] {
+                        border_load[d.province] += 1;
+                    }
+                }
+            }
+
+            for di in 0..self.divisions.len() {
+                if self.divisions[di].owner != owner
+                    || self.divisions[di].army_id != Some(army.id)
+                    || self.divisions[di].moving_to.is_some()
+                {
+                    continue;
+                }
+                let cur_p = self.divisions[di].province;
+
+                if !is_border[cur_p] {
+                    let min_load = border.iter().map(|&bp| border_load[bp]).min().unwrap_or(0);
+                    let need_targets: Vec<usize> = border
+                        .iter()
+                        .copied()
+                        .filter(|&bp| border_load[bp] <= min_load + 1)
+                        .collect();
+                    if let Some(step) = self.next_friendly_step(owner, cur_p, &need_targets) {
+                        self.divisions[di].moving_to = Some(step);
+                        self.divisions[di].move_progress = 0.0;
+                        if is_border[step] {
+                            border_load[step] += 1;
+                        }
+                    }
+                    continue;
+                }
+
+                if army.execute_plan && at_war && self.divisions[di].org >= 22.0 {
+                    let mut best_target: Option<(usize, usize)> = None;
+                    for &nb in &self.provinces[cur_p].neighbors {
+                        if self.provinces[nb].owner != enemy {
+                            continue;
+                        }
+                        let enemy_divs = self
+                            .divisions
+                            .iter()
+                            .filter(|ed| ed.province == nb && self.is_at_war(owner, ed.owner))
+                            .count();
+                        if best_target.map(|(_, c)| enemy_divs < c).unwrap_or(true) {
+                            best_target = Some((nb, enemy_divs));
+                        }
+                    }
+                    if let Some((target, _)) = best_target {
+                        self.divisions[di].moving_to = Some(target);
+                        self.divisions[di].move_progress = 0.0;
+                        continue;
+                    }
+                }
+
+                if border_load[cur_p] >= 2 {
+                    let mut best_nb: Option<(usize, u32)> = None;
+                    for &nb in &self.provinces[cur_p].neighbors {
+                        if is_border[nb] && border_load[nb] + 1 < border_load[cur_p] {
+                            if best_nb.map(|(_, l)| border_load[nb] < l).unwrap_or(true) {
+                                best_nb = Some((nb, border_load[nb]));
+                            }
+                        }
+                    }
+                    if let Some((nb, _)) = best_nb {
+                        self.divisions[di].moving_to = Some(nb);
+                        self.divisions[di].move_progress = 0.0;
+                        border_load[cur_p] = border_load[cur_p].saturating_sub(1);
+                        border_load[nb] += 1;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn issue_move_order(&mut self, player: usize, from_prov: usize, to_prov: usize) {
         if !self.provinces[from_prov].neighbors.contains(&to_prov) {
             return;
@@ -1749,12 +2442,14 @@ impl Sim {
 
                     let (att_cas, att_air) = self.air_support_for_province(att_owner, target);
                     let (def_cas, def_air) = self.air_support_for_province(def_owner, target);
+                    let (att_cmd_a, _) = self.commander_combat_bonus(self.divisions[i].army_id);
+                    let (_, def_cmd_d) = self.commander_combat_bonus(self.divisions[def_id].army_id);
 
                     let att_eff = (att_soft * 0.7 + att_brk * 0.3)
                         * (self.divisions[i].hp / 100.0)
                         * att_sup_mult
                         * att_overwidth_pen
-                        * (1.0 + att_cas + att_air);
+                        * (1.0 + att_cas + att_air + att_cmd_a);
                     let def_eff = (def_soft * 0.55 + def_def * 0.45)
                         * terrain_mult
                         * fort_mult
@@ -1762,7 +2457,7 @@ impl Sim {
                         * (self.divisions[def_id].hp / 100.0)
                         * def_sup_mult
                         * def_overwidth_pen
-                        * (1.0 + def_cas + def_air);
+                        * (1.0 + def_cas + def_air + def_cmd_d);
 
                     let dmg_to_def = (att_eff / 18.0).clamp(0.6, 6.5) * (1.0 - def_hp_save);
                     let dmg_to_att = (def_eff / 20.0).clamp(0.5, 6.0) * (1.0 - att_hp_save);
@@ -1865,6 +2560,9 @@ impl Sim {
 
         if need_supply_update {
             self.recompute_supply();
+        }
+        if need_supply_update || self.hour % 4 == 0 {
+            self.run_frontlines();
         }
 
         if new_day {
@@ -2048,6 +2746,7 @@ impl Sim {
                             supplied: self.provinces[ord.deploy_province].supplied,
                             moving_to: None,
                             move_progress: 0.0,
+                            army_id: None,
                         });
                         if cid == player {
                             completed_logs.push(format!(
