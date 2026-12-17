@@ -1097,6 +1097,144 @@ pub fn country_leader_info(tag: &str, cname: &str) -> (&'static str, &'static st
     }
 }
 
+pub fn country_short_ru(tag: &str, cname: &str) -> String {
+    match tag {
+        "РУС" | "RUS" => "Россия",
+        "ГЕР" | "GER" => "Германия",
+        "АВВ" | "АВГ" | "AUH" => "Австро-Венгрия",
+        "ФРА" | "FRA" => "Франция",
+        "ВБР" | "GBR" => "Великобритания",
+        "ОСМ" | "OTT" => "Османская империя",
+        "ИТА" | "ITA" => "Италия",
+        "США" | "USA" => "США",
+        "ЯПО" | "JAP" => "Япония",
+        "КИТ" | "CHI" => "Китай",
+        "ИСП" | "SPA" => "Испания",
+        "ПОР" | "POR" => "Португалия",
+        "СЕР" | "SER" => "Сербия",
+        "ЧРН" | "MNT" => "Черногория",
+        "БОЛ" | "BUL" => "Болгария",
+        "РУМ" | "ROM" => "Румыния",
+        "ГРЕ" | "GRE" => "Греция",
+        "БРА" | "BRA" => "Бразилия",
+        "АРГ" | "ARG" => "Аргентина",
+        "МЕК" | "MEX" => "Мексика",
+        "ШВЕ" | "SWE" => "Швеция",
+        "НИД" | "HOL" => "Нидерланды",
+        "БЕЛ" | "BEL" => "Бельгия",
+        _ => return cname.to_string(),
+    }
+    .to_string()
+}
+
+pub fn country_dat_ru(tag: &str, cname: &str) -> String {
+    match tag {
+        "РУС" | "RUS" => "России".to_string(),
+        "ГЕР" | "GER" => "Германии".to_string(),
+        "АВВ" | "АВГ" | "AUH" => "Австро-Венгрии".to_string(),
+        "ФРА" | "FRA" => "Франции".to_string(),
+        "ВБР" | "GBR" => "Великобритании".to_string(),
+        "ОСМ" | "OTT" => "Османской империи".to_string(),
+        "ИТА" | "ITA" => "Италии".to_string(),
+        "США" | "USA" => "США".to_string(),
+        "ЯПО" | "JAP" => "Японии".to_string(),
+        "КИТ" | "CHI" => "Китаю".to_string(),
+        "ИСП" | "SPA" => "Испании".to_string(),
+        "ПОР" | "POR" => "Португалии".to_string(),
+        "СЕР" | "SER" => "Сербии".to_string(),
+        "ЧРН" | "MNT" => "Черногории".to_string(),
+        "БОЛ" | "BUL" => "Болгарии".to_string(),
+        "РУМ" | "ROM" => "Румынии".to_string(),
+        "ГРЕ" | "GRE" => "Греции".to_string(),
+        "БРА" | "BRA" => "Бразилии".to_string(),
+        "АРГ" | "ARG" => "Аргентине".to_string(),
+        "МЕК" | "MEX" => "Мексике".to_string(),
+        "ШВЕ" | "SWE" => "Швеции".to_string(),
+        "НИД" | "HOL" => "Нидерландам".to_string(),
+        "БЕЛ" | "BEL" => "Бельгии".to_string(),
+        _ => format!("державе {}", cname),
+    }
+}
+
+pub fn country_ins_ru(tag: &str, cname: &str) -> String {
+    match tag {
+        "РУС" | "RUS" => "Россией".to_string(),
+        "ГЕР" | "GER" => "Германией".to_string(),
+        "АВВ" | "АВГ" | "AUH" => "Австро-Венгрией".to_string(),
+        "ФРА" | "FRA" => "Францией".to_string(),
+        "ВБР" | "GBR" => "Великобританией".to_string(),
+        "ОСМ" | "OTT" => "Османской империей".to_string(),
+        "ИТА" | "ITA" => "Италией".to_string(),
+        "США" | "USA" => "США".to_string(),
+        "ЯПО" | "JAP" => "Японией".to_string(),
+        "КИТ" | "CHI" => "Китаем".to_string(),
+        "ИСП" | "SPA" => "Испанией".to_string(),
+        "ПОР" | "POR" => "Португалией".to_string(),
+        "СЕР" | "SER" => "Сербией".to_string(),
+        "ЧРН" | "MNT" => "Черногорией".to_string(),
+        "БОЛ" | "BUL" => "Болгарией".to_string(),
+        "РУМ" | "ROM" => "Румынией".to_string(),
+        "ГРЕ" | "GRE" => "Грецией".to_string(),
+        "БРА" | "BRA" => "Бразилией".to_string(),
+        "АРГ" | "ARG" => "Аргентиной".to_string(),
+        "МЕК" | "MEX" => "Мексикой".to_string(),
+        "ШВЕ" | "SWE" => "Швецией".to_string(),
+        "НИД" | "HOL" => "Нидерландами".to_string(),
+        "БЕЛ" | "BEL" => "Бельгией".to_string(),
+        _ => format!("державой {}", cname),
+    }
+}
+
+pub fn country_gen_ru(tag: &str, cname: &str) -> String {
+    match tag {
+        "РУС" | "RUS" => "России".to_string(),
+        "ГЕР" | "GER" => "Германии".to_string(),
+        "АВВ" | "АВГ" | "AUH" => "Австро-Венгрии".to_string(),
+        "ФРА" | "FRA" => "Франции".to_string(),
+        "ВБР" | "GBR" => "Великобритании".to_string(),
+        "ОСМ" | "OTT" => "Османской империи".to_string(),
+        "ИТА" | "ITA" => "Италии".to_string(),
+        "США" | "USA" => "США".to_string(),
+        "ЯПО" | "JAP" => "Японии".to_string(),
+        "КИТ" | "CHI" => "Китая".to_string(),
+        "ИСП" | "SPA" => "Испании".to_string(),
+        "ПОР" | "POR" => "Португалии".to_string(),
+        "СЕР" | "SER" => "Сербии".to_string(),
+        "ЧРН" | "MNT" => "Черногории".to_string(),
+        "БОЛ" | "BUL" => "Болгарии".to_string(),
+        "РУМ" | "ROM" => "Румынии".to_string(),
+        "ГРЕ" | "GRE" => "Греции".to_string(),
+        "БРА" | "BRA" => "Бразилии".to_string(),
+        "АРГ" | "ARG" => "Аргентины".to_string(),
+        "МЕК" | "MEX" => "Мексики".to_string(),
+        "ШВЕ" | "SWE" => "Швеции".to_string(),
+        "НИД" | "HOL" => "Нидерландов".to_string(),
+        "БЕЛ" | "BEL" => "Бельгии".to_string(),
+        _ => format!("державы {}", cname),
+    }
+}
+
+pub fn country_verb_suffix(tag: &str) -> &'static str {
+    match tag {
+        "КИТ" | "CHI" | "АФГ" => "",
+        "США" | "USA" | "НИД" | "HOL" => "и",
+        _ => "а",
+    }
+}
+
+pub fn country_past_verb(
+    tag: &str,
+    masc: &'static str,
+    fem: &'static str,
+    plur: &'static str,
+) -> &'static str {
+    match tag {
+        "КИТ" | "CHI" | "АФГ" => masc,
+        "США" | "USA" | "НИД" | "HOL" => plur,
+        _ => fem,
+    }
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
@@ -1372,6 +1510,54 @@ pub struct Alliance {
     pub members: Vec<usize>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DiploNoticeKind {
+    War,
+    WarGoal,
+    WhitePeace,
+    PeaceConference,
+    Nap,
+    NapBroken,
+    Alliance,
+    AllianceLeave,
+    Guarantee,
+    GuaranteeRevoked,
+    CallToWar,
+}
+
+#[derive(Clone)]
+pub struct WarGoalJustification {
+    pub actor: usize,
+    pub target: usize,
+    pub days_done: u32,
+    pub days_total: u32,
+}
+
+#[derive(Clone)]
+pub struct DiploNotice {
+    pub id: u32,
+    pub kind: DiploNoticeKind,
+    pub actor: usize,
+    pub target: Option<usize>,
+    pub title: &'static str,
+    pub body: String,
+    pub time_left: f32,
+    pub max_time: f32,
+    pub date_str: String,
+}
+
+#[derive(Clone)]
+pub struct PeaceConference {
+    pub winner: usize,
+    pub loser: usize,
+    pub points_total: f32,
+    pub claims: Vec<(usize, usize)>, // (province_id, recipient_cid)
+    pub recipient: usize,
+    pub allies: Vec<usize>,
+    pub auto_capitulated: bool,
+    pub scroll: usize,
+}
+
 pub struct Sim {
     pub countries: Vec<Country>,
     pub provinces: Vec<Province>,
@@ -1385,6 +1571,16 @@ pub struct Sim {
     pub alliances: Vec<Alliance>,
     pub non_aggression: Vec<(usize, usize)>,
     pub guarantees: Vec<(usize, usize)>,
+    pub relations: Vec<(usize, usize, i32)>,
+    pub improving_relations: Vec<(usize, usize)>,
+    pub justifications: Vec<WarGoalJustification>,
+    pub war_goals: Vec<(usize, usize, u32)>, // (actor, target, days_left)
+    pub war_scores: Vec<(usize, usize, f32)>,
+    pub war_occupations: Vec<(usize, usize, usize)>, // (pid, prewar_owner, occupier)
+    pub peace_conf: Option<PeaceConference>,
+    pub diplo_notices: Vec<DiploNotice>,
+    pub next_notice_id: u32,
+    pub player_id: usize,
     pub events: Vec<(HistEventDef, bool)>,
     pub logs: Vec<String>,
     pub year: i32,
@@ -1786,6 +1982,37 @@ impl Sim {
             }
         }
 
+        // Начальные отношения держав в 1910 году (-100..+100)
+        let mut relations: Vec<(usize, usize, i32)> = Vec::new();
+        let mut add_init_rel = |a: usize, b: usize, delta: i32| {
+            if a == b {
+                return;
+            }
+            let k = (a.min(b), a.max(b));
+            if let Some(entry) = relations.iter_mut().find(|(x, y, _)| *x == k.0 && *y == k.1) {
+                entry.2 = (entry.2 + delta).clamp(-100, 100);
+            } else {
+                relations.push((k.0, k.1, delta.clamp(-100, 100)));
+            }
+        };
+        for al in &alliances {
+            for i in 0..al.members.len() {
+                for j in (i + 1)..al.members.len() {
+                    add_init_rel(al.members[i], al.members[j], 60);
+                }
+            }
+        }
+        if alliances.len() >= 2 {
+            for &m1 in &alliances[0].members {
+                for &m2 in &alliances[1].members {
+                    add_init_rel(m1, m2, -45);
+                }
+            }
+        }
+        for &(g, t) in &guarantees {
+            add_init_rel(g, t, 35);
+        }
+
         Self {
             countries,
             provinces,
@@ -1799,6 +2026,16 @@ impl Sim {
             alliances,
             non_aggression: Vec::new(),
             guarantees,
+            relations,
+            improving_relations: Vec::new(),
+            justifications: Vec::new(),
+            war_goals: Vec::new(),
+            war_scores: Vec::new(),
+            war_occupations: Vec::new(),
+            peace_conf: None,
+            diplo_notices: Vec::new(),
+            next_notice_id: 1,
+            player_id: 0,
             events,
             logs: vec!["1910-01-01: Мир замер в ожидании грядущей бури.".to_string()],
             year: 1910,
@@ -2826,6 +3063,807 @@ impl Sim {
             .collect()
     }
 
+    pub fn is_player_or_ally(&self, cid: usize) -> bool {
+        cid == self.player_id || self.are_allies(self.player_id, cid)
+    }
+
+    fn c_nom(&self, cid: usize) -> String {
+        let c = &self.countries[cid];
+        country_short_ru(c.tag, c.name)
+    }
+
+    fn c_dat(&self, cid: usize) -> String {
+        let c = &self.countries[cid];
+        country_dat_ru(c.tag, c.name)
+    }
+
+    fn c_ins(&self, cid: usize) -> String {
+        let c = &self.countries[cid];
+        country_ins_ru(c.tag, c.name)
+    }
+
+    fn c_gen(&self, cid: usize) -> String {
+        let c = &self.countries[cid];
+        country_gen_ru(c.tag, c.name)
+    }
+
+    fn c_sfx(&self, cid: usize) -> &'static str {
+        country_verb_suffix(self.countries[cid].tag)
+    }
+
+    fn c_past(&self, cid: usize, masc: &'static str, fem: &'static str, plur: &'static str) -> &'static str {
+        country_past_verb(self.countries[cid].tag, masc, fem, plur)
+    }
+
+    pub fn get_relation(&self, a: usize, b: usize) -> i32 {
+        if a == b {
+            return 100;
+        }
+        let k = (a.min(b), a.max(b));
+        self.relations
+            .iter()
+            .find(|&&(x, y, _)| x == k.0 && y == k.1)
+            .map(|&(_, _, v)| v)
+            .unwrap_or(0)
+    }
+
+    pub fn set_relation(&mut self, a: usize, b: usize, val: i32) {
+        if a == b {
+            return;
+        }
+        let k = (a.min(b), a.max(b));
+        let clamped = val.clamp(-100, 100);
+        if let Some(entry) = self.relations.iter_mut().find(|(x, y, _)| *x == k.0 && *y == k.1) {
+            entry.2 = clamped;
+        } else {
+            self.relations.push((k.0, k.1, clamped));
+        }
+    }
+
+    pub fn adjust_relation(&mut self, a: usize, b: usize, delta: i32) {
+        let cur = self.get_relation(a, b);
+        self.set_relation(a, b, cur + delta);
+    }
+
+    pub fn is_improving_relations(&self, actor: usize, target: usize) -> bool {
+        self.improving_relations.contains(&(actor, target))
+    }
+
+    pub fn toggle_improve_relations(&mut self, actor: usize, target: usize) -> bool {
+        if actor == target {
+            return false;
+        }
+        if self.is_improving_relations(actor, target) {
+            self.improving_relations.retain(|&p| p != (actor, target));
+            self.push_log(format!(
+                "Улучшение отношений с {} прекращено.",
+                self.c_ins(target)
+            ));
+            return true;
+        }
+        if self.is_at_war(actor, target) {
+            self.push_log("Нельзя улучшать отношения во время войны!".to_string());
+            return false;
+        }
+        if self.get_relation(actor, target) >= 100 {
+            self.push_log("Отношения уже на максимуме (+100).".to_string());
+            return false;
+        }
+        if self.countries[actor].pp < 10.0 {
+            self.push_log("Нужно 10 ПВ для улучшения отношений!".to_string());
+            return false;
+        }
+        self.countries[actor].pp -= 10.0;
+        self.improving_relations.push((actor, target));
+        self.adjust_relation(actor, target, 5);
+        self.push_log(format!(
+            "Начато улучшение отношений с {} (+2/д, сейчас {:+}).",
+            self.c_ins(target),
+            self.get_relation(actor, target)
+        ));
+        true
+    }
+
+    pub fn get_justification(&self, actor: usize, target: usize) -> Option<&WarGoalJustification> {
+        self.justifications.iter().find(|j| j.actor == actor && j.target == target)
+    }
+
+    pub fn has_war_goal(&self, actor: usize, target: usize) -> bool {
+        self.war_goals.iter().any(|&(a, t, _)| a == actor && t == target)
+    }
+
+    pub fn war_goal_days_left(&self, actor: usize, target: usize) -> Option<u32> {
+        self.war_goals
+            .iter()
+            .find(|&&(a, t, _)| a == actor && t == target)
+            .map(|&(_, _, d)| d)
+    }
+
+    pub fn justification_days_cost(&self, actor: usize, target: usize) -> u32 {
+        let rel = self.get_relation(actor, target);
+        (45 + rel / 5).clamp(30, 65) as u32
+    }
+
+    pub fn start_war_goal(&mut self, actor: usize, target: usize) -> bool {
+        if actor == target {
+            return false;
+        }
+        if self.is_at_war(actor, target) {
+            self.push_log("Вы уже находитесь в состоянии войны!".to_string());
+            return false;
+        }
+        if self.are_allies(actor, target) {
+            self.push_log("Нельзя оправдать войну против союзника по альянсу!".to_string());
+            return false;
+        }
+        if self.has_nap(actor, target) {
+            self.push_log("Действует пакт о ненападении! Сначала расторгните его.".to_string());
+            return false;
+        }
+        if self.get_justification(actor, target).is_some() {
+            self.push_log("Оправдание цели войны уже идёт!".to_string());
+            return false;
+        }
+        if self.has_war_goal(actor, target) {
+            self.push_log("Цель войны уже готова — можно объявлять войну!".to_string());
+            return false;
+        }
+        if self.countries[actor].pp < 30.0 {
+            self.push_log("Нужно 30 ПВ для оправдания цели войны!".to_string());
+            return false;
+        }
+        self.countries[actor].pp -= 30.0;
+        let days_total = self.justification_days_cost(actor, target);
+        self.justifications.push(WarGoalJustification {
+            actor,
+            target,
+            days_done: 0,
+            days_total,
+        });
+        self.improving_relations.retain(|&p| p != (actor, target));
+        self.adjust_relation(actor, target, -35);
+        if let Some(ia) = self.country_alliance(target) {
+            let allies: Vec<usize> = self.alliances[ia]
+                .members
+                .iter()
+                .copied()
+                .filter(|&m| m != target && m != actor)
+                .collect();
+            for m in allies {
+                self.adjust_relation(actor, m, -15);
+            }
+        }
+        for g in self.guarantors_of(target) {
+            if g != actor {
+                self.adjust_relation(actor, g, -20);
+            }
+        }
+        let body = format!(
+            "{} {} оправдание цели войны против {} ({} дн.).",
+            self.c_nom(actor),
+            self.c_past(actor, "начал", "начала", "начали"),
+            self.c_gen(target),
+            days_total
+        );
+        self.push_log(body.clone());
+        self.push_diplo_notice(DiploNoticeKind::WarGoal, actor, Some(target), "ОПРАВДАНИЕ ВОЙНЫ", body);
+        true
+    }
+
+    pub fn cancel_war_goal(&mut self, actor: usize, target: usize) -> bool {
+        let before = self.justifications.len();
+        self.justifications.retain(|j| !(j.actor == actor && j.target == target));
+        if self.justifications.len() < before {
+            self.push_log(format!("Оправдание цели войны против {} отменено.", self.c_gen(target)));
+            return true;
+        }
+        false
+    }
+
+    pub fn daily_manpower_gain(&self, cid: usize) -> f32 {
+        let eff_mp_base: f32 = self
+            .provinces
+            .iter()
+            .filter(|p| p.owner == cid)
+            .map(|p| (p.used_slots().max(1) as f32) * p.effective_manpower_mult())
+            .sum();
+        let mp_m = self.countries[cid].conscription_law.manpower_mult();
+        // Исправлено: было 0.16 (~+1.5M за 1.5 мес. у АВВ); теперь реалистичные ~12K–23K/мес
+        eff_mp_base * 0.005 * mp_m
+    }
+
+    pub fn push_diplo_notice(
+        &mut self,
+        kind: DiploNoticeKind,
+        actor: usize,
+        target: Option<usize>,
+        title: &'static str,
+        body: String,
+    ) {
+        // Показываем уведомление ТОЛЬКО если затронута наша страна или наш союзник!
+        let relevant = self.is_player_or_ally(actor)
+            || target.map(|t| self.is_player_or_ally(t)).unwrap_or(false);
+        if !relevant {
+            return;
+        }
+        let id = self.next_notice_id;
+        self.next_notice_id += 1;
+        let date_str = format!("{:04}-{:02}-{:02}", self.year, self.month, self.day);
+        self.diplo_notices.push(DiploNotice {
+            id,
+            kind,
+            actor,
+            target,
+            title,
+            body,
+            time_left: 16.0,
+            max_time: 16.0,
+            date_str,
+        });
+        while self.diplo_notices.len() > 4 {
+            self.diplo_notices.remove(0);
+        }
+    }
+
+    pub fn update_diplo_notices(&mut self, dt: f32) {
+        for n in &mut self.diplo_notices {
+            n.time_left -= dt;
+        }
+        self.diplo_notices.retain(|n| n.time_left > 0.0);
+    }
+
+    pub fn dismiss_diplo_notice(&mut self, id: u32) {
+        self.diplo_notices.retain(|n| n.id != id);
+    }
+
+    pub fn get_war_score(&self, earner: usize, enemy: usize) -> f32 {
+        self.war_scores
+            .iter()
+            .find(|&&(e, en, _)| e == earner && en == enemy)
+            .map(|&(_, _, pts)| pts)
+            .unwrap_or(0.0)
+    }
+
+    pub fn add_war_score(&mut self, earner: usize, enemy: usize, pts: f32) {
+        if pts <= 0.0 || earner == enemy {
+            return;
+        }
+        if let Some(entry) = self
+            .war_scores
+            .iter_mut()
+            .find(|(e, en, _)| *e == earner && *en == enemy)
+        {
+            entry.2 = (entry.2 + pts).min(9999.0);
+        } else {
+            self.war_scores.push((earner, enemy, pts.min(9999.0)));
+        }
+    }
+
+    pub fn total_side_war_score(&self, leader: usize, enemy: usize) -> f32 {
+        let mut total = self.get_war_score(leader, enemy);
+        if let Some(ia) = self.country_alliance(leader) {
+            for &m in &self.alliances[ia].members {
+                if m != leader && self.is_at_war(m, enemy) {
+                    total += self.get_war_score(m, enemy);
+                }
+            }
+        }
+        total
+    }
+
+    pub fn province_war_cost(&self, pid: usize, demander: usize) -> f32 {
+        let p = &self.provinces[pid];
+        let mut cost = 10.0
+            + p.total_slots() as f32 * 4.0
+            + (p.civ_factories + p.mil_factories + p.dockyards) as f32 * 2.0;
+        let occupied_by_side = self.war_occupations.iter().any(|&(opid, _, occ)| {
+            opid == pid && (occ == demander || self.are_allies(demander, occ))
+        });
+        if occupied_by_side {
+            cost *= 0.70;
+        }
+        if p.is_core(demander) {
+            cost *= 0.75;
+        }
+        cost.round().max(5.0)
+    }
+
+    pub fn peace_candidates(&self, pc: &PeaceConference) -> Vec<(usize, bool)> {
+        let mut res: Vec<(usize, bool)> = Vec::new();
+        for &(opid, orig, occ) in &self.war_occupations {
+            if orig == pc.loser && (occ == pc.winner || pc.allies.contains(&occ) || self.are_allies(pc.winner, occ)) {
+                if !res.iter().any(|&(id, _)| id == opid) {
+                    res.push((opid, true));
+                }
+            }
+        }
+        for (pid, p) in self.provinces.iter().enumerate() {
+            if p.owner == pc.loser && !res.iter().any(|&(id, _)| id == pid) {
+                res.push((pid, false));
+            }
+        }
+        res.sort_by(|&(a, ao), &(b, bo)| {
+            bo.cmp(&ao)
+                .then_with(|| {
+                    let ca = self.province_war_cost(a, pc.winner) as i32;
+                    let cb = self.province_war_cost(b, pc.winner) as i32;
+                    ca.cmp(&cb)
+                })
+                .then_with(|| self.provinces[a].name.cmp(self.provinces[b].name))
+        });
+        res
+    }
+
+    pub fn peace_spent_points(&self, pc: &PeaceConference) -> f32 {
+        pc.claims
+            .iter()
+            .map(|&(pid, recip)| self.province_war_cost(pid, recip))
+            .sum()
+    }
+
+    pub fn open_peace_conference(&mut self, winner: usize, loser: usize, auto_capitulated: bool) -> bool {
+        if winner == loser {
+            return false;
+        }
+        if !auto_capitulated && !self.is_at_war(winner, loser) {
+            return false;
+        }
+        let mut allies = Vec::new();
+        if let Some(ia) = self.country_alliance(winner) {
+            for &m in &self.alliances[ia].members {
+                if m != winner && m != loser && self.is_at_war(m, loser) {
+                    allies.push(m);
+                }
+            }
+        }
+        let owned_now = self.provinces.iter().filter(|p| p.owner == loser).count();
+        let occ_from_loser = self
+            .war_occupations
+            .iter()
+            .filter(|&&(_, orig, _)| orig == loser)
+            .count();
+        let prewar = owned_now + occ_from_loser;
+
+        let mut points_total = self.total_side_war_score(winner, loser).round();
+        if auto_capitulated {
+            let bonus = 40.0 + (prewar as f32) * 12.0;
+            points_total = (points_total + bonus).round();
+        }
+
+        // Если враг уже капитулировал, предварительно выделяем захваченные нами провинции в пределах очков
+        let mut claims = Vec::new();
+        if auto_capitulated {
+            let mut rem = points_total;
+            let occ_list: Vec<(usize, usize)> = self
+                .war_occupations
+                .iter()
+                .filter(|&&(_, orig, occ)| orig == loser && (occ == winner || allies.contains(&occ)))
+                .map(|&(pid, _, occ)| (pid, occ))
+                .collect();
+            for (pid, occ) in occ_list {
+                let cost = self.province_war_cost(pid, occ);
+                if cost <= rem {
+                    claims.push((pid, occ));
+                    rem -= cost;
+                }
+            }
+        }
+
+        self.peace_conf = Some(PeaceConference {
+            winner,
+            loser,
+            points_total,
+            claims,
+            recipient: winner,
+            allies,
+            auto_capitulated,
+            scroll: 0,
+        });
+        if auto_capitulated {
+            let body = format!(
+                "{} капитулировал{}! Открыта мирная конференция ({:.0} очк. завоевания).",
+                self.c_nom(loser),
+                self.c_sfx(loser),
+                points_total
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(
+                DiploNoticeKind::PeaceConference,
+                winner,
+                Some(loser),
+                "КАПИТУЛЯЦИЯ",
+                body,
+            );
+        }
+        true
+    }
+
+    pub fn peace_toggle_claim(&mut self, pid: usize) -> bool {
+        let Some(pc_snap) = self.peace_conf.clone() else {
+            return false;
+        };
+        let winner = pc_snap.winner;
+        let loser = pc_snap.loser;
+        let recipient = pc_snap.recipient;
+        let total = pc_snap.points_total;
+
+        let is_valid = self.provinces[pid].owner == loser
+            || self.war_occupations.iter().any(|&(opid, orig, occ)| {
+                opid == pid && orig == loser && (occ == winner || pc_snap.allies.contains(&occ))
+            });
+        if !is_valid {
+            return false;
+        }
+
+        if let Some(pos) = pc_snap.claims.iter().position(|&(cp, _)| cp == pid) {
+            if let Some(pc) = self.peace_conf.as_mut() {
+                pc.claims.remove(pos);
+            }
+            return true;
+        }
+
+        let spent = self.peace_spent_points(&pc_snap);
+        let cost = self.province_war_cost(pid, recipient);
+        if spent + cost > total + 0.01 {
+            self.push_log(format!(
+                "Не хватает очков завоевания! Нужно {:.0}, осталось {:.0}.",
+                cost,
+                (total - spent).max(0.0)
+            ));
+            return false;
+        }
+
+        if let Some(pc) = self.peace_conf.as_mut() {
+            pc.claims.push((pid, recipient));
+        }
+        true
+    }
+
+    pub fn peace_claim_all_occupied(&mut self) {
+        let Some(pc_snap) = self.peace_conf.clone() else {
+            return;
+        };
+        let mut rem = pc_snap.points_total - self.peace_spent_points(&pc_snap);
+        let cands = self.peace_candidates(&pc_snap);
+        let mut new_claims = pc_snap.claims.clone();
+        for (pid, is_occ) in cands {
+            if !is_occ || new_claims.iter().any(|&(cp, _)| cp == pid) {
+                continue;
+            }
+            let recip = self
+                .war_occupations
+                .iter()
+                .find(|&&(opid, orig, occ)| {
+                    opid == pid && orig == pc_snap.loser && (occ == pc_snap.winner || pc_snap.allies.contains(&occ))
+                })
+                .map(|&(_, _, occ)| occ)
+                .unwrap_or(pc_snap.recipient);
+            let cost = self.province_war_cost(pid, recip);
+            if cost <= rem + 0.01 {
+                new_claims.push((pid, recip));
+                rem -= cost;
+            }
+        }
+        if let Some(pc) = self.peace_conf.as_mut() {
+            pc.claims = new_claims;
+        }
+    }
+
+    pub fn peace_clear_claims(&mut self) {
+        if let Some(pc) = self.peace_conf.as_mut() {
+            pc.claims.clear();
+        }
+    }
+
+    pub fn peace_set_recipient(&mut self, recip: usize) {
+        if let Some(pc) = self.peace_conf.as_mut() {
+            if recip == pc.winner || pc.allies.contains(&recip) {
+                pc.recipient = recip;
+            }
+        }
+    }
+
+    fn nearest_owned_province(&self, owner: usize, from_pid: usize) -> Option<usize> {
+        let (flon, flat) = if from_pid < self.provinces.len() {
+            (self.provinces[from_pid].lon, self.provinces[from_pid].lat)
+        } else {
+            (0.0, 0.0)
+        };
+        self.provinces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.owner == owner)
+            .min_by(|(_, a), (_, b)| {
+                let da = Self::geo_dist_sq(a.lon, a.lat, flon, flat);
+                let db = Self::geo_dist_sq(b.lon, b.lat, flon, flat);
+                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(i, _)| i)
+    }
+
+    fn clean_province_loss_assets(&mut self, pid: usize, old_owner: usize) {
+        self.countries[old_owner].build_queue.retain(|b| b.province != pid);
+        self.countries[old_owner].train_queue.retain(|t| t.deploy_province != pid);
+        self.air_wings.retain(|w| w.province != pid);
+        let fallback_port = self
+            .provinces
+            .iter()
+            .enumerate()
+            .find(|&(i, p)| i != pid && p.owner == old_owner && p.coastal)
+            .map(|(i, _)| i);
+        for f in &mut self.fleets {
+            if f.owner == old_owner && f.port_province == pid {
+                if let Some(fp) = fallback_port {
+                    f.port_province = fp;
+                } else {
+                    f.destroyers = 0;
+                    f.cruisers = 0;
+                    f.battleships = 0;
+                }
+            }
+        }
+        self.fleets.retain(|f| f.total_ships() > 0);
+        self.clamp_prod_lines(old_owner);
+    }
+
+    fn bounce_foreign_divisions(&mut self, pid: usize, allowed_owner: usize) {
+        let mut moves: Vec<(usize, Option<usize>)> = Vec::new();
+        for (i, d) in self.divisions.iter().enumerate() {
+            if d.province == pid && d.owner != allowed_owner && !self.are_allies(d.owner, allowed_owner) {
+                moves.push((i, self.nearest_owned_province(d.owner, pid)));
+            }
+        }
+        for (di, target_opt) in moves {
+            if let Some(tp) = target_opt {
+                self.divisions[di].province = tp;
+                self.divisions[di].moving_to = None;
+                self.divisions[di].move_path.clear();
+                self.divisions[di].move_progress = 0.0;
+                self.divisions[di].entrench = 0.0;
+            } else {
+                self.divisions[di].hp = 0.0;
+            }
+        }
+        self.divisions.retain(|d| d.hp > 1.0);
+    }
+
+    fn erase_annexed_country(&mut self, cid: usize) {
+        self.divisions.retain(|d| d.owner != cid);
+        self.armies.retain(|a| a.owner != cid);
+        self.marshals.retain(|m| m.owner != cid);
+        self.fleets.retain(|f| f.owner != cid);
+        self.air_wings.retain(|w| w.owner != cid);
+        self.countries[cid].build_queue.clear();
+        self.countries[cid].train_queue.clear();
+        self.countries[cid].naval_queue.clear();
+        self.wars.retain(|&(a, b)| a != cid && b != cid);
+        self.war_scores.retain(|&(e, en, _)| e != cid && en != cid);
+        self.non_aggression.retain(|&(a, b)| a != cid && b != cid);
+        self.guarantees.retain(|&(g, t)| g != cid && t != cid);
+        self.relations.retain(|&(a, b, _)| a != cid && b != cid);
+        self.improving_relations.retain(|&(a, b)| a != cid && b != cid);
+        self.justifications.retain(|j| j.actor != cid && j.target != cid);
+        self.war_goals.retain(|&(a, t, _)| a != cid && t != cid);
+        self.war_occupations.retain(|&(_, orig, occ)| orig != cid && occ != cid);
+        for al in &mut self.alliances {
+            al.members.retain(|&m| m != cid);
+            if al.leader == cid && !al.members.is_empty() {
+                al.leader = al.members[0];
+            }
+        }
+        self.alliances.retain(|al| al.members.len() >= 2);
+    }
+
+    fn stop_plans_against(&mut self, a: usize, b: usize) {
+        for army in &mut self.armies {
+            if (army.owner == a && army.frontline_enemy == Some(b))
+                || (army.owner == b && army.frontline_enemy == Some(a))
+            {
+                army.execute_plan = false;
+            }
+        }
+        for fm in &mut self.marshals {
+            if (fm.owner == a && fm.frontline_enemy == Some(b))
+                || (fm.owner == b && fm.frontline_enemy == Some(a))
+            {
+                fm.execute_plan = false;
+            }
+        }
+        for d in &mut self.divisions {
+            if let Some(mt) = d.moving_to {
+                let to_own = self.provinces[mt].owner;
+                if (d.owner == a && to_own == b) || (d.owner == b && to_own == a) {
+                    d.moving_to = None;
+                    d.move_path.clear();
+                    d.move_progress = 0.0;
+                }
+            }
+        }
+    }
+
+    pub fn confirm_peace_conference(&mut self) -> bool {
+        let Some(pc) = self.peace_conf.take() else {
+            return false;
+        };
+        let mut winning_side = vec![pc.winner];
+        for &a in &pc.allies {
+            if !winning_side.contains(&a) {
+                winning_side.push(a);
+            }
+        }
+        let cands = self.peace_candidates(&pc);
+        let mut flipped_pids: Vec<(usize, usize)> = Vec::new();
+        let mut annexed_count = 0usize;
+
+        // 1. Сначала применяем все переходы территорий (claimed -> recipient, unclaimed occupied -> loser)
+        for (pid, _) in cands {
+            let old_owner = self.provinces[pid].owner;
+            if let Some(&(_, recip)) = pc.claims.iter().find(|&&(cp, _)| cp == pid) {
+                annexed_count += 1;
+                if old_owner != recip {
+                    self.provinces[pid].owner = recip;
+                    if self.provinces[pid].is_core(recip) {
+                        self.provinces[pid].resistance = 0.0;
+                        self.provinces[pid].compliance = 100.0;
+                        self.provinces[pid].garrison_fill = 1.0;
+                    } else {
+                        self.provinces[pid].resistance = 18.0;
+                        self.provinces[pid].compliance = 10.0;
+                        self.provinces[pid].garrison_fill = 0.0;
+                    }
+                    self.clean_province_loss_assets(pid, old_owner);
+                    flipped_pids.push((pid, recip));
+                }
+            } else if old_owner != pc.loser {
+                self.provinces[pid].owner = pc.loser;
+                if self.provinces[pid].is_core(pc.loser) {
+                    self.provinces[pid].resistance = 0.0;
+                    self.provinces[pid].compliance = 100.0;
+                    self.provinces[pid].garrison_fill = 1.0;
+                }
+                self.clean_province_loss_assets(pid, old_owner);
+                flipped_pids.push((pid, pc.loser));
+            }
+            self.war_occupations.retain(|&(opid, _, _)| opid != pid);
+        }
+
+        // Возвращаем также провинции, захваченные проигравшей стороной у победителей
+        let loser_occ: Vec<(usize, usize)> = self
+            .war_occupations
+            .iter()
+            .filter(|&&(_, orig, occ)| occ == pc.loser && winning_side.contains(&orig))
+            .map(|&(pid, orig, _)| (pid, orig))
+            .collect();
+        for (pid, orig) in loser_occ {
+            let cur_o = self.provinces[pid].owner;
+            if cur_o != orig {
+                self.provinces[pid].owner = orig;
+                if self.provinces[pid].is_core(orig) {
+                    self.provinces[pid].resistance = 0.0;
+                    self.provinces[pid].compliance = 100.0;
+                    self.provinces[pid].garrison_fill = 1.0;
+                }
+                self.clean_province_loss_assets(pid, cur_o);
+                flipped_pids.push((pid, orig));
+            }
+            self.war_occupations.retain(|&(opid, _, _)| opid != pid);
+        }
+
+        // 2. Переносим войска сменивших владельца провинций к ближайшим своим землям
+        for (pid, allowed_owner) in flipped_pids {
+            self.bounce_foreign_divisions(pid, allowed_owner);
+        }
+
+        // 3. Проверяем полную аннексию проигравшей страны
+        let loser_left = self.provinces.iter().filter(|p| p.owner == pc.loser).count();
+        if loser_left == 0 {
+            self.erase_annexed_country(pc.loser);
+        }
+
+        // 4. Завершаем войну для всей победившей стороны против проигравшего
+        for &w in &winning_side {
+            self.wars.retain(|&(x, y)| !((x == w && y == pc.loser) || (x == pc.loser && y == w)));
+            self.war_scores.retain(|&(e, en, _)| !((e == w && en == pc.loser) || (e == pc.loser && en == w)));
+            self.stop_plans_against(w, pc.loser);
+            if self.get_relation(w, pc.loser) < -25 { self.set_relation(w, pc.loser, -25); }
+        }
+
+        self.map_dirty = true;
+        self.recompute_supply();
+        self.run_frontlines();
+
+        if annexed_count == 0 {
+            let body = format!(
+                "{} заключил{} белый мир с {} без аннексий территорий.",
+                self.c_nom(pc.winner),
+                self.c_sfx(pc.winner),
+                self.c_ins(pc.loser)
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(DiploNoticeKind::WhitePeace, pc.winner, Some(pc.loser), "БЕЛЫЙ МИР", body);
+        } else if loser_left == 0 {
+            let body = format!(
+                "{} полностью присоединил{} {} по итогам конференции ({} рег.).",
+                self.c_nom(pc.winner),
+                self.c_sfx(pc.winner),
+                self.c_dat(pc.loser),
+                annexed_count
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(
+                DiploNoticeKind::PeaceConference,
+                pc.winner,
+                Some(pc.loser),
+                "КАПИТУЛЯЦИЯ",
+                body,
+            );
+        } else {
+            let body = format!(
+                "Мирный договор: {} и {} ({} рег. аннексировано).",
+                self.c_nom(pc.winner),
+                self.c_nom(pc.loser),
+                annexed_count
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(
+                DiploNoticeKind::PeaceConference,
+                pc.winner,
+                Some(pc.loser),
+                "МИРНАЯ КОНФЕРЕНЦИЯ",
+                body,
+            );
+        }
+        true
+    }
+
+    pub fn peace_conf_white_peace(&mut self) -> bool {
+        if let Some(pc) = self.peace_conf.as_mut() {
+            pc.claims.clear();
+        }
+        self.confirm_peace_conference()
+    }
+
+    fn auto_resolve_ai_peace(&mut self, winner: usize, loser: usize) {
+        let mut winning_side = vec![winner];
+        if let Some(ia) = self.country_alliance(winner) {
+            for &m in &self.alliances[ia].members {
+                if m != winner && m != loser && self.is_at_war(m, loser) {
+                    winning_side.push(m);
+                }
+            }
+        }
+        let owned_now = self.provinces.iter().filter(|p| p.owner == loser).count();
+        let occ_list: Vec<(usize, usize)> = self
+            .war_occupations
+            .iter()
+            .filter(|&&(_, orig, occ)| orig == loser && winning_side.contains(&occ))
+            .map(|&(pid, _, occ)| (pid, occ))
+            .collect();
+        let prewar = owned_now + occ_list.len();
+        let mut budget = self.total_side_war_score(winner, loser) + 25.0 + prewar as f32 * 6.0;
+        let mut claims = Vec::new();
+        for (pid, occ) in occ_list {
+            let cost = self.province_war_cost(pid, occ);
+            if cost <= budget {
+                claims.push((pid, occ));
+                budget -= cost;
+            }
+        }
+        let prev_conf = self.peace_conf.take();
+        self.peace_conf = Some(PeaceConference {
+            winner,
+            loser,
+            points_total: 9999.0,
+            claims,
+            recipient: winner,
+            allies: winning_side.into_iter().filter(|&x| x != winner).collect(),
+            auto_capitulated: true,
+            scroll: 0,
+        });
+        self.confirm_peace_conference();
+        self.peace_conf = prev_conf;
+    }
+
     pub fn country_enemies(&self, cid: usize) -> Vec<usize> {
         let mut res = Vec::new();
         for &(a, b) in &self.wars {
@@ -2845,14 +3883,24 @@ impl Sim {
         let pair = (actor.min(target), actor.max(target));
         if self.non_aggression.contains(&pair) {
             self.non_aggression.retain(|&x| x != pair);
-            self.push_log(format!(
-                "Пакт о ненападении между {} и {} расторгнут.",
-                self.countries[actor].tag, self.countries[target].tag
-            ));
+            self.adjust_relation(actor, target, -30);
+            let body = format!(
+                "{} {} пакт о ненападении с {}.",
+                self.c_nom(actor),
+                self.c_past(actor, "расторг", "расторгла", "расторгли"),
+                self.c_ins(target)
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(DiploNoticeKind::NapBroken, actor, Some(target), "РАЗРЫВ ПАКТА", body);
             return true;
         }
         if self.is_at_war(actor, target) {
             self.push_log("Нельзя заключить пакт во время войны!".to_string());
+            return false;
+        }
+        let rel = self.get_relation(actor, target);
+        if rel < -25 {
+            self.push_log(format!("Нужны отношения от -25 для пакта (сейчас {:+}).", rel));
             return false;
         }
         if self.countries[actor].pp < 15.0 {
@@ -2861,10 +3909,17 @@ impl Sim {
         }
         self.countries[actor].pp -= 15.0;
         self.non_aggression.push(pair);
-        self.push_log(format!(
-            "Заключён пакт о ненападении: {} и {}!",
-            self.countries[actor].tag, self.countries[target].tag
-        ));
+        self.justifications.retain(|j| !(j.actor == actor && j.target == target));
+        self.war_goals.retain(|&(a, t, _)| !(a == actor && t == target));
+        self.adjust_relation(actor, target, 25);
+        let body = format!(
+            "{} подписал{} пакт о ненападении с {}.",
+            self.c_nom(actor),
+            self.c_sfx(actor),
+            self.c_ins(target)
+        );
+        self.push_log(body.clone());
+        self.push_diplo_notice(DiploNoticeKind::Nap, actor, Some(target), "ПАКТ О НЕНАПАДЕНИИ", body);
         true
     }
 
@@ -2874,10 +3929,21 @@ impl Sim {
         }
         if self.is_guaranteeing(actor, target) {
             self.guarantees.retain(|&x| x != (actor, target));
-            self.push_log(format!(
-                "{} отозвала гарантию независимости {}.",
-                self.countries[actor].tag, self.countries[target].tag
-            ));
+            self.adjust_relation(actor, target, -20);
+            let body = format!(
+                "{} отозвал{} гарантию независимости {}.",
+                self.c_nom(actor),
+                self.c_sfx(actor),
+                self.c_gen(target)
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(
+                DiploNoticeKind::GuaranteeRevoked,
+                actor,
+                Some(target),
+                "ОТЗЫВ ГАРАНТИИ",
+                body,
+            );
             return true;
         }
         if self.is_at_war(actor, target) {
@@ -2890,10 +3956,20 @@ impl Sim {
         }
         self.countries[actor].pp -= 25.0;
         self.guarantees.push((actor, target));
-        self.push_log(format!(
-            "{} гарантирует независимость державы {}!",
-            self.countries[actor].tag, self.countries[target].tag
-        ));
+        self.adjust_relation(actor, target, 30);
+        let body = format!(
+            "{} гарантирует независимость {}.",
+            self.c_nom(actor),
+            self.c_gen(target)
+        );
+        self.push_log(body.clone());
+        self.push_diplo_notice(
+            DiploNoticeKind::Guarantee,
+            actor,
+            Some(target),
+            "ГАРАНТИЯ НЕЗАВИСИМОСТИ",
+            body,
+        );
         true
     }
 
@@ -2914,21 +3990,46 @@ impl Sim {
             self.push_log("Обе страны уже в разных альянсах! Сначала выйдите из своего.".to_string());
             return false;
         }
+        let rel = self.get_relation(actor, target);
+        if rel < 20 {
+            self.push_log(format!(
+                "Для военного союза нужны отношения +20 (сейчас {:+}). Улучшите отношения!",
+                rel
+            ));
+            return false;
+        }
         if self.countries[actor].pp < 25.0 {
             self.push_log("Нужно 25 ПВ для заключения военного союза!".to_string());
             return false;
         }
         self.countries[actor].pp -= 25.0;
+        self.adjust_relation(actor, target, 50);
+        self.justifications.retain(|j| !(j.actor == actor && j.target == target) && !(j.actor == target && j.target == actor));
+        self.war_goals.retain(|&(a, t, _)| !(a == actor && t == target) && !(a == target && t == actor));
         match (al_a, al_b) {
             (Some(ia), None) => {
                 self.alliances[ia].members.push(target);
                 let aname = self.alliances[ia].name.clone();
-                self.push_log(format!("{} вступила в альянс «{}»!", self.countries[target].name, aname));
+                let body = format!(
+                    "{} вступил{} в альянс «{}».",
+                    self.c_nom(target),
+                    self.c_sfx(target),
+                    aname
+                );
+                self.push_log(body.clone());
+                self.push_diplo_notice(DiploNoticeKind::Alliance, actor, Some(target), "ВОЕННЫЙ СОЮЗ", body);
             }
             (None, Some(ib)) => {
                 self.alliances[ib].members.push(actor);
                 let aname = self.alliances[ib].name.clone();
-                self.push_log(format!("{} вступила в альянс «{}»!", self.countries[actor].name, aname));
+                let body = format!(
+                    "{} вступил{} в альянс «{}».",
+                    self.c_nom(actor),
+                    self.c_sfx(actor),
+                    aname
+                );
+                self.push_log(body.clone());
+                self.push_diplo_notice(DiploNoticeKind::Alliance, actor, Some(target), "ВОЕННЫЙ СОЮЗ", body);
             }
             (None, None) => {
                 let aname = format!("Союз {}-{}", self.countries[actor].tag, self.countries[target].tag);
@@ -2939,7 +4040,14 @@ impl Sim {
                     color: col,
                     members: vec![actor, target],
                 });
-                self.push_log(format!("Создан военный альянс: {}!", aname));
+                let body = format!(
+                    "{} и {} создали альянс «{}».",
+                    self.c_nom(actor),
+                    self.c_nom(target),
+                    aname
+                );
+                self.push_log(body.clone());
+                self.push_diplo_notice(DiploNoticeKind::Alliance, actor, Some(target), "ВОЕННЫЙ СОЮЗ", body);
             }
             _ => {}
         }
@@ -2951,16 +4059,26 @@ impl Sim {
             return false;
         };
         let aname = self.alliances[ia].name.clone();
+        let former_allies: Vec<usize> = self.alliances[ia].members.iter().copied().filter(|&m| m != actor).collect();
+        let former_ally = former_allies.first().copied();
+        for m in former_allies { self.adjust_relation(actor, m, -40); }
         self.alliances[ia].members.retain(|&m| m != actor);
-        if self.alliances[ia].members.len() < 2 {
+        let body = if self.alliances[ia].members.len() < 2 {
             self.alliances.remove(ia);
-            self.push_log(format!("Альянс «{}» распался.", aname));
+            format!("Альянс «{}» распался.", aname)
         } else {
             if self.alliances[ia].leader == actor {
                 self.alliances[ia].leader = self.alliances[ia].members[0];
             }
-            self.push_log(format!("{} вышла из альянса «{}».", self.countries[actor].tag, aname));
-        }
+            format!(
+                "{} {} из альянса «{}».",
+                self.c_nom(actor),
+                self.c_past(actor, "вышел", "вышла", "вышли"),
+                aname
+            )
+        };
+        self.push_log(body.clone());
+        self.push_diplo_notice(DiploNoticeKind::AllianceLeave, actor, former_ally, "ВЫХОД ИЗ СОЮЗА", body);
         true
     }
 
@@ -2974,18 +4092,34 @@ impl Sim {
             return false;
         }
         let mut joined = 0usize;
+        let mut last_en = None;
         for en in enemies {
             if en != ally && !self.are_allies(ally, en) && !self.is_at_war(ally, en) {
                 self.non_aggression.retain(|&p| p != (ally.min(en), ally.max(en)));
                 self.wars.push((ally, en));
+                last_en = Some(en);
                 joined += 1;
             }
         }
         if joined > 0 {
-            self.push_log(format!(
-                "Союзник {} вступил в вашу войну ({} враг.)!",
-                self.countries[ally].tag, joined
-            ));
+            let body = if let Some(en) = last_en {
+                format!(
+                    "{} вступил{} в войну на стороне {} против {}.",
+                    self.c_nom(ally),
+                    self.c_sfx(ally),
+                    self.c_gen(actor),
+                    self.c_gen(en)
+                )
+            } else {
+                format!(
+                    "{} вступил{} в войну союзника ({} враг.).",
+                    self.c_nom(ally),
+                    self.c_sfx(ally),
+                    joined
+                )
+            };
+            self.push_log(body.clone());
+            self.push_diplo_notice(DiploNoticeKind::CallToWar, ally, Some(actor), "ВСТУПЛЕНИЕ В ВОЙНУ", body);
             true
         } else {
             self.push_log(format!("{} уже воюет со всеми вашими врагами.", self.countries[ally].tag));
@@ -3003,18 +4137,34 @@ impl Sim {
             return false;
         }
         let mut joined = 0usize;
+        let mut last_en = None;
         for en in enemies {
             if en != actor && !self.are_allies(actor, en) && !self.is_at_war(actor, en) {
                 self.non_aggression.retain(|&p| p != (actor.min(en), actor.max(en)));
                 self.wars.push((actor, en));
+                last_en = Some(en);
                 joined += 1;
             }
         }
         if joined > 0 {
-            self.push_log(format!(
-                "{} вступила в войну на стороне союзника {}!",
-                self.countries[actor].tag, self.countries[ally].tag
-            ));
+            let body = if let Some(en) = last_en {
+                format!(
+                    "{} вступил{} в войну союзника {} против {}.",
+                    self.c_nom(actor),
+                    self.c_sfx(actor),
+                    self.c_gen(ally),
+                    self.c_gen(en)
+                )
+            } else {
+                format!(
+                    "{} вступил{} в войну на стороне {}.",
+                    self.c_nom(actor),
+                    self.c_sfx(actor),
+                    self.c_gen(ally)
+                )
+            };
+            self.push_log(body.clone());
+            self.push_diplo_notice(DiploNoticeKind::CallToWar, actor, Some(ally), "ВСТУПЛЕНИЕ В ВОЙНУ", body);
             true
         } else {
             self.push_log("Вы уже участвуете во всех войнах этого союзника.".to_string());
@@ -3034,11 +4184,17 @@ impl Sim {
             self.push_log("Действует пакт о ненападении! Сначала расторгните его.".to_string());
             return false;
         }
-        if self.countries[a].pp < 25.0 {
-            self.push_log("Нужно 25 ПВ для объявления войны!".to_string());
+        if !self.has_war_goal(a, b) {
+            if let Some(j) = self.get_justification(a, b) {
+                self.push_log(format!(
+                    "Цель войны ещё оправдывается ({}/{} дн.)!",
+                    j.days_done, j.days_total
+                ));
+            } else {
+                self.push_log("Сначала оправдайте цель войны (30 ПВ)!".to_string());
+            }
             return false;
         }
-        self.countries[a].pp -= 25.0;
         self.declare_war(a, b);
         true
     }
@@ -3047,11 +4203,7 @@ impl Sim {
         if !self.is_at_war(a, b) {
             return false;
         }
-        if self.countries[a].pp < 50.0 {
-            self.push_log("Нужно 50 ПВ для подписания белого мира!".to_string());
-            return false;
-        }
-        self.countries[a].pp -= 50.0;
+        // Белый мир доступен всегда — окончание войны без аннексий территорий
         self.make_peace(a, b);
         true
     }
@@ -3064,12 +4216,19 @@ impl Sim {
             return;
         }
         self.non_aggression.retain(|&p| p != (a.min(b), a.max(b)));
+        self.improving_relations.retain(|&p| p != (a, b) && p != (b, a));
+        self.justifications.retain(|j| !(j.actor == a && j.target == b));
+        self.war_goals.retain(|&(x, y, _)| !(x == a && y == b));
+        self.set_relation(a, b, -100);
         self.wars.push((a, b));
-        let msg = format!(
-            "{:04}-{:02}-{:02}: {} объявила ВОЙНУ державе {}!",
-            self.year, self.month, self.day, self.countries[a].tag, self.countries[b].tag
+        let body = format!(
+            "{} объявил{} войну {}.",
+            self.c_nom(a),
+            self.c_sfx(a),
+            self.c_dat(b)
         );
-        self.push_log(msg);
+        self.push_log(format!("{:04}-{:02}-{:02}: {}", self.year, self.month, self.day, body));
+        self.push_diplo_notice(DiploNoticeKind::War, a, Some(b), "ОБЪЯВЛЕНИЕ ВОЙНЫ", body);
 
         // Вступление союзников защищающейся стороны (альянс)
         if let Some(ib) = self.country_alliance(b) {
@@ -3081,11 +4240,18 @@ impl Sim {
                 .collect();
             for m in allies {
                 self.non_aggression.retain(|&p| p != (m.min(a), m.max(a)));
+                self.improving_relations.retain(|&p| p != (m, a) && p != (a, m));
+                self.set_relation(m, a, -100);
                 self.wars.push((m, a));
-                self.push_log(format!(
-                    "{} вступила в войну за союзника {} против {}!",
-                    self.countries[m].tag, self.countries[b].tag, self.countries[a].tag
-                ));
+                let abody = format!(
+                    "{} вступил{} в войну за союзника {} против {}.",
+                    self.c_nom(m),
+                    self.c_sfx(m),
+                    self.c_dat(b),
+                    self.c_gen(a)
+                );
+                self.push_log(abody.clone());
+                self.push_diplo_notice(DiploNoticeKind::CallToWar, m, Some(a), "ПРИЗЫВ СОЮЗНИКА", abody);
             }
         }
 
@@ -3094,22 +4260,67 @@ impl Sim {
         for g in guarantors {
             if g != a && g != b && !self.are_allies(a, g) && !self.is_at_war(g, a) {
                 self.non_aggression.retain(|&p| p != (g.min(a), g.max(a)));
+                self.improving_relations.retain(|&p| p != (g, a) && p != (a, g));
+                self.set_relation(g, a, -100);
                 self.wars.push((g, a));
-                self.push_log(format!(
-                    "{} вступила в войну по гарантии {} против {}!",
-                    self.countries[g].tag, self.countries[b].tag, self.countries[a].tag
-                ));
+                let gbody = format!(
+                    "{} вступил{} в войну по гарантии {} против {}.",
+                    self.c_nom(g),
+                    self.c_sfx(g),
+                    self.c_gen(b),
+                    self.c_gen(a)
+                );
+                self.push_log(gbody.clone());
+                self.push_diplo_notice(DiploNoticeKind::CallToWar, g, Some(a), "ГАРАНТИЯ СРАБОТАЛА", gbody);
             }
         }
     }
 
     pub fn make_peace(&mut self, a: usize, b: usize) {
+        if !self.is_at_war(a, b) {
+            return;
+        }
+        // Белый мир: возвращаем ВСЕ захваченные в этой войне провинции прежним владельцам (без аннексий!)
+        let to_restore: Vec<(usize, usize, usize)> = self
+            .war_occupations
+            .iter()
+            .copied()
+            .filter(|&(_, orig, occ)| (orig == a && occ == b) || (orig == b && occ == a))
+            .collect();
+        let mut flipped = Vec::new();
+        for (pid, orig, occ) in to_restore {
+            let cur_o = self.provinces[pid].owner;
+            if cur_o != orig {
+                self.provinces[pid].owner = orig;
+                if self.provinces[pid].is_core(orig) {
+                    self.provinces[pid].resistance = 0.0;
+                    self.provinces[pid].compliance = 100.0;
+                    self.provinces[pid].garrison_fill = 1.0;
+                }
+                self.clean_province_loss_assets(pid, cur_o);
+                flipped.push((pid, orig));
+            }
+            self.war_occupations.retain(|&(opid, _, _)| opid != pid);
+        }
+        for (pid, allowed_owner) in flipped {
+            self.bounce_foreign_divisions(pid, allowed_owner);
+        }
         self.wars.retain(|&(x, y)| !((x == a && y == b) || (x == b && y == a)));
-        let msg = format!(
-            "{:04}-{:02}-{:02}: Подписан мир: {} и {}.",
-            self.year, self.month, self.day, self.countries[a].tag, self.countries[b].tag
+        self.war_scores.retain(|&(e, en, _)| !((e == a && en == b) || (e == b && en == a)));
+        if self.get_relation(a, b) < -25 { self.set_relation(a, b, -25); }
+        self.stop_plans_against(a, b);
+        self.map_dirty = true;
+        self.recompute_supply();
+        self.run_frontlines();
+
+        let body = format!(
+            "{} заключил{} белый мир с {} (без аннексий).",
+            self.c_nom(a),
+            self.c_sfx(a),
+            self.c_ins(b)
         );
-        self.push_log(msg);
+        self.push_log(format!("{:04}-{:02}-{:02}: {}", self.year, self.month, self.day, body));
+        self.push_diplo_notice(DiploNoticeKind::WhitePeace, a, Some(b), "БЕЛЫЙ МИР", body);
     }
 
     pub fn push_log(&mut self, msg: String) {
@@ -3984,6 +5195,7 @@ impl Sim {
         let mut org_dmg = vec![0.0f32; n];
         let mut hp_dmg = vec![0.0f32; n];
         let mut xp_gain = vec![0.0f32; self.countries.len()];
+        let mut ws_gain: Vec<(usize, usize, f32)> = Vec::new();
 
         // Группируем атакующие дивизии по целевой провинции для расчёта ширины фронта (80 + 40 за фланг)
         let mut attackers_by_target: Vec<Vec<usize>> = vec![Vec::new(); num_p];
@@ -4131,6 +5343,8 @@ impl Sim {
 
                     xp_gain[att_owner] += 0.03;
                     xp_gain[def_owner] += 0.03;
+                    ws_gain.push((att_owner, def_owner, dmg_to_def * 0.35));
+                    ws_gain.push((def_owner, att_owner, dmg_to_att * 0.25));
                 }
             }
         }
@@ -4139,6 +5353,9 @@ impl Sim {
             if xp > 0.0 {
                 self.countries[cid].army_xp = (self.countries[cid].army_xp + xp).min(500.0);
             }
+        }
+        for (e, en, pts) in ws_gain {
+            self.add_war_score(e, en, pts);
         }
 
         let mut captured: Vec<(usize, usize)> = Vec::new();
@@ -4198,9 +5415,26 @@ impl Sim {
         self.divisions.retain(|d| d.hp > 1.0);
 
         let mut need_supply_update = false;
+        let mut touched_losers: Vec<(usize, usize)> = Vec::new();
         for (pid, new_owner) in captured {
             let old_owner = self.provinces[pid].owner;
             if old_owner != new_owner {
+                // Обновляем список оккупированных в текущей войне провинций (для белого мира и конференций)
+                if let Some(pos) = self.war_occupations.iter().position(|&(opid, _, _)| opid == pid) {
+                    let orig = self.war_occupations[pos].1;
+                    if new_owner == orig {
+                        self.war_occupations.remove(pos);
+                    } else {
+                        self.war_occupations[pos].2 = new_owner;
+                    }
+                } else {
+                    self.war_occupations.push((pid, old_owner, new_owner));
+                }
+
+                // Начисляем очки завоевания за взятие провинции
+                let cap_pts = 18.0 + self.provinces[pid].total_slots() as f32 * 5.0;
+                self.add_war_score(new_owner, old_owner, cap_pts);
+
                 self.provinces[pid].owner = new_owner;
                 if self.provinces[pid].is_core(new_owner) {
                     self.provinces[pid].resistance = 0.0;
@@ -4211,40 +5445,49 @@ impl Sim {
                     self.provinces[pid].compliance = 0.0;
                     self.provinces[pid].garrison_fill = 0.0;
                 }
-                self.countries[old_owner].build_queue.retain(|b| b.province != pid);
-                self.countries[old_owner].train_queue.retain(|t| t.deploy_province != pid);
-                self.air_wings.retain(|w| w.province != pid);
-                let fallback_port = self
-                    .provinces
-                    .iter()
-                    .enumerate()
-                    .find(|&(i, p)| i != pid && p.owner == old_owner && p.coastal)
-                    .map(|(i, _)| i);
-                for f in &mut self.fleets {
-                    if f.owner == old_owner && f.port_province == pid {
-                        if let Some(fp) = fallback_port {
-                            f.port_province = fp;
-                        } else {
-                            f.destroyers = 0;
-                            f.cruisers = 0;
-                            f.battleships = 0;
-                        }
-                    }
-                }
-                self.fleets.retain(|f| f.total_ships() > 0);
-                self.clamp_prod_lines(old_owner);
+                self.clean_province_loss_assets(pid, old_owner);
                 self.map_dirty = true;
                 need_supply_update = true;
                 let msg = format!(
-                    "{:04}-{:02}-{:02}: {} захватила регион {}!",
-                    self.year, self.month, self.day, self.countries[new_owner].tag, self.provinces[pid].name
+                    "{:04}-{:02}-{:02}: {} захватила регион {} (+{:.0} очк.)!",
+                    self.year, self.month, self.day, self.countries[new_owner].tag, self.provinces[pid].name, cap_pts
                 );
                 self.push_log(msg);
+                if !touched_losers.iter().any(|&(l, _)| l == old_owner) {
+                    touched_losers.push((old_owner, new_owner));
+                }
             }
         }
 
         if need_supply_update {
             self.recompute_supply();
+        }
+        // Проверяем капитуляцию стран, потерявших все или >=65% провинций
+        for (loser, capturer) in touched_losers {
+            if !self.is_country_at_war(loser) {
+                continue;
+            }
+            let owned_now = self.provinces.iter().filter(|p| p.owner == loser).count();
+            let occ_from_loser = self
+                .war_occupations
+                .iter()
+                .filter(|&&(_, orig, _)| orig == loser)
+                .count();
+            let prewar = owned_now + occ_from_loser;
+            let capitulated = owned_now == 0 || (prewar >= 3 && occ_from_loser * 100 >= prewar * 65);
+            if capitulated {
+                let player_wins = loser != self.player_id
+                    && (capturer == self.player_id
+                        || self.are_allies(self.player_id, capturer)
+                        || self.is_at_war(self.player_id, loser));
+                if player_wins {
+                    if self.peace_conf.is_none() {
+                        self.open_peace_conference(self.player_id, loser, true);
+                    }
+                } else {
+                    self.auto_resolve_ai_peace(capturer, loser);
+                }
+            }
         }
         if need_supply_update || self.hour % 4 == 0 {
             self.run_frontlines();
@@ -4264,19 +5507,12 @@ impl Sim {
             self.clamp_prod_lines(cid);
             let (_civ, _mil) = self.country_factories(cid);
             let docks = self.country_dockyards(cid);
-            let eff_mp_base: f32 = self
-                .provinces
-                .iter()
-                .filter(|p| p.owner == cid)
-                .map(|p| (p.used_slots().max(1) as f32) * p.effective_manpower_mult())
-                .sum();
-
+            let daily_mp = self.daily_manpower_gain(cid);
             let at_war = self.is_country_at_war(cid);
             {
                 let c = &mut self.countries[cid];
-                let mp_m = c.conscription_law.manpower_mult();
                 let tr_m = c.trade_law.prod_mult();
-                c.manpower += eff_mp_base * 0.16 * mp_m;
+                c.manpower += daily_mp;
                 c.pp = (c.pp + 0.65).min(9999.0);
                 if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
@@ -4602,6 +5838,7 @@ impl Sim {
             let f_len = self.fleets.len();
             let mut dd_loss = vec![0u32; f_len];
             let mut ca_loss = vec![0u32; f_len];
+            let mut nav_ws: Vec<(usize, usize, f32)> = Vec::new();
             for i in 0..f_len {
                 if !self.fleets[i].patrol_active {
                     continue;
@@ -4619,12 +5856,16 @@ impl Sim {
                     let pb = self.fleets[j].naval_power_with(&self.countries[b].ship_templates);
                     if pa > pb * 1.15 && self.fleets[j].destroyers > 0 {
                         dd_loss[j] = 1;
+                        nav_ws.push((a, b, 15.0));
                     } else if pb > pa * 1.15 && self.fleets[i].destroyers > 0 {
                         dd_loss[i] = 1;
+                        nav_ws.push((b, a, 15.0));
                     } else if pa > pb * 1.6 && self.fleets[j].cruisers > 0 {
                         ca_loss[j] = 1;
+                        nav_ws.push((a, b, 35.0));
                     } else if pb > pa * 1.6 && self.fleets[i].cruisers > 0 {
                         ca_loss[i] = 1;
+                        nav_ws.push((b, a, 35.0));
                     }
                     break;
                 }
@@ -4634,6 +5875,9 @@ impl Sim {
                 self.fleets[i].cruisers = self.fleets[i].cruisers.saturating_sub(ca_loss[i]);
             }
             self.fleets.retain(|f| f.total_ships() > 0);
+            for (e, en, pts) in nav_ws {
+                self.add_war_score(e, en, pts);
+            }
         }
 
         let mut pending_wars = Vec::new();
@@ -4660,6 +5904,108 @@ impl Sim {
         }
         for (a, b) in pending_wars {
             self.declare_war(a, b);
+        }
+
+        let occ_ws_snap: Vec<(usize, usize)> = self
+            .war_occupations
+            .iter()
+            .filter(|&&(_, orig, occ)| self.is_at_war(occ, orig))
+            .map(|&(_, orig, occ)| (occ, orig))
+            .collect();
+        for (occ, orig) in occ_ws_snap {
+            self.add_war_score(occ, orig, 0.4);
+        }
+
+        // Ежедневное улучшение отношений (+2/д до +100)
+        let mut active_imp = std::mem::take(&mut self.improving_relations);
+        let mut finished_imp_logs = Vec::new();
+        active_imp.retain(|&(actor, target)| {
+            if self.is_at_war(actor, target) {
+                return false;
+            }
+            let cur = self.get_relation(actor, target);
+            if cur >= 100 {
+                return false;
+            }
+            let next = (cur + 2).min(100);
+            self.set_relation(actor, target, next);
+            if next >= 100 {
+                if actor == player {
+                    finished_imp_logs.push(format!(
+                        "Отношения с {} достигли максимума (+100)!",
+                        self.c_ins(target)
+                    ));
+                }
+                return false;
+            }
+            true
+        });
+        self.improving_relations = active_imp;
+        for msg in finished_imp_logs {
+            self.push_log(msg);
+        }
+
+        // Прогресс оправдания целей войны
+        let mut done_goals: Vec<(usize, usize)> = Vec::new();
+        let mut active_just = std::mem::take(&mut self.justifications);
+        active_just.retain_mut(|j| {
+            if self.is_at_war(j.actor, j.target)
+                || self.are_allies(j.actor, j.target)
+                || self.has_nap(j.actor, j.target)
+            {
+                return false;
+            }
+            j.days_done += 1;
+            if j.days_done >= j.days_total {
+                done_goals.push((j.actor, j.target));
+                false
+            } else {
+                true
+            }
+        });
+        self.justifications = active_just;
+        for (actor, target) in done_goals {
+            if !self.has_war_goal(actor, target) {
+                self.war_goals.push((actor, target, 365));
+            }
+            let body = format!(
+                "Цель войны {} против {} готова (действует 1 год)!",
+                self.c_gen(actor),
+                self.c_gen(target)
+            );
+            self.push_log(body.clone());
+            self.push_diplo_notice(
+                DiploNoticeKind::WarGoal,
+                actor,
+                Some(target),
+                "ЦЕЛЬ ВОЙНЫ ГОТОВА",
+                body,
+            );
+        }
+
+        // Срок действия готовых целей войны
+        let mut expired_logs = Vec::new();
+        let mut wg_list = std::mem::take(&mut self.war_goals);
+        wg_list.retain_mut(|(actor, target, days_left)| {
+            if self.is_at_war(*actor, *target) || self.are_allies(*actor, *target) {
+                return false;
+            }
+            if *days_left <= 1 {
+                if *actor == player {
+                    expired_logs.push(format!(
+                        "Срок цели войны против {} истёк.",
+                        self.c_gen(*target)
+                    ));
+                }
+                false
+            } else {
+                *days_left -= 1;
+                true
+            }
+        });
+        self.war_goals = wg_list;
+        for msg in expired_logs {
+            self.push_log(msg);
         }
 
         if self.day % 3 == 0 {

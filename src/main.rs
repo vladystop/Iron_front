@@ -443,6 +443,7 @@ struct GameState {
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
     show_alliances_drawer: bool,
+    was_peace_conf: bool,
 
     used_touch: bool,
     drag_start: Vec2,
@@ -494,6 +495,50 @@ fn short_name(name: &str, max_chars: usize) -> String {
         out.push(ch);
     }
     out
+}
+
+fn wrap_short_lines(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let wlen = word.chars().count();
+        let clen = cur.chars().count();
+        if clen == 0 {
+            cur.push_str(word);
+        } else if clen + 1 + wlen <= max_chars {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            lines.push(cur);
+            cur = word.to_string();
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    if lines.len() > max_lines {
+        let mut last = lines[max_lines - 1].clone();
+        for extra in &lines[max_lines..] {
+            last.push(' ');
+            last.push_str(extra);
+        }
+        lines.truncate(max_lines - 1);
+        lines.push(short_name(&last, max_chars));
+    }
+    lines
+}
+
+fn diplo_notice_color(kind: DiploNoticeKind) -> Color {
+    match kind {
+        DiploNoticeKind::War | DiploNoticeKind::CallToWar => Color::from_rgba(225, 74, 68, 255),
+        DiploNoticeKind::WarGoal => Color::from_rgba(244, 134, 48, 255),
+        DiploNoticeKind::WhitePeace | DiploNoticeKind::PeaceConference => GOLD,
+        DiploNoticeKind::Nap | DiploNoticeKind::Guarantee => Color::from_rgba(78, 196, 240, 255),
+        DiploNoticeKind::Alliance => Color::from_rgba(88, 214, 114, 255),
+        DiploNoticeKind::NapBroken | DiploNoticeKind::AllianceLeave | DiploNoticeKind::GuaranteeRevoked => {
+            Color::from_rgba(232, 146, 86, 255)
+        }
+    }
 }
 
 fn draw_txt(text: &str, x: f32, y: f32, size: f32, color: Color, font: Option<&Font>) {
@@ -1081,6 +1126,7 @@ impl GameState {
             diplomacy_target: None,
             show_log_drawer: false,
             show_alliances_drawer: false,
+            was_peace_conf: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
             drag_last: Vec2::ZERO,
@@ -1140,9 +1186,30 @@ impl GameState {
                 return true;
             }
         }
-        if self.started && (self.active_tab == 5 || self.active_tab == 6) {
-            if p.x <= 472.0 * s && p.y >= 66.0 * s && p.y <= 474.0 * s {
+        if self.started && (self.active_tab == 5 || self.active_tab == 6 || self.sim.peace_conf.is_some()) {
+            if p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 474.0 * s {
                 return true;
+            }
+        }
+        // Всплывающие дипломатические уведомления справа сбоку
+        if self.started && !self.sim.diplo_notices.is_empty() {
+            let max_bottom = if self.show_alliances_drawer {
+                sh - 226.0 * s
+            } else if self.show_log_drawer {
+                sh - 150.0 * s
+            } else {
+                sh - 44.0 * s
+            };
+            let mut ny = 162.0 * s;
+            let nh = 56.0 * s;
+            for _ in self.sim.diplo_notices.iter().rev() {
+                if ny + nh > max_bottom {
+                    break;
+                }
+                if p.x >= sw - 284.0 * s && p.x <= sw - 8.0 * s && p.y >= ny && p.y <= ny + nh {
+                    return true;
+                }
+                ny += nh + 4.0 * s;
             }
         }
         if p.x >= sw - 54.0 * s && p.y >= 68.0 * s && p.y <= 160.0 * s {
@@ -1290,6 +1357,18 @@ impl GameState {
     }
 
     fn update_simulation(&mut self, dt: f32) {
+        self.sim.player_id = self.player;
+        self.sim.update_diplo_notices(dt);
+        if self.sim.peace_conf.is_some() {
+            if !self.was_peace_conf {
+                self.paused = true;
+                self.active_tab = 0;
+                self.was_peace_conf = true;
+            }
+            return;
+        } else {
+            self.was_peace_conf = false;
+        }
         if !self.started || self.paused {
             return;
         }
@@ -1986,6 +2065,35 @@ impl GameState {
             }
         }
 
+        // Подсветка провинций на карте во время мирной конференции
+        if let Some(pc) = &self.sim.peace_conf {
+            let cands = self.sim.peace_candidates(pc);
+            let pulse = 0.60 + 0.40 * (self.anim_time * 4.0).sin();
+            for (pid, is_occ) in cands {
+                let (px, py) = lonlat_to_pixel(self.sim.provinces[pid].lon, self.sim.provinces[pid].lat);
+                let claimed_opt = pc.claims.iter().find(|&&(cp, _)| cp == pid).map(|&(_, r)| r);
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.25, py) else { continue; };
+                    if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 60.0 * s || pos.y > sh {
+                        continue;
+                    }
+                    if let Some(recip) = claimed_opt {
+                        let rc = self.sim.countries[recip].color;
+                        let fill_a = (95.0 + 45.0 * pulse) as u8;
+                        draw_circle(pos.x, pos.y, 9.5 * s, Color::from_rgba(rc[0], rc[1], rc[2], fill_a));
+                        draw_circle_lines(pos.x, pos.y, 11.5 * s, 2.4 * s, GOLD);
+                    } else {
+                        let ring_col = if is_occ {
+                            Color::from_rgba(110, 235, 138, 220)
+                        } else {
+                            Color::from_rgba(245, 200, 92, 180)
+                        };
+                        draw_circle_lines(pos.x, pos.y, 9.0 * s, 1.6 * s, ring_col);
+                    }
+                }
+            }
+        }
+
         // Плашки ячеек стройки на карте (когда открыта вкладка СТРОЙКА)
         if self.started && self.active_tab == 1 {
             let bs = s * (self.zoom / 2.6).clamp(0.62, 1.05);
@@ -2320,7 +2428,7 @@ impl GameState {
             };
 
             if draw_hoi4_tab(74.0 * s, 96.0 * s, "СТРОЙКА", self.active_tab == 1, 1) {
-                if self.active_tab == 1 {
+                if self.active_tab == 1 && self.sim.peace_conf.is_none() {
                     self.active_tab = 0;
                     self.build_brush = None;
                 } else {
@@ -2587,7 +2695,7 @@ impl GameState {
                 }
             }
             // ===== ВКЛАДКА 2: ПРОИЗВОДСТВО / ЗАВОДЫ =====
-            else if self.active_tab == 2 {
+            else if self.active_tab == 2 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
                 let dw = 420.0 * s;
@@ -2701,7 +2809,7 @@ impl GameState {
                 }
             }
             // ===== ВКЛАДКА 3: АРМИЯ И КОНСТРУКТОР ШАБЛОНОВ HoI4 (КАСКИ, ПОЛКИ, ШИРИНА ФРОНТА) =====
-            else if self.active_tab == 3 {
+            else if self.active_tab == 3 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
                 let dw = if self.army_subtab == 0 && self.editing_tpl { 548.0 * s } else { 434.0 * s };
@@ -3215,7 +3323,7 @@ impl GameState {
                 }
             }
             // ===== ВКЛАДКА 4: ФЛОТ, АВИАЦИЯ И КОНСТРУКТОРЫ HoI4 =====
-            else if self.active_tab == 4 {
+            else if self.active_tab == 4 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
                 let dw = if self.nav_air_mode > 0 { 530.0 * s } else { 434.0 * s };
@@ -3652,7 +3760,7 @@ impl GameState {
                 }
             }
             // ===== ВКЛАДКА 5: МЕНЮ СТРАНЫ HoI4 (ЛИДЕР, МЕСТО ПОД ФОКУСЫ, ЗАКОНЫ) =====
-            else if self.active_tab == 5 {
+            else if self.active_tab == 5 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
                 let dy = 68.0 * s;
                 let dw = 456.0 * s;
@@ -3743,8 +3851,9 @@ impl GameState {
                 draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена закона: 50 ПВ)", dx + 10.0 * s, dy + 209.0 * s, 11.8 * s, GOLD, font);
 
                 // 1. Закон о призыве
+                let monthly_mp = self.sim.daily_manpower_gain(self.player) * 30.0;
                 draw_txt(
-                    &format!("ПРИЗЫВ (прирост люд. x{:.2})", c_con.manpower_mult()),
+                    &format!("ПРИЗЫВ (x{:.2} | +{:.1}K/мес)", c_con.manpower_mult(), monthly_mp),
                     dx + 10.0 * s,
                     dy + 227.0 * s,
                     10.8 * s,
@@ -3807,13 +3916,13 @@ impl GameState {
                     font,
                 );
             }
-            // ===== ВКЛАДКА 6: ДИПЛОМАТИЯ С ЧУЖОЙ СТРАНОЙ (ПРАВИТЕЛЬ + ДИПЛОМАТИЯ HoI4) =====
-            else if self.active_tab == 6 {
+            // ===== ВКЛАДКА 6: ДИПЛОМАТИЯ С ЧУЖОЙ СТРАНОЙ (ПРАВИТЕЛЬ + ОТНОШЕНИЯ + ЦЕЛЬ ВОЙНЫ + МИР) =====
+            else if self.active_tab == 6 && self.sim.peace_conf.is_none() {
                 if let Some(tid) = self.diplomacy_target.filter(|&t| t != self.player && t < self.sim.countries.len()) {
                     let dx = 10.0 * s;
-                    let dy = 68.0 * s;
-                    let dw = 456.0 * s;
-                    let dh = 398.0 * s;
+                    let dy = 66.0 * s;
+                    let dw = 462.0 * s;
+                    let dh = 386.0 * s;
                     draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 248));
                     draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, GOLD);
 
@@ -3834,32 +3943,36 @@ impl GameState {
                     let t_guarantors = self.sim.guarantors_of(tid);
                     let t_enemies = self.sim.country_enemies(tid);
                     let my_enemies = self.sim.country_enemies(self.player);
+                    let rel = self.sim.get_relation(self.player, tid);
+                    let improving = self.sim.is_improving_relations(self.player, tid);
+                    let my_just = self.sim.get_justification(self.player, tid).cloned();
+                    let enemy_just = self.sim.get_justification(tid, self.player).cloned();
+                    let has_wg = self.sim.has_war_goal(self.player, tid);
+                    let wg_days = self.sim.war_goal_days_left(self.player, tid).unwrap_or(0);
+                    let my_ws = self.sim.total_side_war_score(self.player, tid);
 
-                    // Заголовок державы
-                    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(28, 34, 42, 248));
-                    draw_rectangle(dx + 8.0 * s, dy + 6.0 * s, 18.0 * s, 18.0 * s, Color::from_rgba(t_col[0], t_col[1], t_col[2], 255));
-                    draw_rectangle_lines(dx + 8.0 * s, dy + 6.0 * s, 18.0 * s, 18.0 * s, 1.0 * s, GOLD);
-                    draw_txt(&format!("{} [{}]", t_name, t_tag), dx + 32.0 * s, dy + 19.0 * s, 14.2 * s, GOLD, font);
+                    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 25.0 * s, Color::from_rgba(28, 34, 42, 248));
+                    draw_rectangle(dx + 8.0 * s, dy + 5.5 * s, 18.0 * s, 18.0 * s, Color::from_rgba(t_col[0], t_col[1], t_col[2], 255));
+                    draw_rectangle_lines(dx + 8.0 * s, dy + 5.5 * s, 18.0 * s, 18.0 * s, 1.0 * s, GOLD);
+                    draw_txt(&format!("{} [{}]", t_name, t_tag), dx + 32.0 * s, dy + 18.5 * s, 13.8 * s, GOLD, font);
                     if ui_button(dx + dw - 32.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, " X", false, s, tap, font) {
                         self.active_tab = 0;
                         self.diplomacy_target = None;
                         ui_hit = true;
                     }
 
-                    // Портрет правителя чужой страны (слева)
                     let port_x = dx + 10.0 * s;
-                    let port_y = dy + 34.0 * s;
-                    let port_w = 104.0 * s;
-                    let port_h = 122.0 * s;
+                    let port_y = dy + 32.0 * s;
+                    let port_w = 102.0 * s;
+                    let port_h = 118.0 * s;
                     draw_leader_portrait(port_x, port_y, port_w, port_h, t_col, t_tag);
-                    draw_rectangle(port_x, port_y + port_h - 18.0 * s, port_w, 18.0 * s, Color::from_rgba(12, 15, 20, 232));
-                    draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 5.0 * s, 10.2 * s, WHITE, font);
+                    draw_rectangle(port_x, port_y + port_h - 17.0 * s, port_w, 17.0 * s, Color::from_rgba(12, 15, 20, 232));
+                    draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 4.5 * s, 10.0 * s, WHITE, font);
 
-                    // Правый верхний блок: Альянс и дипломатический статус
-                    let fx0 = dx + 122.0 * s;
-                    let fy0 = dy + 34.0 * s;
-                    let fw0 = dw - 132.0 * s;
-                    draw_rectangle(fx0, fy0, fw0, 54.0 * s, Color::from_rgba(24, 28, 36, 245));
+                    let fx0 = dx + 120.0 * s;
+                    let fy0 = dy + 32.0 * s;
+                    let fw0 = dw - 130.0 * s;
+                    draw_rectangle(fx0, fy0, fw0, 56.0 * s, Color::from_rgba(24, 28, 36, 245));
                     let al_accent = t_alliance
                         .map(|ia| {
                             let c = self.sim.alliances[ia].color;
@@ -3867,25 +3980,37 @@ impl GameState {
                         })
                         .unwrap_or(GRAY);
                     draw_rectangle(fx0, fy0, fw0, 17.0 * s, Color::from_rgba(36, 40, 48, 245));
-                    draw_rectangle_lines(fx0, fy0, fw0, 54.0 * s, 1.3 * s, al_accent);
-                    draw_txt("АЛЬЯНС И ОТНОШЕНИЯ", fx0 + 8.0 * s, fy0 + 13.0 * s, 10.4 * s, GOLD, font);
+                    draw_rectangle_lines(fx0, fy0, fw0, 56.0 * s, 1.3 * s, al_accent);
+                    draw_txt("АЛЬЯНС И ОТНОШЕНИЯ", fx0 + 8.0 * s, fy0 + 12.5 * s, 10.0 * s, GOLD, font);
+                    let rel_col = if rel >= 20 {
+                        Color::from_rgba(108, 236, 134, 255)
+                    } else if rel <= -20 {
+                        Color::from_rgba(244, 106, 98, 255)
+                    } else {
+                        Color::from_rgba(220, 224, 230, 255)
+                    };
+                    draw_txt(&format!("ОТН: {:+}", rel), fx0 + fw0 - 74.0 * s, fy0 + 12.5 * s, 10.5 * s, rel_col, font);
+
                     let al_title = t_alliance
                         .map(|ia| self.sim.alliances[ia].name.clone())
                         .unwrap_or_else(|| "Не состоит в альянсе".to_string());
-                    draw_txt(&al_title, fx0 + 8.0 * s, fy0 + 32.0 * s, 12.2 * s, al_accent, font);
+                    draw_txt(&al_title, fx0 + 8.0 * s, fy0 + 32.0 * s, 11.8 * s, al_accent, font);
 
                     let mut badges = Vec::new();
                     if at_war { badges.push("ВОЙНА"); }
                     if allied { badges.push("СОЮЗНИК"); }
                     if has_nap { badges.push("ПАКТ"); }
-                    if guaranteeing { badges.push("НАША ГАРАНТИЯ"); }
+                    if guaranteeing { badges.push("ГАРАНТИЯ"); }
+                    if has_wg { badges.push("ЦЕЛЬ ВОЙНЫ"); }
                     let badge_txt = if badges.is_empty() {
                         "Нейтральные отношения".to_string()
                     } else {
-                        badges.join("  |  ")
+                        badges.join(" | ")
                     };
                     let badge_col = if at_war {
                         RED
+                    } else if has_wg {
+                        ORANGE
                     } else if allied {
                         Color::from_rgba(110, 235, 138, 255)
                     } else if has_nap || guaranteeing {
@@ -3893,64 +4018,92 @@ impl GameState {
                     } else {
                         LIGHTGRAY
                     };
-                    draw_txt(&badge_txt, fx0 + 8.0 * s, fy0 + 48.0 * s, 10.4 * s, badge_col, font);
+                    draw_txt(&short_name(&badge_txt, 40), fx0 + 8.0 * s, fy0 + 49.0 * s, 10.2 * s, badge_col, font);
 
-                    // Правый нижний блок: Строй, Нац. дух и разведсводка
-                    let sy0 = dy + 94.0 * s;
-                    draw_rectangle(fx0, sy0, fw0, 62.0 * s, Color::from_rgba(22, 28, 36, 242));
-                    draw_rectangle_lines(fx0, sy0, fw0, 62.0 * s, 1.0 * s, Color::from_rgba(74, 84, 98, 230));
-                    draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 17.0 * s, 11.2 * s, Color::from_rgba(160, 215, 250, 255), font);
-                    draw_txt(&format!("Нац. дух: «{}»", spirit_title), fx0 + 8.0 * s, sy0 + 35.0 * s, 11.2 * s, Color::from_rgba(245, 205, 115, 255), font);
+                    let sy0 = dy + 93.0 * s;
+                    draw_rectangle(fx0, sy0, fw0, 57.0 * s, Color::from_rgba(22, 28, 36, 242));
+                    draw_rectangle_lines(fx0, sy0, fw0, 57.0 * s, 1.0 * s, Color::from_rgba(74, 84, 98, 230));
+                    draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 16.0 * s, 11.0 * s, Color::from_rgba(160, 215, 250, 255), font);
+                    draw_txt(&format!("Нац. дух: «{}»", spirit_title), fx0 + 8.0 * s, sy0 + 33.0 * s, 11.0 * s, Color::from_rgba(245, 205, 115, 255), font);
                     draw_txt(
                         &format!("Дивизий: ~{}  |  Фабрик: {}  |  Воен. зав.: {}", t_divs, t_civ, t_mil),
                         fx0 + 8.0 * s,
-                        sy0 + 53.0 * s,
-                        10.8 * s,
+                        sy0 + 49.0 * s,
+                        10.6 * s,
                         LIGHTGRAY,
                         font,
                     );
 
-                    // ===== СЕКЦИЯ ДИПЛОМАТИИ (ВМЕСТО ЗАКОНОВ) =====
-                    draw_line(dx + 8.0 * s, dy + 166.0 * s, dx + dw - 8.0 * s, dy + 166.0 * s, 1.0 * s, DARKGRAY);
-                    draw_txt("ДИПЛОМАТИЯ", dx + 10.0 * s, dy + 183.0 * s, 12.8 * s, GOLD, font);
+                    draw_line(dx + 8.0 * s, dy + 158.0 * s, dx + dw - 8.0 * s, dy + 158.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt("ДИПЛОМАТИЯ", dx + 10.0 * s, dy + 174.0 * s, 12.2 * s, GOLD, font);
                     draw_txt(
                         &format!("Ваша ПВ: {:.0}", self.sim.countries[self.player].pp),
-                        dx + dw - 104.0 * s,
-                        dy + 183.0 * s,
-                        11.5 * s,
+                        dx + dw - 102.0 * s,
+                        dy + 174.0 * s,
+                        11.2 * s,
                         Color::from_rgba(222, 186, 98, 255),
                         font,
                     );
 
                     let bw2 = (dw - 26.0 * s) * 0.5;
-                    let bh_d = 38.0 * s;
+                    let bh_d = 35.0 * s;
 
-                    // Ряд 1: Объявить войну / Белый мир  |  Пакт о ненападении
-                    let r1_y = dy + 194.0 * s;
-                    if !at_war {
-                        if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
-                            self.sim.declare_war_paid(self.player, tid);
+                    let r1_y = dy + 182.0 * s;
+                    if at_war {
+                        if ui_button(
+                            dx + 10.0 * s,
+                            r1_y,
+                            bw2,
+                            bh_d,
+                            &format!("МИРН. КОНФ. ({:.0} очк.)", my_ws),
+                            true,
+                            s,
+                            tap,
+                            font,
+                        ) {
+                            self.sim.open_peace_conference(self.player, tid, false);
+                            self.paused = true;
+                            self.active_tab = 0;
                             ui_hit = true;
                         }
-                    } else if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
-                        self.sim.make_peace_paid(self.player, tid);
-                        ui_hit = true;
+                        if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, "БЕЛЫЙ МИР (без анн.)", false, s, tap, font) {
+                            self.sim.make_peace_paid(self.player, tid);
+                            ui_hit = true;
+                        }
+                    } else {
+                        if has_wg {
+                            if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, "ОБЪЯВИТЬ ВОЙНУ!", true, s, tap, font) {
+                                self.sim.declare_war_paid(self.player, tid);
+                                ui_hit = true;
+                            }
+                        } else if let Some(j) = &my_just {
+                            let lbl = format!("ОТМ. ОПРАВД. ({}/{}д)", j.days_done, j.days_total);
+                            if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d - 5.0 * s, &lbl, true, s, tap, font) {
+                                self.sim.cancel_war_goal(self.player, tid);
+                                ui_hit = true;
+                            }
+                            let frac = (j.days_done as f32 / j.days_total.max(1) as f32).clamp(0.0, 1.0);
+                            draw_rectangle(dx + 10.0 * s, r1_y + bh_d - 4.0 * s, bw2, 4.0 * s, Color::from_rgba(38, 42, 50, 255));
+                            draw_rectangle(dx + 10.0 * s, r1_y + bh_d - 4.0 * s, bw2 * frac, 4.0 * s, Color::from_rgba(244, 134, 48, 255));
+                        } else if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, "ОПРАВДАТЬ ВОЙНУ (30)", false, s, tap, font) {
+                            self.sim.start_war_goal(self.player, tid);
+                            ui_hit = true;
+                        }
+
+                        let nap_lbl = if has_nap { "РАЗОРВАТЬ ПАКТ" } else { "ПАКТ О НЕНАП. (15 ПВ)" };
+                        if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, nap_lbl, has_nap, s, tap, font) {
+                            self.sim.toggle_nap(self.player, tid);
+                            ui_hit = true;
+                        }
                     }
 
-                    let nap_lbl = if has_nap { "РАЗОРВАТЬ ПАКТ" } else { "ПАКТ О НЕНАПАД. (15 ПВ)" };
-                    if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, nap_lbl, has_nap, s, tap, font) {
-                        self.sim.toggle_nap(self.player, tid);
-                        ui_hit = true;
-                    }
-
-                    // Ряд 2: Военный союз / Выйти из альянса  |  Гарантировать независимость
-                    let r2_y = dy + 240.0 * s;
+                    let r2_y = dy + 223.0 * s;
                     let al_btn_lbl = if allied {
                         "ВЫЙТИ ИЗ АЛЬЯНСА"
                     } else if my_alliance.is_some() && t_alliance.is_none() {
-                        "ПРИГЛАСИТЬ В СОЮЗ (25 ПВ)"
+                        "ПРИГЛАСИТЬ В СОЮЗ (25)"
                     } else if my_alliance.is_none() && t_alliance.is_some() {
-                        "ВСТУПИТЬ В АЛЬЯНС (25 ПВ)"
+                        "ВСТУПИТЬ В АЛЬЯНС (25)"
                     } else {
                         "ВОЕННЫЙ СОЮЗ (25 ПВ)"
                     };
@@ -3962,47 +4115,77 @@ impl GameState {
                         }
                         ui_hit = true;
                     }
-
-                    let gar_lbl = if guaranteeing { "ОТОЗВАТЬ ГАРАНТИЮ" } else { "ГАРАНТИР. НЕЗАВ. (25 ПВ)" };
+                    let gar_lbl = if guaranteeing { "ОТОЗВАТЬ ГАРАНТИЮ" } else { "ГАРАНТИР. НЕЗАВ. (25)" };
                     if ui_button(dx + 16.0 * s + bw2, r2_y, bw2, bh_d, gar_lbl, guaranteeing, s, tap, font) {
                         self.sim.toggle_guarantee(self.player, tid);
                         ui_hit = true;
                     }
 
-                    // Ряд 3: Союзные военные действия (Призвать союзника / Вступить в войну союзника)
-                    let r3_y = dy + 286.0 * s;
+                    let r3_y = dy + 264.0 * s;
                     if allied {
                         let can_call = !my_enemies.is_empty();
-                        if ui_button(dx + 10.0 * s, r3_y, bw2, 34.0 * s, "ПРИЗВАТЬ В ВОЙНУ", can_call, s, tap, font) {
+                        if ui_button(dx + 10.0 * s, r3_y, bw2, 33.0 * s, "ПРИЗВАТЬ В ВОЙНУ", can_call, s, tap, font) {
                             self.sim.call_ally_to_war(self.player, tid);
                             ui_hit = true;
                         }
                         let can_join = !t_enemies.is_empty();
-                        if ui_button(dx + 16.0 * s + bw2, r3_y, bw2, 34.0 * s, "ВСТУПИТЬ В ВОЙНУ", can_join, s, tap, font) {
+                        if ui_button(dx + 16.0 * s + bw2, r3_y, bw2, 33.0 * s, "ВСТУПИТЬ В ВОЙНУ", can_join, s, tap, font) {
                             self.sim.join_ally_war(self.player, tid);
                             ui_hit = true;
                         }
+                    } else if !at_war {
+                        let imp_lbl = if improving { "СТОП УЛУЧШ. (+2/д)" } else { "УЛУЧШ. ОТНОШ. (10 ПВ)" };
+                        if ui_button(dx + 10.0 * s, r3_y, bw2, 33.0 * s, imp_lbl, improving, s, tap, font) {
+                            self.sim.toggle_improve_relations(self.player, tid);
+                            ui_hit = true;
+                        }
+                        draw_rectangle(dx + 16.0 * s + bw2, r3_y, bw2, 33.0 * s, Color::from_rgba(24, 30, 38, 228));
+                        let hint_txt = if has_wg {
+                            format!("Цель готова: ост. {} дн.", wg_days)
+                        } else if rel < 20 {
+                            "Союз: отн. +20 | Пакт: -25".to_string()
+                        } else {
+                            "Можно заключить союз!".to_string()
+                        };
+                        let hint_col = if has_wg {
+                            ORANGE
+                        } else if rel >= 20 {
+                            Color::from_rgba(110, 235, 138, 255)
+                        } else {
+                            LIGHTGRAY
+                        };
+                        draw_txt(&hint_txt, dx + 22.0 * s + bw2, r3_y + 21.0 * s, 10.5 * s, hint_col, font);
                     } else {
-                        draw_rectangle(dx + 10.0 * s, r3_y, dw - 20.0 * s, 32.0 * s, Color::from_rgba(24, 30, 38, 220));
+                        let occ_cnt = self
+                            .sim
+                            .war_occupations
+                            .iter()
+                            .filter(|&&(_, orig, occ)| orig == tid && (occ == self.player || self.sim.are_allies(self.player, occ)))
+                            .count();
+                        let owned_left = self.sim.provinces.iter().filter(|p| p.owner == tid).count();
+                        let prewar = (occ_cnt + owned_left).max(1);
+                        draw_rectangle(dx + 10.0 * s, r3_y, dw - 20.0 * s, 32.0 * s, Color::from_rgba(34, 24, 24, 235));
                         draw_txt(
-                            "Союзники по альянсу и гаранты автоматически вступают в оборонительную войну!",
+                            &format!(
+                                "Очки завоевания: {:.0}  |  Захвачено регионов: {}/{} (капит. при 65%)",
+                                my_ws, occ_cnt, prewar
+                            ),
                             dx + 16.0 * s,
                             r3_y + 20.0 * s,
-                            10.2 * s,
-                            LIGHTGRAY,
+                            10.6 * s,
+                            GOLD,
                             font,
                         );
                     }
 
-                    // Сводка внизу: Гаранты и Текущие войны этой страны
-                    draw_line(dx + 8.0 * s, dy + 330.0 * s, dx + dw - 8.0 * s, dy + 330.0 * s, 1.0 * s, DARKGRAY);
+                    draw_line(dx + 8.0 * s, dy + 306.0 * s, dx + dw - 8.0 * s, dy + 306.0 * s, 1.0 * s, DARKGRAY);
                     let gar_names: Vec<&str> = t_guarantors.iter().map(|&g| self.sim.countries[g].tag).collect();
                     let gar_line = if gar_names.is_empty() {
                         "Гаранты независимости: нет".to_string()
                     } else {
                         format!("Гаранты независимости: {}", gar_names.join(", "))
                     };
-                    draw_txt(&gar_line, dx + 10.0 * s, dy + 349.0 * s, 11.2 * s, Color::from_rgba(128, 218, 248, 255), font);
+                    draw_txt(&gar_line, dx + 10.0 * s, dy + 324.0 * s, 11.0 * s, Color::from_rgba(128, 218, 248, 255), font);
 
                     let war_names: Vec<&str> = t_enemies.iter().map(|&e| self.sim.countries[e].tag).collect();
                     let war_line = if war_names.is_empty() {
@@ -4013,16 +4196,35 @@ impl GameState {
                     draw_txt(
                         &war_line,
                         dx + 10.0 * s,
-                        dy + 368.0 * s,
-                        11.2 * s,
+                        dy + 342.0 * s,
+                        11.0 * s,
                         if war_names.is_empty() { LIGHTGRAY } else { Color::from_rgba(245, 115, 105, 255) },
                         font,
                     );
+                    if let Some(ej) = enemy_just {
+                        draw_txt(
+                            &format!("ТРЕВОГА! {} оправдывает войну против нас ({}/{}д)!", t_tag, ej.days_done, ej.days_total),
+                            dx + 10.0 * s,
+                            dy + 360.0 * s,
+                            10.6 * s,
+                            Color::from_rgba(255, 110, 96, 255),
+                            font,
+                        );
+                    } else {
+                        draw_txt(
+                            "Для объявления войны сначала оправдайте цель (30 ПВ). Союз: отн. +20.",
+                            dx + 10.0 * s,
+                            dy + 360.0 * s,
+                            10.0 * s,
+                            GRAY,
+                            font,
+                        );
+                    }
                     draw_txt(
                         "Нажмите X или свою провинцию, чтобы закрыть окно дипломатии.",
                         dx + 10.0 * s,
-                        dy + 387.0 * s,
-                        9.8 * s,
+                        dy + 377.0 * s,
+                        9.6 * s,
                         GRAY,
                         font,
                     );
@@ -4062,7 +4264,7 @@ impl GameState {
         }
 
         // Нижняя левая панель выбранного региона
-        if self.active_tab == 0 {
+        if self.active_tab == 0 && self.sim.peace_conf.is_none() {
             if let Some(pid) = self.selected_prov {
                 let px = 10.0 * s;
                 let py = sh - 228.0 * s;
@@ -4233,13 +4435,34 @@ impl GameState {
                         }
                         let at_war = self.sim.is_at_war(self.player, owner);
                         if !at_war {
-                            if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОБЪЯВИТЬ ВОЙНУ (25 ПВ)", false, s, tap, font) {
+                            let has_wg = self.sim.has_war_goal(self.player, owner);
+                            let just_opt = self.sim.get_justification(self.player, owner).map(|j| (j.days_done, j.days_total));
+                            if has_wg {
+                                if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОБЪЯВИТЬ ВОЙНУ!", true, s, tap, font) {
+                                    ui_hit = true;
+                                    self.sim.declare_war_paid(self.player, owner);
+                                }
+                            } else if let Some((dd, dt)) = just_opt {
+                                if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, &format!("ОПРАВДАНИЕ: {}/{} дн.", dd, dt), false, s, tap, font) {
+                                    ui_hit = true;
+                                    self.diplomacy_target = Some(owner);
+                                    self.active_tab = 6;
+                                }
+                            } else if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОПРАВДАТЬ ВОЙНУ (30 ПВ)", false, s, tap, font) {
                                 ui_hit = true;
-                                self.sim.declare_war_paid(self.player, owner);
+                                self.sim.start_war_goal(self.player, owner);
                             }
-                        } else if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "БЕЛЫЙ МИР (50 ПВ)", true, s, tap, font) {
-                            ui_hit = true;
-                            self.sim.make_peace_paid(self.player, owner);
+                        } else {
+                            let ws = self.sim.total_side_war_score(self.player, owner);
+                            if ui_button(px + 10.0 * s, py + 158.0 * s, 150.0 * s, 36.0 * s, &format!("МИРН. КОНФ. ({:.0})", ws), true, s, tap, font) {
+                                ui_hit = true;
+                                self.sim.open_peace_conference(self.player, owner, false);
+                                self.paused = true;
+                            }
+                            if ui_button(px + 166.0 * s, py + 158.0 * s, 150.0 * s, 36.0 * s, "БЕЛЫЙ МИР", false, s, tap, font) {
+                                ui_hit = true;
+                                self.sim.make_peace_paid(self.player, owner);
+                            }
                         }
                     }
                 }
@@ -4344,8 +4567,13 @@ impl GameState {
                 } else {
                     format!("Войны: {}", war_pairs.join(" | "))
                 };
+                let extra_wg = if !self.sim.justifications.is_empty() || !self.sim.war_goals.is_empty() {
+                    format!(" | Оправд:{} Цели:{}", self.sim.justifications.len(), self.sim.war_goals.len())
+                } else {
+                    String::new()
+                };
                 draw_txt(
-                    &short_name(&war_str, 44),
+                    &short_name(&format!("{}{}", war_str, extra_wg), 46),
                     ax + 8.0 * s,
                     gar_y + 26.0 * s,
                     10.2 * s,
@@ -4706,13 +4934,273 @@ impl GameState {
             }
         }
 
+        // ===== ВСПЛЫВАЮЩИЕ ДИПЛОМАТИЧЕСКИЕ УВЕДОМЛЕНИЯ СПРАВА СБОКУ (КАК В HoI4) =====
+        if self.started && !self.sim.diplo_notices.is_empty() {
+            let max_bottom = if self.show_alliances_drawer {
+                sh - 226.0 * s
+            } else if self.show_log_drawer {
+                sh - 150.0 * s
+            } else {
+                sh - 44.0 * s
+            };
+            let nw = 276.0 * s;
+            let nh = 56.0 * s;
+            let nx = sw - nw - 8.0 * s;
+            let mut ny = 162.0 * s;
+            let mut dismiss_id: Option<u32> = None;
+            let notices_snap = self.sim.diplo_notices.clone();
+            for n in notices_snap.iter().rev() {
+                if ny + nh > max_bottom {
+                    break;
+                }
+                let accent = diplo_notice_color(n.kind);
+                draw_rectangle(nx, ny, nw, nh, Color::from_rgba(16, 20, 28, 240));
+                draw_rectangle(nx, ny, 4.5 * s, nh, accent);
+                draw_rectangle_lines(nx, ny, nw, nh, 1.0 * s, Color::from_rgba(88, 96, 112, 230));
+
+                let ac = self.sim.countries[n.actor].color;
+                draw_rectangle(nx + 9.0 * s, ny + 5.5 * s, 9.5 * s, 9.5 * s, Color::from_rgba(ac[0], ac[1], ac[2], 255));
+                let mut tx_title = nx + 22.0 * s;
+                if let Some(tid) = n.target {
+                    let tc = self.sim.countries[tid].color;
+                    draw_rectangle(nx + 21.0 * s, ny + 5.5 * s, 9.5 * s, 9.5 * s, Color::from_rgba(tc[0], tc[1], tc[2], 255));
+                    tx_title = nx + 34.0 * s;
+                }
+                draw_txt(n.title, tx_title, ny + 13.5 * s, 9.8 * s, accent, font);
+                draw_txt(&n.date_str, nx + nw - 82.0 * s, ny + 13.5 * s, 9.0 * s, GRAY, font);
+
+                let bx = nx + nw - 19.0 * s;
+                let by = ny + 3.0 * s;
+                let clicked_x = tap
+                    .map(|p| p.x >= bx && p.x <= bx + 16.0 * s && p.y >= by && p.y <= by + 15.0 * s)
+                    .unwrap_or(false);
+                draw_rectangle(bx, by, 16.0 * s, 14.0 * s, Color::from_rgba(38, 44, 56, 235));
+                draw_txt("x", bx + 5.0 * s, by + 10.5 * s, 10.0 * s, LIGHTGRAY, font);
+                if clicked_x {
+                    dismiss_id = Some(n.id);
+                    ui_hit = true;
+                } else if tap
+                    .map(|p| p.x >= nx && p.x <= nx + nw && p.y >= ny && p.y <= ny + nh)
+                    .unwrap_or(false)
+                {
+                    ui_hit = true;
+                }
+
+                let wrapped = wrap_short_lines(&n.body, 38, 2);
+                for (li, wl) in wrapped.iter().enumerate() {
+                    draw_txt(wl, nx + 10.0 * s, ny + 29.0 * s + li as f32 * 13.5 * s, 10.2 * s, WHITE, font);
+                }
+
+                let ratio = (n.time_left / n.max_time.max(0.1)).clamp(0.0, 1.0);
+                draw_rectangle(nx + 4.5 * s, ny + nh - 2.6 * s, (nw - 4.5 * s) * ratio, 2.6 * s, accent);
+
+                ny += nh + 4.0 * s;
+            }
+            if let Some(id) = dismiss_id {
+                self.sim.dismiss_diplo_notice(id);
+            }
+        }
+
+        // ===== ОКНО МИРНОЙ КОНФЕРЕНЦИИ (ОЧКИ ЗАВОЕВАНИЯ И АННЕКСИЯ РЕГИОНОВ) =====
+        if self.started && self.sim.peace_conf.is_some() {
+            let pc_snap = self.sim.peace_conf.clone().unwrap();
+            let dx = 10.0 * s;
+            let dy = 66.0 * s;
+            let dw = 466.0 * s;
+            let dh = 382.0 * s;
+            draw_rectangle(dx, dy, dw, dh, Color::from_rgba(16, 20, 26, 250));
+            draw_rectangle_lines(dx, dy, dw, dh, 2.0 * s, GOLD);
+
+            let win_tag = self.sim.countries[pc_snap.winner].tag;
+            let lose_tag = self.sim.countries[pc_snap.loser].tag;
+            let lose_name = self.sim.countries[pc_snap.loser].name;
+            let spent = self.sim.peace_spent_points(&pc_snap);
+            let rem = (pc_snap.points_total - spent).max(0.0);
+
+            draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(44, 36, 22, 250));
+            let hdr_txt = if pc_snap.auto_capitulated {
+                format!("МИРНАЯ КОНФ. (КАПИТУЛЯЦИЯ {}): {} vs {}", lose_tag, win_tag, lose_tag)
+            } else {
+                format!("МИРНАЯ КОНФЕРЕНЦИЯ: {} vs {} ({})", win_tag, lose_tag, short_name(lose_name, 12))
+            };
+            draw_txt(&hdr_txt, dx + 10.0 * s, dy + 19.5 * s, 12.2 * s, GOLD, font);
+            if !pc_snap.auto_capitulated {
+                if ui_button(dx + dw - 30.0 * s, dy + 4.0 * s, 24.0 * s, 20.0 * s, "X", false, s, tap, font) {
+                    self.sim.peace_conf = None;
+                    ui_hit = true;
+                }
+            }
+
+            draw_txt(
+                &format!("Очки завоевания: ост. {:.0} / {:.0}  (выбрано рег.: {})", rem, pc_snap.points_total, pc_snap.claims.len()),
+                dx + 10.0 * s,
+                dy + 43.0 * s,
+                11.6 * s,
+                Color::from_rgba(248, 212, 118, 255),
+                font,
+            );
+            let bar_w = dw - 20.0 * s;
+            let used_frac = if pc_snap.points_total > 0.1 {
+                (spent / pc_snap.points_total).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            draw_rectangle(dx + 10.0 * s, dy + 49.0 * s, bar_w, 10.0 * s, Color::from_rgba(36, 42, 52, 255));
+            draw_rectangle(dx + 10.0 * s, dy + 49.0 * s, bar_w * used_frac, 10.0 * s, Color::from_rgba(225, 178, 62, 255));
+            draw_rectangle_lines(dx + 10.0 * s, dy + 49.0 * s, bar_w, 10.0 * s, 1.0 * s, GRAY);
+
+            let mut list_top = dy + 68.0 * s;
+            if !pc_snap.allies.is_empty() {
+                draw_txt("ОТДАТЬ:", dx + 10.0 * s, dy + 78.0 * s, 10.6 * s, LIGHTGRAY, font);
+                let mut rx = dx + 68.0 * s;
+                let mut recips = vec![pc_snap.winner];
+                recips.extend(pc_snap.allies.iter().copied());
+                let mut set_recip: Option<usize> = None;
+                for rid in recips.into_iter().take(5) {
+                    let rtag = self.sim.countries[rid].tag;
+                    if ui_button(rx, dy + 64.0 * s, 58.0 * s, 21.0 * s, rtag, pc_snap.recipient == rid, s, tap, font) {
+                        set_recip = Some(rid);
+                        ui_hit = true;
+                    }
+                    rx += 62.0 * s;
+                }
+                if let Some(rid) = set_recip {
+                    self.sim.peace_set_recipient(rid);
+                }
+                list_top = dy + 90.0 * s;
+            }
+
+            let cands = self.sim.peace_candidates(&pc_snap);
+            let visible_rows = if !pc_snap.allies.is_empty() { 6usize } else { 7usize };
+            let max_scroll = cands.len().saturating_sub(visible_rows);
+            let cur_scroll = pc_snap.scroll.min(max_scroll);
+            if cur_scroll != pc_snap.scroll {
+                if let Some(pc) = self.sim.peace_conf.as_mut() {
+                    pc.scroll = cur_scroll;
+                }
+            }
+
+            let row_h = 33.0 * s;
+            let mut toggle_pid: Option<usize> = None;
+            if cands.is_empty() {
+                draw_txt("Нет доступных территорий для раздела.", dx + 12.0 * s, list_top + 24.0 * s, 12.0 * s, GRAY, font);
+            } else {
+                draw_txt("Кликните по региону в списке или прямо на карте:", dx + 10.0 * s, list_top + 10.0 * s, 9.8 * s, GRAY, font);
+                let mut ry = list_top + 15.0 * s;
+                for &(pid, is_occ) in cands.iter().skip(cur_scroll).take(visible_rows) {
+                    let pname = short_name(self.sim.provinces[pid].name, 16);
+                    let p_fac = self.sim.provinces[pid].used_slots();
+                    let claimed_by = pc_snap.claims.iter().find(|&&(cp, _)| cp == pid).map(|&(_, r)| r);
+                    let cost_for = claimed_by.unwrap_or(pc_snap.recipient);
+                    let cost = self.sim.province_war_cost(pid, cost_for);
+                    let is_core = self.sim.provinces[pid].is_core(pc_snap.recipient);
+
+                    let rw = dw - 44.0 * s;
+                    let rx0 = dx + 10.0 * s;
+                    let bg = if claimed_by.is_some() {
+                        Color::from_rgba(62, 54, 24, 245)
+                    } else {
+                        Color::from_rgba(26, 32, 42, 238)
+                    };
+                    draw_rectangle(rx0, ry, rw, row_h - 3.0 * s, bg);
+                    draw_rectangle_lines(
+                        rx0,
+                        ry,
+                        rw,
+                        row_h - 3.0 * s,
+                        1.0 * s,
+                        if claimed_by.is_some() { GOLD } else { Color::from_rgba(74, 82, 96, 235) },
+                    );
+                    draw_txt(&pname, rx0 + 6.0 * s, ry + 19.0 * s, 11.2 * s, WHITE, font);
+                    let mut badge = String::new();
+                    if is_occ { badge.push_str("ЗАХВ. "); }
+                    if is_core { badge.push_str("НАЦ. "); }
+                    if !badge.is_empty() {
+                        draw_txt(
+                            &badge,
+                            rx0 + 148.0 * s,
+                            ry + 19.0 * s,
+                            9.6 * s,
+                            if is_occ { Color::from_rgba(110, 235, 138, 255) } else { Color::from_rgba(120, 210, 248, 255) },
+                            font,
+                        );
+                    }
+                    draw_txt(&format!("Ф:{}", p_fac), rx0 + 236.0 * s, ry + 19.0 * s, 10.0 * s, LIGHTGRAY, font);
+                    draw_txt(&format!("{:.0} очк.", cost), rx0 + 278.0 * s, ry + 19.0 * s, 10.5 * s, GOLD, font);
+                    let act_lbl = if let Some(rc) = claimed_by {
+                        format!("-> {}", self.sim.countries[rc].tag)
+                    } else {
+                        "ВЗЯТЬ".to_string()
+                    };
+                    draw_txt(
+                        &act_lbl,
+                        rx0 + rw - 66.0 * s,
+                        ry + 19.0 * s,
+                        10.6 * s,
+                        if claimed_by.is_some() { GOLD } else { Color::from_rgba(155, 225, 165, 255) },
+                        font,
+                    );
+                    if tap
+                        .map(|p| p.x >= rx0 && p.x <= rx0 + rw && p.y >= ry && p.y <= ry + row_h - 3.0 * s)
+                        .unwrap_or(false)
+                    {
+                        toggle_pid = Some(pid);
+                        ui_hit = true;
+                    }
+                    ry += row_h;
+                }
+
+                if cands.len() > visible_rows {
+                    let sx = dx + dw - 30.0 * s;
+                    if ui_button(sx, list_top + 15.0 * s, 22.0 * s, 44.0 * s, "^", false, s, tap, font) {
+                        if let Some(pc) = self.sim.peace_conf.as_mut() {
+                            pc.scroll = pc.scroll.saturating_sub(2);
+                        }
+                        ui_hit = true;
+                    }
+                    if ui_button(sx, list_top + 66.0 * s, 22.0 * s, 44.0 * s, "v", false, s, tap, font) {
+                        if let Some(pc) = self.sim.peace_conf.as_mut() {
+                            pc.scroll = (pc.scroll + 2).min(max_scroll);
+                        }
+                        ui_hit = true;
+                    }
+                }
+            }
+            if let Some(pid) = toggle_pid {
+                self.sim.peace_toggle_claim(pid);
+            }
+
+            let by = dy + dh - 39.0 * s;
+            if ui_button(dx + 10.0 * s, by, 108.0 * s, 30.0 * s, "ЗАБРАТЬ ЗАХВ.", false, s, tap, font) {
+                self.sim.peace_claim_all_occupied();
+                ui_hit = true;
+            }
+            if ui_button(dx + 122.0 * s, by, 84.0 * s, 30.0 * s, "СБРОСИТЬ", false, s, tap, font) {
+                self.sim.peace_clear_claims();
+                ui_hit = true;
+            }
+            if ui_button(dx + 210.0 * s, by, 104.0 * s, 30.0 * s, "БЕЛЫЙ МИР", false, s, tap, font) {
+                self.sim.peace_conf_white_peace();
+                self.was_peace_conf = false;
+                ui_hit = true;
+            }
+            if ui_button(dx + 318.0 * s, by, 138.0 * s, 30.0 * s, "ПОДТВЕРДИТЬ", true, s, tap, font) {
+                self.sim.confirm_peace_conference();
+                self.was_peace_conf = false;
+                ui_hit = true;
+            }
+        }
+
         if !ui_hit {
             if let Some(pos) = tap {
                 if !self.is_over_ui(pos) {
                     if let Some(pid) = self.province_at_screen(pos.x, pos.y) {
                         if !self.started {
                             self.player = self.sim.provinces[pid].owner;
+                            self.sim.player_id = self.player;
                             self.selected_prov = Some(pid);
+                        } else if self.sim.peace_conf.is_some() {
+                            self.sim.peace_toggle_claim(pid);
                         } else if self.frontline_mode {
                             let target_country = self.sim.provinces[pid].owner;
                             if let Some(aid) = self.selected_army {
