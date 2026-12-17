@@ -450,6 +450,7 @@ struct GameState {
     show_log_drawer: bool,
     show_alliances_drawer: bool,
     last_alliances_mode: bool,
+    last_daynight_hour: i32,
     was_peace_conf: bool,
 
     used_touch: bool,
@@ -1295,6 +1296,7 @@ impl GameState {
             show_log_drawer: false,
             show_alliances_drawer: false,
             last_alliances_mode: false,
+            last_daynight_hour: -1,
             was_peace_conf: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
@@ -1346,6 +1348,15 @@ impl GameState {
             self.atlas
                 .update_build_overlay(&self.sim.countries[self.player].build_queue, &self.prov_grid);
             self.last_build_sig = sig;
+        }
+    }
+
+    fn sync_daynight(&mut self) {
+        let key = (self.sim.month as i32) * 1000 + (self.sim.day as i32) * 32 + (self.sim.hour as i32);
+        if key != self.last_daynight_hour {
+            self.atlas
+                .update_daynight(self.sim.hour as f32, self.sim.month, self.sim.day);
+            self.last_daynight_hour = key;
         }
     }
 
@@ -1794,6 +1805,12 @@ impl GameState {
                     WHITE,
                 );
             }
+            draw_plane(
+                vec3(ox + half_w, layer_eps * 3.0, half_h),
+                plane_sz,
+                Some(&self.atlas.daynight_tex),
+                WHITE,
+            );
         }
 
         let prop_grow = ((self.zoom - 2.10) / 1.25).clamp(0.0, 1.0);
@@ -6575,6 +6592,7 @@ async fn main() {
             game.sim.map_dirty = false;
             game.last_alliances_mode = game.show_alliances_drawer;
         }
+        game.sync_daynight();
         if game.started {
             game.sync_build_overlay();
         }

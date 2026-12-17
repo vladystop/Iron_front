@@ -3,6 +3,8 @@ use macroquad::prelude::*;
 
 pub const MAP_W: usize = 1440;
 pub const MAP_H: usize = 720;
+pub const DAYNIGHT_W: usize = 256;
+pub const DAYNIGHT_H: usize = 128;
 
 struct Shape {
     id: u8,
@@ -344,7 +346,9 @@ pub struct MapAtlas {
     pub country_tex: Texture2D,
     pub prov_tex: Texture2D,
     pub build_overlay_tex: Texture2D,
+    pub daynight_tex: Texture2D,
     build_overlay_img: Image,
+    daynight_img: Image,
     prov_bboxes: Vec<(usize, usize, usize, usize)>,
     last_hatched_provs: Vec<usize>,
 }
@@ -451,11 +455,17 @@ impl MapAtlas {
         let build_overlay_tex = Texture2D::from_image(&build_overlay_img);
         build_overlay_tex.set_filter(FilterMode::Nearest);
 
+        let daynight_img = Image::gen_image_color(DAYNIGHT_W as u16, DAYNIGHT_H as u16, Color::from_rgba(0, 0, 0, 0));
+        let daynight_tex = Texture2D::from_image(&daynight_img);
+        daynight_tex.set_filter(FilterMode::Linear);
+
         Self {
             country_tex,
             prov_tex,
             build_overlay_tex,
+            daynight_tex,
             build_overlay_img,
+            daynight_img,
             prov_bboxes,
             last_hatched_provs: Vec::new(),
         }
@@ -618,5 +628,38 @@ impl MapAtlas {
         }
         self.country_tex.update(&country_img);
         self.prov_tex.update(&prov_img);
+    }
+
+    /// Лёгкое затемнение ночи как в HoI4 (без «чёрного» экрана).
+    /// Максимум альфы = 72 (~28% синеватой ночной дымки).
+    pub fn update_daynight(&mut self, hour_utc: f32, month: u32, day: u32) {
+        let day_of_year = ((month.saturating_sub(1)) * 30 + day).clamp(1, 365) as f32;
+        let decl = 23.44_f32.to_radians() * (((day_of_year - 80.0) / 365.0) * std::f32::consts::TAU).sin();
+        let sin_d = decl.sin();
+        let cos_d = decl.cos();
+        let sun_lon_deg = (12.0 - hour_utc) * 15.0;
+
+        for py in 0..DAYNIGHT_H {
+            let lat_deg = 90.0 - (py as f32 + 0.5) / DAYNIGHT_H as f32 * 180.0;
+            let lat = lat_deg.to_radians();
+            let sin_lat = lat.sin();
+            let cos_lat = lat.cos();
+
+            for px in 0..DAYNIGHT_W {
+                let lon_deg = (px as f32 + 0.5) / DAYNIGHT_W as f32 * 360.0 - 180.0;
+                let ha = (lon_deg - sun_lon_deg).to_radians();
+                let elev = sin_lat * sin_d + cos_lat * cos_d * ha.cos();
+
+                let t = ((0.12 - elev) / 0.34).clamp(0.0, 1.0);
+                let night = t * t * (3.0 - 2.0 * t);
+                let alpha = (night * 72.0).round() as u8;
+                self.daynight_img.set_pixel(
+                    px as u32,
+                    py as u32,
+                    Color::from_rgba(10, 20, 44, alpha),
+                );
+            }
+        }
+        self.daynight_tex.update(&self.daynight_img);
     }
 }
