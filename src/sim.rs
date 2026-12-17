@@ -353,9 +353,452 @@ impl ShipKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipGun {
+    Light102,
+    Medium152,
+    Heavy305,
+}
+
+impl ShipGun {
+    pub fn label(self) -> &'static str {
+        match self {
+            ShipGun::Light102 => "102 мм лёгк.",
+            ShipGun::Medium152 => "152 мм сред.",
+            ShipGun::Heavy305 => "305 мм тяж.",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            ShipGun::Light102 => ShipGun::Medium152,
+            ShipGun::Medium152 => ShipGun::Heavy305,
+            ShipGun::Heavy305 => ShipGun::Light102,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipAux {
+    None,
+    Torpedoes,
+    AntiAir,
+    DepthCharges,
+}
+
+impl ShipAux {
+    pub fn label(self) -> &'static str {
+        match self {
+            ShipAux::None => "Нет",
+            ShipAux::Torpedoes => "Торпеды",
+            ShipAux::AntiAir => "Зенитки",
+            ShipAux::DepthCharges => "Глуб. бомбы",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            ShipAux::None => ShipAux::Torpedoes,
+            ShipAux::Torpedoes => ShipAux::AntiAir,
+            ShipAux::AntiAir => ShipAux::DepthCharges,
+            ShipAux::DepthCharges => ShipAux::None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipArmor {
+    Unarmored,
+    CruiserBelt,
+    DreadnoughtBelt,
+}
+
+impl ShipArmor {
+    pub fn label(self) -> &'static str {
+        match self {
+            ShipArmor::Unarmored => "Без брони",
+            ShipArmor::CruiserBelt => "Крейс. пояс",
+            ShipArmor::DreadnoughtBelt => "Броня 300мм",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            ShipArmor::Unarmored => ShipArmor::CruiserBelt,
+            ShipArmor::CruiserBelt => ShipArmor::DreadnoughtBelt,
+            ShipArmor::DreadnoughtBelt => ShipArmor::Unarmored,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipEngine {
+    SteamI,
+    TurbineII,
+    SuperTurbineIII,
+}
+
+impl ShipEngine {
+    pub fn label(self) -> &'static str {
+        match self {
+            ShipEngine::SteamI => "Паровая I",
+            ShipEngine::TurbineII => "Турбина II",
+            ShipEngine::SuperTurbineIII => "Форсаж III",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            ShipEngine::SteamI => ShipEngine::TurbineII,
+            ShipEngine::TurbineII => ShipEngine::SuperTurbineIII,
+            ShipEngine::SuperTurbineIII => ShipEngine::SteamI,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ShipSpec {
+    None,
+    FireControl,
+    CoalBunkers,
+    MineRails,
+}
+
+impl ShipSpec {
+    pub fn label(self) -> &'static str {
+        match self {
+            ShipSpec::None => "Нет",
+            ShipSpec::FireControl => "Дальномер",
+            ShipSpec::CoalBunkers => "Бункеры",
+            ShipSpec::MineRails => "Мин. рельсы",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            ShipSpec::None => ShipSpec::FireControl,
+            ShipSpec::FireControl => ShipSpec::CoalBunkers,
+            ShipSpec::CoalBunkers => ShipSpec::MineRails,
+            ShipSpec::MineRails => ShipSpec::None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ShipTemplate {
+    pub name: String,
+    pub hull: ShipKind,
+    pub gun: ShipGun,
+    pub aux: ShipAux,
+    pub armor: ShipArmor,
+    pub engine: ShipEngine,
+    pub spec: ShipSpec,
+    pub power: f32,
+    pub armor_val: f32,
+    pub speed: f32,
+    pub cost: f32,
+    pub manpower: f32,
+}
+
+impl ShipTemplate {
+    pub fn new(
+        name: &str,
+        hull: ShipKind,
+        gun: ShipGun,
+        aux: ShipAux,
+        armor: ShipArmor,
+        engine: ShipEngine,
+        spec: ShipSpec,
+    ) -> Self {
+        let mut s = Self {
+            name: name.to_string(),
+            hull,
+            gun,
+            aux,
+            armor,
+            engine,
+            spec,
+            power: 0.0,
+            armor_val: 0.0,
+            speed: 20.0,
+            cost: 1800.0,
+            manpower: 1.0,
+        };
+        s.recompute();
+        s
+    }
+
+    pub fn recompute(&mut self) {
+        let (base_p, base_a, base_s, base_c, base_mp) = match self.hull {
+            ShipKind::Destroyer => (6.0, 2.0, 29.0, 1400.0, 1.0),
+            ShipKind::Cruiser => (16.0, 10.0, 23.0, 3400.0, 2.5),
+            ShipKind::Battleship => (42.0, 26.0, 18.0, 7800.0, 5.0),
+        };
+        let (gp, gc, gs) = match self.gun {
+            ShipGun::Light102 => (3.0, 250.0, 0.0),
+            ShipGun::Medium152 => (9.0, 750.0, -1.2),
+            ShipGun::Heavy305 => (22.0, 1900.0, -3.0),
+        };
+        let (ap, ac) = match self.aux {
+            ShipAux::None => (0.0, 0.0),
+            ShipAux::Torpedoes => (6.5, 350.0),
+            ShipAux::AntiAir => (4.0, 300.0),
+            ShipAux::DepthCharges => (5.0, 320.0),
+        };
+        let (arm_v, arm_c, arm_s) = match self.armor {
+            ShipArmor::Unarmored => (0.0, 0.0, 1.0),
+            ShipArmor::CruiserBelt => (10.0, 650.0, -1.5),
+            ShipArmor::DreadnoughtBelt => (24.0, 1700.0, -3.5),
+        };
+        let (eng_s, eng_c) = match self.engine {
+            ShipEngine::SteamI => (0.0, 200.0),
+            ShipEngine::TurbineII => (4.5, 650.0),
+            ShipEngine::SuperTurbineIII => (8.5, 1300.0),
+        };
+        let (sp_p, sp_a, sp_c) = match self.spec {
+            ShipSpec::None => (0.0, 0.0, 0.0),
+            ShipSpec::FireControl => (7.0, 0.0, 450.0),
+            ShipSpec::CoalBunkers => (2.0, 6.0, 300.0),
+            ShipSpec::MineRails => (5.5, 2.0, 380.0),
+        };
+
+        self.armor_val = base_a + arm_v + sp_a;
+        self.speed = (base_s + gs + arm_s + eng_s).clamp(11.0, 40.0);
+        self.power = (base_p + gp + ap + sp_p) * (1.0 + self.armor_val * 0.006);
+        self.cost = (base_c + gc + ac + arm_c + eng_c + sp_c).max(1200.0);
+        self.manpower = base_mp;
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AirframeKind {
+    Biplane,
+    HeavyPlane,
+    Zeppelin,
+}
+
+impl AirframeKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            AirframeKind::Biplane => "Биплан",
+            AirframeKind::HeavyPlane => "Бомбер",
+            AirframeKind::Zeppelin => "Дирижабль",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            AirframeKind::Biplane => AirframeKind::HeavyPlane,
+            AirframeKind::HeavyPlane => AirframeKind::Zeppelin,
+            AirframeKind::Zeppelin => AirframeKind::Biplane,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AirWeapon {
+    SingleMg,
+    TwinMg,
+    LightBombs,
+    HeavyBombs,
+}
+
+impl AirWeapon {
+    pub fn label(self) -> &'static str {
+        match self {
+            AirWeapon::SingleMg => "Пулемёт I",
+            AirWeapon::TwinMg => "Спар. пулем.",
+            AirWeapon::LightBombs => "Лёгк. бомбы",
+            AirWeapon::HeavyBombs => "Тяж. бомбы",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            AirWeapon::SingleMg => AirWeapon::TwinMg,
+            AirWeapon::TwinMg => AirWeapon::LightBombs,
+            AirWeapon::LightBombs => AirWeapon::HeavyBombs,
+            AirWeapon::HeavyBombs => AirWeapon::SingleMg,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AirEngine {
+    Rotary80,
+    Inline150,
+    Twin260,
+}
+
+impl AirEngine {
+    pub fn label(self) -> &'static str {
+        match self {
+            AirEngine::Rotary80 => "Ротат. 80л.с.",
+            AirEngine::Inline150 => "Рядн. 150л.с.",
+            AirEngine::Twin260 => "Двойн. 260л.с.",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            AirEngine::Rotary80 => AirEngine::Inline150,
+            AirEngine::Inline150 => AirEngine::Twin260,
+            AirEngine::Twin260 => AirEngine::Rotary80,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AirDefense {
+    Canvas,
+    ArmorPlate,
+    ExtraTanks,
+    ReconCamera,
+}
+
+impl AirDefense {
+    pub fn label(self) -> &'static str {
+        match self {
+            AirDefense::Canvas => "Полотно",
+            AirDefense::ArmorPlate => "Бронеспинка",
+            AirDefense::ExtraTanks => "Доп. баки",
+            AirDefense::ReconCamera => "Фотокамера",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            AirDefense::Canvas => AirDefense::ArmorPlate,
+            AirDefense::ArmorPlate => AirDefense::ExtraTanks,
+            AirDefense::ExtraTanks => AirDefense::ReconCamera,
+            AirDefense::ReconCamera => AirDefense::Canvas,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct AirTemplate {
+    pub name: String,
+    pub frame: AirframeKind,
+    pub weapon: AirWeapon,
+    pub engine: AirEngine,
+    pub defense: AirDefense,
+    pub air_attack: f32,
+    pub ground_attack: f32,
+    pub agility: f32,
+    pub range: u8,
+    pub cost_planes: f32,
+}
+
+impl AirTemplate {
+    pub fn new(
+        name: &str,
+        frame: AirframeKind,
+        weapon: AirWeapon,
+        engine: AirEngine,
+        defense: AirDefense,
+    ) -> Self {
+        let mut a = Self {
+            name: name.to_string(),
+            frame,
+            weapon,
+            engine,
+            defense,
+            air_attack: 10.0,
+            ground_attack: 6.0,
+            agility: 40.0,
+            range: 1,
+            cost_planes: 20.0,
+        };
+        a.recompute();
+        a
+    }
+
+    pub fn recompute(&mut self) {
+        let (ba, bg, bag, br, bc) = match self.frame {
+            AirframeKind::Biplane => (8.0, 2.0, 48.0, 1u8, 16.0),
+            AirframeKind::HeavyPlane => (4.0, 9.0, 24.0, 1u8, 22.0),
+            AirframeKind::Zeppelin => (3.0, 14.0, 10.0, 2u8, 26.0),
+        };
+        let (wa, wg, wag, wc) = match self.weapon {
+            AirWeapon::SingleMg => (6.0, 1.0, 0.0, 2.0),
+            AirWeapon::TwinMg => (12.0, 2.0, -3.0, 4.0),
+            AirWeapon::LightBombs => (2.0, 8.0, -5.0, 4.0),
+            AirWeapon::HeavyBombs => (1.0, 15.0, -10.0, 6.0),
+        };
+        let (eag, ec) = match self.engine {
+            AirEngine::Rotary80 => (0.0, 0.0),
+            AirEngine::Inline150 => (8.0, 3.0),
+            AirEngine::Twin260 => (14.0, 6.0),
+        };
+        let (da, dg, dag, dr, dc) = match self.defense {
+            AirDefense::Canvas => (0.0, 0.0, 4.0, 0u8, 0.0),
+            AirDefense::ArmorPlate => (3.0, 2.0, -4.0, 0u8, 2.0),
+            AirDefense::ExtraTanks => (0.0, 0.0, -5.0, 1u8, 2.0),
+            AirDefense::ReconCamera => (4.0, 5.0, -2.0, 0u8, 2.0),
+        };
+
+        self.air_attack = (ba + wa + da).max(2.0);
+        self.ground_attack = (bg + wg + dg).max(1.0);
+        self.agility = (bag + wag + eag + dag).clamp(6.0, 85.0);
+        self.range = (br + dr).min(2);
+        self.cost_planes = (bc + wc + ec + dc).clamp(14.0, 36.0);
+    }
+}
+
+pub fn default_ship_templates() -> Vec<ShipTemplate> {
+    vec![
+        ShipTemplate::new(
+            "Эсминец 1910",
+            ShipKind::Destroyer,
+            ShipGun::Light102,
+            ShipAux::Torpedoes,
+            ShipArmor::Unarmored,
+            ShipEngine::TurbineII,
+            ShipSpec::None,
+        ),
+        ShipTemplate::new(
+            "Бронепал. крейсер",
+            ShipKind::Cruiser,
+            ShipGun::Medium152,
+            ShipAux::AntiAir,
+            ShipArmor::CruiserBelt,
+            ShipEngine::TurbineII,
+            ShipSpec::FireControl,
+        ),
+        ShipTemplate::new(
+            "Дредноут 1910",
+            ShipKind::Battleship,
+            ShipGun::Heavy305,
+            ShipAux::AntiAir,
+            ShipArmor::DreadnoughtBelt,
+            ShipEngine::SteamI,
+            ShipSpec::FireControl,
+        ),
+    ]
+}
+
+pub fn default_air_templates() -> Vec<AirTemplate> {
+    vec![
+        AirTemplate::new(
+            "Истребитель 1910",
+            AirframeKind::Biplane,
+            AirWeapon::TwinMg,
+            AirEngine::Rotary80,
+            AirDefense::Canvas,
+        ),
+        AirTemplate::new(
+            "Штурмовик 1910",
+            AirframeKind::HeavyPlane,
+            AirWeapon::LightBombs,
+            AirEngine::Inline150,
+            AirDefense::ArmorPlate,
+        ),
+        AirTemplate::new(
+            "Дирижабль 1910",
+            AirframeKind::Zeppelin,
+            AirWeapon::HeavyBombs,
+            AirEngine::Twin260,
+            AirDefense::ExtraTanks,
+        ),
+    ]
+}
+
 #[derive(Clone)]
 pub struct NavalOrder {
     pub kind: ShipKind,
+    pub template_idx: usize,
     pub count: u32,
     pub progress: f32,
     pub cost: f32,
@@ -380,6 +823,25 @@ impl Fleet {
             + self.cruisers as f32 * ShipKind::Cruiser.power()
             + self.battleships as f32 * ShipKind::Battleship.power()
     }
+
+    pub fn naval_power_with(&self, templates: &[ShipTemplate]) -> f32 {
+        let dd_p = templates
+            .iter()
+            .filter(|t| t.hull == ShipKind::Destroyer)
+            .map(|t| t.power)
+            .fold(ShipKind::Destroyer.power(), f32::max);
+        let ca_p = templates
+            .iter()
+            .filter(|t| t.hull == ShipKind::Cruiser)
+            .map(|t| t.power)
+            .fold(ShipKind::Cruiser.power(), f32::max);
+        let bb_p = templates
+            .iter()
+            .filter(|t| t.hull == ShipKind::Battleship)
+            .map(|t| t.power)
+            .fold(ShipKind::Battleship.power(), f32::max);
+        self.destroyers as f32 * dd_p + self.cruisers as f32 * ca_p + self.battleships as f32 * bb_p
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -403,6 +865,7 @@ pub struct AirWing {
     pub owner: usize,
     pub province: usize,
     pub mission: AirMission,
+    pub template_idx: usize,
 }
 
 pub struct Country {
@@ -429,6 +892,8 @@ pub struct Country {
 
     pub build_queue: Vec<BuildOrder>,
     pub templates: Vec<DivisionTemplate>,
+    pub ship_templates: Vec<ShipTemplate>,
+    pub air_templates: Vec<AirTemplate>,
     pub train_queue: Vec<TrainingOrder>,
     pub naval_queue: Vec<NavalOrder>,
 }
@@ -841,6 +1306,8 @@ impl Sim {
                 eff_planes: 0.35,
                 build_queue: Vec::new(),
                 templates: default_templates(),
+                ship_templates: default_ship_templates(),
+                air_templates: default_air_templates(),
                 train_queue: Vec::new(),
                 naval_queue: Vec::new(),
             })
@@ -966,6 +1433,7 @@ impl Sim {
                     owner: cid,
                     province: pid,
                     mission: AirMission::AirSuperiority,
+                    template_idx: 0,
                 });
             }
         }
@@ -1573,33 +2041,113 @@ impl Sim {
         }
     }
 
-    // ===== ФЛОТ И АВИАЦИЯ =====
-    pub fn queue_ship(&mut self, cid: usize, kind: ShipKind) -> bool {
+    // ===== ФЛОТ, АВИАЦИЯ И КОНСТРУКТОРЫ HoI4 =====
+    pub fn create_ship_template(&mut self, cid: usize, hull: ShipKind) -> Option<usize> {
+        let len = self.countries[cid].ship_templates.len();
+        if len >= 6 {
+            self.push_log("Максимум 6 проектов кораблей!".to_string());
+            return None;
+        }
+        if self.countries[cid].army_xp < 10.0 {
+            self.push_log("Нужно 10 опыта для нового проекта корабля!".to_string());
+            return None;
+        }
+        let name = format!("{} проект {}", hull.label(), len + 1);
+        let tpl = ShipTemplate::new(
+            &name,
+            hull,
+            match hull {
+                ShipKind::Destroyer => ShipGun::Light102,
+                ShipKind::Cruiser => ShipGun::Medium152,
+                ShipKind::Battleship => ShipGun::Heavy305,
+            },
+            ShipAux::Torpedoes,
+            match hull {
+                ShipKind::Destroyer => ShipArmor::Unarmored,
+                ShipKind::Cruiser => ShipArmor::CruiserBelt,
+                ShipKind::Battleship => ShipArmor::DreadnoughtBelt,
+            },
+            ShipEngine::TurbineII,
+            ShipSpec::None,
+        );
+        self.countries[cid].army_xp -= 10.0;
+        self.countries[cid].ship_templates.push(tpl);
+        self.push_log(format!("Создан проект корабля: {}", name));
+        Some(len)
+    }
+
+    pub fn cycle_ship_module(&mut self, cid: usize, tpl_idx: usize, slot: u8) -> bool {
+        if tpl_idx >= self.countries[cid].ship_templates.len() {
+            return false;
+        }
+        if self.countries[cid].army_xp < 5.0 {
+            self.push_log("Нужно 5 опыта для модернизации корабля!".to_string());
+            return false;
+        }
+        let c = &mut self.countries[cid];
+        c.army_xp -= 5.0;
+        let t = &mut c.ship_templates[tpl_idx];
+        match slot {
+            0 => {
+                t.hull = match t.hull {
+                    ShipKind::Destroyer => ShipKind::Cruiser,
+                    ShipKind::Cruiser => ShipKind::Battleship,
+                    ShipKind::Battleship => ShipKind::Destroyer,
+                };
+            }
+            1 => t.gun = t.gun.next(),
+            2 => t.aux = t.aux.next(),
+            3 => t.armor = t.armor.next(),
+            4 => t.engine = t.engine.next(),
+            _ => t.spec = t.spec.next(),
+        }
+        t.recompute();
+        true
+    }
+
+    pub fn queue_ship_template(&mut self, cid: usize, tpl_idx: usize) -> bool {
         if self.country_dockyards(cid) == 0 {
             self.push_log("Нет военных верфей! Постройте верфь в прибрежном регионе.".to_string());
             return false;
         }
+        if tpl_idx >= self.countries[cid].ship_templates.len() {
+            return false;
+        }
+        let (hull, cost, name) = {
+            let t = &self.countries[cid].ship_templates[tpl_idx];
+            (t.hull, t.cost, t.name.clone())
+        };
         if let Some(existing) = self.countries[cid]
             .naval_queue
             .iter_mut()
-            .find(|o| o.kind == kind)
+            .find(|o| o.template_idx == tpl_idx)
         {
             existing.count += 1;
             let cnt = existing.count;
-            self.push_log(format!("Верфи: заложен {} (всего x{})", kind.label(), cnt));
+            self.push_log(format!("Верфи: заложен {} (всего x{})", name, cnt));
             return true;
         }
         if self.countries[cid].naval_queue.len() >= 8 {
             return false;
         }
         self.countries[cid].naval_queue.push(NavalOrder {
-            kind,
+            kind: hull,
+            template_idx: tpl_idx,
             count: 1,
             progress: 0.0,
-            cost: kind.cost(),
+            cost,
         });
-        self.push_log(format!("Верфи: заложен {}", kind.label()));
+        self.push_log(format!("Верфи: заложен {}", name));
         true
+    }
+
+    pub fn queue_ship(&mut self, cid: usize, kind: ShipKind) -> bool {
+        let tpl_idx = self.countries[cid]
+            .ship_templates
+            .iter()
+            .position(|t| t.hull == kind)
+            .unwrap_or(0);
+        self.queue_ship_template(cid, tpl_idx)
     }
 
     pub fn cancel_ship(&mut self, cid: usize, idx: usize) {
@@ -1615,14 +2163,64 @@ impl Sim {
     }
 
     pub fn country_naval_supremacy(&self, cid: usize) -> f32 {
+        let tpls = &self.countries[cid].ship_templates;
         self.fleets
             .iter()
             .filter(|f| f.owner == cid && f.patrol_active)
-            .map(|f| f.naval_power())
+            .map(|f| f.naval_power_with(tpls))
             .sum()
     }
 
-    pub fn deploy_air_wing(&mut self, cid: usize, pid: usize) -> bool {
+    pub fn create_air_template(&mut self, cid: usize, frame: AirframeKind) -> Option<usize> {
+        let len = self.countries[cid].air_templates.len();
+        if len >= 6 {
+            self.push_log("Максимум 6 проектов самолётов!".to_string());
+            return None;
+        }
+        if self.countries[cid].army_xp < 10.0 {
+            self.push_log("Нужно 10 опыта для нового проекта самолёта!".to_string());
+            return None;
+        }
+        let name = format!("{} проект {}", frame.label(), len + 1);
+        let tpl = AirTemplate::new(
+            &name,
+            frame,
+            match frame {
+                AirframeKind::Biplane => AirWeapon::TwinMg,
+                AirframeKind::HeavyPlane => AirWeapon::LightBombs,
+                AirframeKind::Zeppelin => AirWeapon::HeavyBombs,
+            },
+            AirEngine::Inline150,
+            AirDefense::Canvas,
+        );
+        self.countries[cid].army_xp -= 10.0;
+        self.countries[cid].air_templates.push(tpl);
+        self.push_log(format!("Создан проект самолёта: {}", name));
+        Some(len)
+    }
+
+    pub fn cycle_air_module(&mut self, cid: usize, tpl_idx: usize, slot: u8) -> bool {
+        if tpl_idx >= self.countries[cid].air_templates.len() {
+            return false;
+        }
+        if self.countries[cid].army_xp < 5.0 {
+            self.push_log("Нужно 5 опыта для модернизации самолёта!".to_string());
+            return false;
+        }
+        let c = &mut self.countries[cid];
+        c.army_xp -= 5.0;
+        let t = &mut c.air_templates[tpl_idx];
+        match slot {
+            0 => t.frame = t.frame.next(),
+            1 => t.weapon = t.weapon.next(),
+            2 => t.engine = t.engine.next(),
+            _ => t.defense = t.defense.next(),
+        }
+        t.recompute();
+        true
+    }
+
+    pub fn deploy_air_wing_template(&mut self, cid: usize, pid: usize, tpl_idx: usize) -> bool {
         if self.provinces[pid].owner != cid {
             self.push_log("Авиазвено можно разместить только в своём регионе!".to_string());
             return false;
@@ -1636,19 +2234,35 @@ impl Sim {
             self.push_log(format!("{}: лимит аэродрома ({} зв.)", self.provinces[pid].name, self.provinces[pid].airbase));
             return false;
         }
-        if self.countries[cid].planes < 20.0 || self.countries[cid].manpower < 1.0 {
-            self.push_log("Нужно: 20 аэропланов и 1к люд.".to_string());
+        let idx = tpl_idx.min(self.countries[cid].air_templates.len().saturating_sub(1));
+        let (need_p, tname, default_mission) = {
+            let t = &self.countries[cid].air_templates[idx];
+            let m = if t.ground_attack > t.air_attack {
+                AirMission::CloseAirSupport
+            } else {
+                AirMission::AirSuperiority
+            };
+            (t.cost_planes, t.name.clone(), m)
+        };
+        if self.countries[cid].planes < need_p || self.countries[cid].manpower < 1.0 {
+            self.push_log(format!("Нужно: {:.0} аэропланов и 1к люд.", need_p));
             return false;
         }
-        self.countries[cid].planes -= 20.0;
+        self.countries[cid].planes -= need_p;
         self.countries[cid].manpower -= 1.0;
         self.air_wings.push(AirWing {
             owner: cid,
             province: pid,
-            mission: AirMission::AirSuperiority,
+            mission: default_mission,
+            template_idx: idx,
         });
-        self.push_log(format!("Развёрнуто авиазвено (20 сам.): {}", self.provinces[pid].name));
+        let pname = self.provinces[pid].name;
+        self.push_log(format!("Развёрнуто звено «{}» ({:.0} сам.): {}", tname, need_p, pname));
         true
+    }
+
+    pub fn deploy_air_wing(&mut self, cid: usize, pid: usize) -> bool {
+        self.deploy_air_wing_template(cid, pid, 0)
     }
 
     pub fn cycle_air_mission(&mut self, cid: usize, wing_idx: usize) {
@@ -1682,20 +2296,30 @@ impl Sim {
     pub fn air_support_for_province(&self, owner: usize, pid: usize) -> (f32, f32) {
         let mut cas = 0.0f32;
         let mut sup = 0.0f32;
+        let tpls = &self.countries[owner].air_templates;
         for w in &self.air_wings {
             if w.owner != owner || w.mission == AirMission::Standby {
                 continue;
             }
-            let in_range = w.province == pid || self.provinces[w.province].neighbors.contains(&pid);
+            let tpl = tpls.get(w.template_idx).or_else(|| tpls.first());
+            let range = tpl.map(|t| t.range).unwrap_or(1);
+            let mut in_range = w.province == pid || self.provinces[w.province].neighbors.contains(&pid);
+            if !in_range && range >= 2 {
+                in_range = self.provinces[w.province]
+                    .neighbors
+                    .iter()
+                    .any(|&mid| self.provinces[mid].neighbors.contains(&pid));
+            }
             if in_range {
+                let (ga, aa) = tpl.map(|t| (t.ground_attack, t.air_attack)).unwrap_or((10.0, 10.0));
                 match w.mission {
-                    AirMission::CloseAirSupport => cas += 0.14,
-                    AirMission::AirSuperiority => sup += 0.10,
+                    AirMission::CloseAirSupport => cas += (0.06 + ga * 0.008).min(0.26),
+                    AirMission::AirSuperiority => sup += (0.05 + aa * 0.006).min(0.20),
                     AirMission::Standby => {}
                 }
             }
         }
-        (cas.min(0.42), sup.min(0.30))
+        (cas.min(0.50), sup.min(0.36))
     }
 
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
@@ -2852,8 +3476,8 @@ impl Sim {
                     if !self.is_at_war(a, b) {
                         continue;
                     }
-                    let pa = self.fleets[i].naval_power();
-                    let pb = self.fleets[j].naval_power();
+                    let pa = self.fleets[i].naval_power_with(&self.countries[a].ship_templates);
+                    let pb = self.fleets[j].naval_power_with(&self.countries[b].ship_templates);
                     if pa > pb * 1.15 && self.fleets[j].destroyers > 0 {
                         dd_loss[j] = 1;
                     } else if pb > pa * 1.15 && self.fleets[i].destroyers > 0 {
@@ -2979,11 +3603,18 @@ impl Sim {
                 } else {
                     ShipKind::Destroyer
                 };
+                let tidx = if kind == ShipKind::Cruiser { 1 } else { 0 };
+                let cost = self.countries[cid]
+                    .ship_templates
+                    .get(tidx)
+                    .map(|t| t.cost)
+                    .unwrap_or_else(|| kind.cost());
                 self.countries[cid].naval_queue.push(NavalOrder {
                     kind,
+                    template_idx: tidx,
                     count: 1,
                     progress: 0.0,
-                    cost: kind.cost(),
+                    cost,
                 });
             }
         }

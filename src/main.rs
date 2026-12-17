@@ -436,6 +436,9 @@ struct GameState {
     editing_tpl: bool,
     designer_brush: DesignerBrush,
     rebase_wing_idx: Option<usize>,
+    nav_air_mode: u8, // 0 = Обзор, 1 = Конструктор кораблей, 2 = Конструктор самолётов
+    selected_ship_tpl: usize,
+    selected_air_tpl: usize,
 
     used_touch: bool,
     drag_start: Vec2,
@@ -725,6 +728,154 @@ fn draw_commander_portrait(x: f32, y: f32, w: f32, h: f32, accent: Color, is_mar
     }
 }
 
+fn draw_ship_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &ShipTemplate) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(16, 28, 42, 255));
+    // Чертёжная сетка HoI4
+    let grid_c = Color::from_rgba(38, 66, 92, 95);
+    for i in 1..8 {
+        let gx = x + w * (i as f32 / 8.0);
+        draw_line(gx, y, gx, y + h, 1.0, grid_c);
+    }
+    for j in 1..4 {
+        let gy = y + h * (j as f32 / 4.0);
+        draw_line(x, gy, x + w, gy, 1.0, grid_c);
+    }
+    let cy = y + h * 0.64;
+    let hull_col = Color::from_rgba(124, 152, 178, 255);
+    let deck_col = Color::from_rgba(164, 188, 210, 255);
+    let gun_col = Color::from_rgba(235, 198, 108, 255);
+
+    let (hl, hh) = match tpl.hull {
+        ShipKind::Destroyer => (w * 0.56, h * 0.14),
+        ShipKind::Cruiser => (w * 0.72, h * 0.18),
+        ShipKind::Battleship => (w * 0.84, h * 0.22),
+    };
+    let lx = x + (w - hl) * 0.5;
+    // Корпус и нос корабля
+    draw_rectangle(lx + hl * 0.08, cy, hl * 0.82, hh, hull_col);
+    draw_triangle(
+        vec2(lx + hl * 0.90, cy),
+        vec2(lx + hl, cy),
+        vec2(lx + hl * 0.90, cy + hh),
+        hull_col,
+    );
+    draw_triangle(
+        vec2(lx, cy + hh * 0.2),
+        vec2(lx + hl * 0.08, cy),
+        vec2(lx + hl * 0.08, cy + hh),
+        hull_col,
+    );
+    // Бронепояс
+    if tpl.armor != ShipArmor::Unarmored {
+        let ac = if tpl.armor == ShipArmor::DreadnoughtBelt {
+            Color::from_rgba(235, 168, 56, 255)
+        } else {
+            Color::from_rgba(120, 205, 225, 255)
+        };
+        draw_rectangle(lx + hl * 0.14, cy + hh * 0.45, hl * 0.68, hh * 0.35, ac);
+    }
+    // Надстройка и трубы (по мощности двигателя)
+    draw_rectangle(lx + hl * 0.34, cy - h * 0.20, hl * 0.26, h * 0.20, deck_col);
+    let funnels = match tpl.engine {
+        ShipEngine::SteamI => 1,
+        ShipEngine::TurbineII => 2,
+        ShipEngine::SuperTurbineIII => 3,
+    };
+    for fi in 0..funnels {
+        let fx = lx + hl * (0.37 + fi as f32 * 0.08);
+        draw_rectangle(fx, cy - h * 0.36, hl * 0.045, h * 0.17, Color::from_rgba(88, 102, 118, 255));
+    }
+    // Башни главного калибра
+    let turrets = match tpl.gun {
+        ShipGun::Light102 => 1,
+        ShipGun::Medium152 => 2,
+        ShipGun::Heavy305 => 3,
+    };
+    let positions = [0.74f32, 0.20f32, 0.62f32];
+    for ti in 0..turrets {
+        let tx = lx + hl * positions[ti];
+        draw_rectangle(tx, cy - h * 0.10, hl * 0.09, h * 0.10, gun_col);
+        let dir = if ti == 1 { -1.0 } else { 1.0 };
+        draw_line(tx + hl * 0.045, cy - h * 0.06, tx + hl * 0.045 + dir * hl * 0.11, cy - h * 0.11, 2.2, gun_col);
+    }
+    // Мачта с дальномером
+    if tpl.spec == ShipSpec::FireControl {
+        let mx = lx + hl * 0.58;
+        draw_line(mx, cy - h * 0.20, mx, cy - h * 0.46, 2.0, GOLD);
+        draw_line(mx - 8.0, cy - h * 0.40, mx + 8.0, cy - h * 0.40, 2.0, GOLD);
+    }
+    // Ватерлиния
+    draw_line(x + 4.0, cy + hh + 2.0, x + w - 4.0, cy + hh + 2.0, 2.0, Color::from_rgba(62, 152, 212, 180));
+    draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(74, 146, 198, 220));
+}
+
+fn draw_air_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &AirTemplate) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(20, 24, 42, 255));
+    let grid_c = Color::from_rgba(58, 66, 108, 95);
+    for i in 1..8 {
+        let gx = x + w * (i as f32 / 8.0);
+        draw_line(gx, y, gx, y + h, 1.0, grid_c);
+    }
+    for j in 1..4 {
+        let gy = y + h * (j as f32 / 4.0);
+        draw_line(x, gy, x + w, gy, 1.0, grid_c);
+    }
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.52;
+    let body_col = Color::from_rgba(182, 196, 216, 255);
+    let wing_col = Color::from_rgba(142, 174, 218, 255);
+    let wep_col = Color::from_rgba(242, 188, 72, 255);
+
+    match tpl.frame {
+        AirframeKind::Biplane => {
+            // Вид сверху биплана 1910 года
+            draw_rectangle(cx - w * 0.30, cy - h * 0.15, w * 0.60, h * 0.16, wing_col);
+            draw_rectangle(cx - w * 0.04, cy - h * 0.28, w * 0.08, h * 0.62, body_col);
+            draw_rectangle(cx - w * 0.14, cy + h * 0.24, w * 0.28, h * 0.10, wing_col);
+            draw_line(cx - w * 0.10, cy - h * 0.30, cx + w * 0.10, cy - h * 0.30, 2.5, GOLD);
+        }
+        AirframeKind::HeavyPlane => {
+            // Двухмоторный бомбардировщик (как «Илья Муромец»)
+            draw_rectangle(cx - w * 0.40, cy - h * 0.14, w * 0.80, h * 0.18, wing_col);
+            draw_rectangle(cx - w * 0.05, cy - h * 0.30, w * 0.10, h * 0.66, body_col);
+            draw_rectangle(cx - w * 0.18, cy + h * 0.26, w * 0.36, h * 0.10, wing_col);
+            // Два мотора на крыльях
+            draw_rectangle(cx - w * 0.20, cy - h * 0.22, w * 0.07, h * 0.20, Color::from_rgba(92, 102, 118, 255));
+            draw_rectangle(cx + w * 0.13, cy - h * 0.22, w * 0.07, h * 0.20, Color::from_rgba(92, 102, 118, 255));
+        }
+        AirframeKind::Zeppelin => {
+            // Жёсткий дирижабль «Цеппелин»
+            draw_rectangle(cx - w * 0.34, cy - h * 0.22, w * 0.68, h * 0.42, body_col);
+            draw_circle(cx - w * 0.34, cy - h * 0.01, h * 0.21, body_col);
+            draw_circle(cx + w * 0.34, cy - h * 0.01, h * 0.21, body_col);
+            draw_rectangle(cx - w * 0.14, cy + h * 0.20, w * 0.28, h * 0.12, Color::from_rgba(98, 112, 132, 255));
+            draw_triangle(
+                vec2(cx - w * 0.36, cy - h * 0.22),
+                vec2(cx - w * 0.22, cy - h * 0.22),
+                vec2(cx - w * 0.36, cy - h * 0.36),
+                wing_col,
+            );
+        }
+    }
+    // Значки вооружения
+    match tpl.weapon {
+        AirWeapon::SingleMg | AirWeapon::TwinMg => {
+            draw_line(cx - 5.0, cy - h * 0.28, cx - 5.0, cy - h * 0.42, 2.0, wep_col);
+            if tpl.weapon == AirWeapon::TwinMg {
+                draw_line(cx + 5.0, cy - h * 0.28, cx + 5.0, cy - h * 0.42, 2.0, wep_col);
+            }
+        }
+        AirWeapon::LightBombs | AirWeapon::HeavyBombs => {
+            let cnt = if tpl.weapon == AirWeapon::HeavyBombs { 3 } else { 2 };
+            for bi in 0..cnt {
+                let bx = cx - 14.0 + bi as f32 * 14.0;
+                draw_circle(bx, cy + h * 0.08, 4.0, wep_col);
+            }
+        }
+    }
+    draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(148, 122, 224, 220));
+}
+
 impl GameState {
     fn new(font: Option<Font>) -> Self {
         let mut sim = Sim::new();
@@ -757,6 +908,9 @@ impl GameState {
             editing_tpl: false,
             designer_brush: DesignerBrush::Bat(BattalionKind::Infantry),
             rebase_wing_idx: None,
+            nav_air_mode: 0,
+            selected_ship_tpl: 0,
+            selected_air_tpl: 0,
             used_touch: false,
             drag_start: Vec2::ZERO,
             drag_last: Vec2::ZERO,
@@ -813,7 +967,13 @@ impl GameState {
                 return true;
             }
         }
-        if self.started && self.active_tab == 4 && p.x <= 448.0 * s && p.y >= 82.0 * s && p.y <= 474.0 * s {
+        if self.started && self.active_tab == 4 {
+            let max_w = if self.nav_air_mode > 0 { 544.0 * s } else { 448.0 * s };
+            if p.x <= max_w && p.y >= 82.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
+        }
+        if false {
             return true;
         }
         if p.x >= sw - 54.0 * s && p.y >= 54.0 * s && p.y <= 146.0 * s {
@@ -2559,190 +2719,440 @@ impl GameState {
                     }
                 }
             }
-            // ===== ВКЛАДКА 4: ФЛОТ И АВИАЦИЯ =====
+            // ===== ВКЛАДКА 4: ФЛОТ, АВИАЦИЯ И КОНСТРУКТОРЫ HoI4 =====
             else if self.active_tab == 4 {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
-                let dw = 434.0 * s;
+                let dw = if self.nav_air_mode > 0 { 530.0 * s } else { 434.0 * s };
                 let dh = 384.0 * s;
-                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 245));
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 246));
                 draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
 
                 let nav_sup = self.sim.country_naval_supremacy(self.player);
-                draw_txt("ФЛОТ И АВИАЦИЯ", dx + 10.0 * s, dy + 20.0 * s, 15.0 * s, GOLD, font);
-                draw_txt(&format!("Мор. мощь: {:.0}  |  Верфи: {}", nav_sup, docks_f), dx + 190.0 * s, dy + 20.0 * s, 12.2 * s, Color::from_rgba(90, 225, 215, 255), font);
-                if ui_button(dx + dw - 34.0 * s, dy + 5.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
+                let axp = self.sim.countries[self.player].army_xp;
+                draw_txt("ФЛОТ И АВИАЦИЯ", dx + 10.0 * s, dy + 19.0 * s, 14.5 * s, GOLD, font);
+                draw_txt(
+                    &format!("Мощь:{:.0} | Верфи:{} | Опыт:{:.0}", nav_sup, docks_f, axp),
+                    dx + 165.0 * s,
+                    dy + 19.0 * s,
+                    11.8 * s,
+                    Color::from_rgba(90, 225, 215, 255),
+                    font,
+                );
+                if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
                     self.active_tab = 0;
                     self.rebase_wing_idx = None;
                     ui_hit = true;
                 }
 
-                draw_txt("ВЕРФИ: ЗАЛОЖИТЬ КОРАБЛЬ", dx + 10.0 * s, dy + 38.0 * s, 12.2 * s, GOLD, font);
-                let ships = [ShipKind::Destroyer, ShipKind::Cruiser, ShipKind::Battleship];
-                for (si, sk) in ships.iter().enumerate() {
-                    let bx = dx + 8.0 * s + si as f32 * 140.0 * s;
-                    if ui_button(bx, dy + 44.0 * s, 136.0 * s, 28.0 * s, &format!("+ {} ({:.0})", sk.label(), sk.cost()), false, s, tap, font) {
-                        self.sim.queue_ship(self.player, *sk);
-                        ui_hit = true;
-                    }
+                // 3 подвкладки: ОБЗОР | КОНСТР. ФЛОТА | КОНСТР. АВИА
+                let sub_w = (dw - 24.0 * s) / 3.0;
+                if ui_button(dx + 8.0 * s, dy + 28.0 * s, sub_w, 24.0 * s, "ОБЗОР ФЛОТ/АВИА", self.nav_air_mode == 0, s, tap, font) {
+                    self.nav_air_mode = 0;
+                    ui_hit = true;
+                }
+                if ui_button(dx + 12.0 * s + sub_w, dy + 28.0 * s, sub_w, 24.0 * s, "КОНСТР. КОРАБЛЕЙ", self.nav_air_mode == 1, s, tap, font) {
+                    self.nav_air_mode = 1;
+                    self.rebase_wing_idx = None;
+                    ui_hit = true;
+                }
+                if ui_button(dx + 16.0 * s + sub_w * 2.0, dy + 28.0 * s, sub_w, 24.0 * s, "КОНСТР. САМОЛЁТОВ", self.nav_air_mode == 2, s, tap, font) {
+                    self.nav_air_mode = 2;
+                    self.rebase_wing_idx = None;
+                    ui_hit = true;
                 }
 
-                let first_ship_info = self.sim.countries[self.player]
-                    .naval_queue
-                    .first()
-                    .map(|sh_ord| (sh_ord.kind.label(), sh_ord.count, sh_ord.progress, sh_ord.cost));
-                if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
-                    let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
-                    draw_txt(
-                        &format!("Строится: {} x{} ({:.0}%)", sh_lbl, sh_cnt, pct),
-                        dx + 10.0 * s,
-                        dy + 88.0 * s,
-                        11.8 * s,
-                        WHITE,
-                        font,
-                    );
-                    draw_rectangle(dx + 10.0 * s, dy + 93.0 * s, 376.0 * s, 9.0 * s, Color::from_rgba(38, 44, 54, 255));
-                    draw_rectangle(dx + 10.0 * s, dy + 93.0 * s, 376.0 * s * (pct / 100.0), 9.0 * s, Color::from_rgba(46, 214, 198, 255));
-                    if ui_button(dx + 392.0 * s, dy + 78.0 * s, 28.0 * s, 24.0 * s, "X", false, s, tap, font) {
-                        self.sim.cancel_ship(self.player, 0);
-                        ui_hit = true;
+                if self.nav_air_mode == 0 {
+                    // ----- РЕЖИМ 0: ОБЗОР ФЛОТА И АВИАЦИИ -----
+                    draw_txt("ВЕРФИ: ЗАЛОЖИТЬ КОРАБЛЬ ПО ПРОЕКТУ", dx + 10.0 * s, dy + 68.0 * s, 11.8 * s, GOLD, font);
+                    let st_len = self.sim.countries[self.player].ship_templates.len();
+                    let show_ships = st_len.min(3);
+                    let btn_w = (dw - 24.0 * s) / show_ships.max(1) as f32;
+                    for si in 0..show_ships {
+                        let (sname, scost) = {
+                            let st = &self.sim.countries[self.player].ship_templates[si];
+                            (short_name(&st.name, 11), st.cost)
+                        };
+                        let bx = dx + 8.0 * s + si as f32 * (btn_w + 4.0 * s);
+                        if ui_button(bx, dy + 74.0 * s, btn_w, 26.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
+                            self.sim.queue_ship_template(self.player, si);
+                            ui_hit = true;
+                        }
                     }
-                } else {
-                    draw_txt("Верфи свободны — заложите эсминец, крейсер или дредноут.", dx + 10.0 * s, dy + 90.0 * s, 11.5 * s, GRAY, font);
-                }
 
-                draw_line(dx + 8.0 * s, dy + 108.0 * s, dx + dw - 8.0 * s, dy + 108.0 * s, 1.0 * s, DARKGRAY);
-                draw_txt("ЭСКАДРЫ ВМФ", dx + 10.0 * s, dy + 123.0 * s, 12.2 * s, GOLD, font);
-                let player_fleets: Vec<(usize, String, u32, u32, u32, bool)> = self
-                    .sim
-                    .fleets
-                    .iter()
-                    .filter(|f| f.owner == self.player)
-                    .enumerate()
-                    .map(|(i, f)| {
-                        (
-                            i,
-                            short_name(self.sim.provinces[f.port_province].name, 16),
-                            f.destroyers,
-                            f.cruisers,
-                            f.battleships,
-                            f.patrol_active,
-                        )
-                    })
-                    .collect();
-                if player_fleets.is_empty() {
-                    draw_txt("Нет боевых кораблей. Постройте верфь у моря и заложите флот.", dx + 10.0 * s, dy + 142.0 * s, 11.5 * s, GRAY, font);
-                } else {
-                    let mut toggle_f = None;
-                    for (row_i, (fi, port_n, dd, ca, bb, active)) in player_fleets.iter().take(2).enumerate() {
-                        let ry = dy + 130.0 * s + row_i as f32 * 34.0 * s;
-                        draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 30.0 * s, Color::from_rgba(26, 32, 42, 235));
+                    let first_ship_info = self.sim.countries[self.player]
+                        .naval_queue
+                        .first()
+                        .map(|sh_ord| {
+                            let nm = self.sim.countries[self.player]
+                                .ship_templates
+                                .get(sh_ord.template_idx)
+                                .map(|t| t.name.clone())
+                                .unwrap_or_else(|| sh_ord.kind.label().to_string());
+                            (nm, sh_ord.count, sh_ord.progress, sh_ord.cost)
+                        });
+                    if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
+                        let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
                         draw_txt(
-                            &format!("Порт {}: {} ЭСМ, {} КР, {} ЛК", port_n, dd, ca, bb),
-                            dx + 14.0 * s,
-                            ry + 20.0 * s,
+                            &format!("Строится: {} x{} ({:.0}%)", short_name(&sh_lbl, 22), sh_cnt, pct),
+                            dx + 10.0 * s,
+                            dy + 115.0 * s,
                             11.5 * s,
                             WHITE,
                             font,
                         );
-                        if ui_button(
-                            dx + 314.0 * s,
-                            ry + 3.0 * s,
-                            104.0 * s,
-                            24.0 * s,
-                            if *active { "ПАТРУЛЬ" } else { "В ПОРТУ" },
-                            *active,
-                            s,
-                            tap,
-                            font,
-                        ) {
-                            toggle_f = Some(*fi);
+                        draw_rectangle(dx + 10.0 * s, dy + 120.0 * s, 376.0 * s, 9.0 * s, Color::from_rgba(38, 44, 54, 255));
+                        draw_rectangle(dx + 10.0 * s, dy + 120.0 * s, 376.0 * s * (pct / 100.0), 9.0 * s, Color::from_rgba(46, 214, 198, 255));
+                        if ui_button(dx + 392.0 * s, dy + 105.0 * s, 28.0 * s, 24.0 * s, "X", false, s, tap, font) {
+                            self.sim.cancel_ship(self.player, 0);
                             ui_hit = true;
                         }
-                    }
-                    if let Some(fi) = toggle_f {
-                        self.sim.toggle_fleet_patrol(self.player, fi);
-                    }
-                }
-
-                draw_line(dx + 8.0 * s, dy + 204.0 * s, dx + dw - 8.0 * s, dy + 204.0 * s, 1.0 * s, DARKGRAY);
-                let planes_stock = self.sim.countries[self.player].planes;
-                draw_txt(
-                    &format!("АВИАЦИЯ (На складе: {:.0} аэропланов)", planes_stock),
-                    dx + 10.0 * s,
-                    dy + 219.0 * s,
-                    12.2 * s,
-                    GOLD,
-                    font,
-                );
-                let air_target = self
-                    .selected_prov
-                    .filter(|&pid| self.sim.provinces[pid].owner == self.player && self.sim.provinces[pid].airbase > 0)
-                    .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player && p.airbase > 0));
-                let air_tname = air_target
-                    .map(|pid| short_name(self.sim.provinces[pid].name, 16))
-                    .unwrap_or_else(|| "нет аэродрома".to_string());
-                if ui_button(
-                    dx + 8.0 * s,
-                    dy + 226.0 * s,
-                    dw - 16.0 * s,
-                    28.0 * s,
-                    &format!("+ АВИАЗВЕНО (20 сам.) -> {}", air_tname),
-                    false,
-                    s,
-                    tap,
-                    font,
-                ) {
-                    if let Some(pid) = air_target {
-                        self.sim.deploy_air_wing(self.player, pid);
                     } else {
-                        self.sim.push_log("Сначала постройте аэродром в любом своём регионе!".to_string());
+                        draw_txt("Верфи свободны — заложите корабль или создайте проект во вкладке выше.", dx + 10.0 * s, dy + 117.0 * s, 11.0 * s, GRAY, font);
                     }
-                    ui_hit = true;
-                }
 
-                if self.rebase_wing_idx.is_some() {
-                    draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 269.0 * s, 11.2 * s, Color::from_rgba(195, 155, 255, 255), font);
-                }
+                    draw_line(dx + 8.0 * s, dy + 135.0 * s, dx + dw - 8.0 * s, dy + 135.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt("ЭСКАДРЫ ВМФ", dx + 10.0 * s, dy + 149.0 * s, 11.8 * s, GOLD, font);
+                    let player_fleets: Vec<(usize, String, u32, u32, u32, bool)> = self
+                        .sim
+                        .fleets
+                        .iter()
+                        .filter(|f| f.owner == self.player)
+                        .enumerate()
+                        .map(|(i, f)| {
+                            (
+                                i,
+                                short_name(self.sim.provinces[f.port_province].name, 16),
+                                f.destroyers,
+                                f.cruisers,
+                                f.battleships,
+                                f.patrol_active,
+                            )
+                        })
+                        .collect();
+                    if player_fleets.is_empty() {
+                        draw_txt("Нет боевых кораблей. Постройте верфь у моря и заложите флот.", dx + 10.0 * s, dy + 168.0 * s, 11.2 * s, GRAY, font);
+                    } else {
+                        let mut toggle_f = None;
+                        for (row_i, (fi, port_n, dd, ca, bb, active)) in player_fleets.iter().take(2).enumerate() {
+                            let ry = dy + 155.0 * s + row_i as f32 * 32.0 * s;
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 28.0 * s, Color::from_rgba(26, 32, 42, 235));
+                            draw_txt(
+                                &format!("Порт {}: {} ЭСМ, {} КР, {} ЛК", port_n, dd, ca, bb),
+                                dx + 14.0 * s,
+                                ry + 18.0 * s,
+                                11.3 * s,
+                                WHITE,
+                                font,
+                            );
+                            if ui_button(
+                                dx + 314.0 * s,
+                                ry + 2.0 * s,
+                                104.0 * s,
+                                24.0 * s,
+                                if *active { "ПАТРУЛЬ" } else { "В ПОРТУ" },
+                                *active,
+                                s,
+                                tap,
+                                font,
+                            ) {
+                                toggle_f = Some(*fi);
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(fi) = toggle_f {
+                            self.sim.toggle_fleet_patrol(self.player, fi);
+                        }
+                    }
 
-                let player_wings: Vec<(usize, String, AirMission)> = self
-                    .sim
-                    .air_wings
-                    .iter()
-                    .filter(|w| w.owner == self.player)
-                    .enumerate()
-                    .map(|(i, w)| (i, short_name(self.sim.provinces[w.province].name, 16), w.mission))
-                    .collect();
-                if player_wings.is_empty() {
-                    draw_txt("Нет развёрнутых авиазвеньев.", dx + 10.0 * s, dy + 286.0 * s, 11.5 * s, GRAY, font);
+                    draw_line(dx + 8.0 * s, dy + 224.0 * s, dx + dw - 8.0 * s, dy + 224.0 * s, 1.0 * s, DARKGRAY);
+                    let planes_stock = self.sim.countries[self.player].planes;
+                    let at_len = self.sim.countries[self.player].air_templates.len();
+                    if self.selected_air_tpl >= at_len {
+                        self.selected_air_tpl = 0;
+                    }
+                    let (at_name, at_cost) = {
+                        let t = &self.sim.countries[self.player].air_templates[self.selected_air_tpl];
+                        (short_name(&t.name, 16), t.cost_planes)
+                    };
+                    draw_txt(
+                        &format!("АВИАЦИЯ (Склад: {:.0} сам.) | Проект: {}", planes_stock, at_name),
+                        dx + 10.0 * s,
+                        dy + 238.0 * s,
+                        11.6 * s,
+                        GOLD,
+                        font,
+                    );
+                    let air_target = self
+                        .selected_prov
+                        .filter(|&pid| self.sim.provinces[pid].owner == self.player && self.sim.provinces[pid].airbase > 0)
+                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player && p.airbase > 0));
+                    let air_tname = air_target
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 14))
+                        .unwrap_or_else(|| "нет аэродр.".to_string());
+                    if ui_button(
+                        dx + 8.0 * s,
+                        dy + 244.0 * s,
+                        dw - 16.0 * s,
+                        26.0 * s,
+                        &format!("+ ЗВЕНО «{}» ({:.0} сам.) -> {}", at_name, at_cost, air_tname),
+                        false,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        if let Some(pid) = air_target {
+                            self.sim.deploy_air_wing_template(self.player, pid, self.selected_air_tpl);
+                        } else {
+                            self.sim.push_log("Сначала постройте аэродром в любом своём регионе!".to_string());
+                        }
+                        ui_hit = true;
+                    }
+
+                    if self.rebase_wing_idx.is_some() {
+                        draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 283.0 * s, 10.8 * s, Color::from_rgba(195, 155, 255, 255), font);
+                    }
+
+                    let player_wings: Vec<(usize, String, AirMission, String)> = self
+                        .sim
+                        .air_wings
+                        .iter()
+                        .filter(|w| w.owner == self.player)
+                        .enumerate()
+                        .map(|(i, w)| {
+                            let tn = self.sim.countries[self.player]
+                                .air_templates
+                                .get(w.template_idx)
+                                .map(|t| short_name(&t.name, 10))
+                                .unwrap_or_else(|| "Биплан".to_string());
+                            (i, short_name(self.sim.provinces[w.province].name, 11), w.mission, tn)
+                        })
+                        .collect();
+                    if player_wings.is_empty() {
+                        draw_txt("Нет развёрнутых авиазвеньев.", dx + 10.0 * s, dy + 298.0 * s, 11.2 * s, GRAY, font);
+                    } else {
+                        let mut cycle_w = None;
+                        for (row_i, (wi, base_n, mission, tn)) in player_wings.iter().take(3).enumerate() {
+                            let ry = dy + 288.0 * s + row_i as f32 * 30.0 * s;
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 27.0 * s, Color::from_rgba(26, 32, 42, 235));
+                            draw_txt(&format!("{} ({})", tn, base_n), dx + 14.0 * s, ry + 18.0 * s, 11.0 * s, WHITE, font);
+                            if ui_button(
+                                dx + 228.0 * s,
+                                ry + 2.0 * s,
+                                104.0 * s,
+                                23.0 * s,
+                                mission.label(),
+                                *mission != AirMission::Standby,
+                                s,
+                                tap,
+                                font,
+                            ) {
+                                cycle_w = Some(*wi);
+                                ui_hit = true;
+                            }
+                            let is_reb = self.rebase_wing_idx == Some(*wi);
+                            if ui_button(dx + 336.0 * s, ry + 2.0 * s, 82.0 * s, 23.0 * s, "БАЗА", is_reb, s, tap, font) {
+                                self.rebase_wing_idx = if is_reb { None } else { Some(*wi) };
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(wi) = cycle_w {
+                            self.sim.cycle_air_mission(self.player, wi);
+                        }
+                    }
+                } else if self.nav_air_mode == 1 {
+                    // ----- РЕЖИМ 1: КОНСТРУКТОР КОРАБЛЕЙ HoI4 (MAN THE GUNS) -----
+                    let st_len = self.sim.countries[self.player].ship_templates.len();
+                    if self.selected_ship_tpl >= st_len {
+                        self.selected_ship_tpl = 0;
+                    }
+                    let tab_w = ((dw - 102.0 * s) / st_len.max(1) as f32).min(126.0 * s);
+                    for ti in 0..st_len {
+                        let tname = short_name(&self.sim.countries[self.player].ship_templates[ti].name, 11);
+                        let bx = dx + 8.0 * s + ti as f32 * (tab_w + 4.0 * s);
+                        if ui_button(bx, dy + 58.0 * s, tab_w, 24.0 * s, &tname, self.selected_ship_tpl == ti, s, tap, font) {
+                            self.selected_ship_tpl = ti;
+                            ui_hit = true;
+                        }
+                    }
+                    if ui_button(dx + dw - 88.0 * s, dy + 58.0 * s, 80.0 * s, 24.0 * s, "+ ПРОЕКТ", false, s, tap, font) {
+                        if let Some(ni) = self.sim.create_ship_template(self.player, ShipKind::Cruiser) {
+                            self.selected_ship_tpl = ni;
+                        }
+                        ui_hit = true;
+                    }
+
+                    let st_snap = self.sim.countries[self.player].ship_templates[self.selected_ship_tpl].clone();
+                    // Чертёж корабля
+                    draw_ship_blueprint(dx + 10.0 * s, dy + 88.0 * s, 326.0 * s, 96.0 * s, &st_snap);
+
+                    // 6 кликабельных слотов модулей (как в HoI4 Man the Guns)
+                    let slots: [(u8, &str, &str); 6] = [
+                        (0, "КОРПУС", st_snap.hull.label()),
+                        (1, "ГЛ. КАЛИБР", st_snap.gun.label()),
+                        (2, "ДОП. ОРУЖ.", st_snap.aux.label()),
+                        (3, "БРОНЕПОЯС", st_snap.armor.label()),
+                        (4, "ДВИГАТЕЛЬ", st_snap.engine.label()),
+                        (5, "СПЕЦ. МОДУЛЬ", st_snap.spec.label()),
+                    ];
+                    let mut mod_click: Option<u8> = None;
+                    for (idx, (slot_id, title, val)) in slots.iter().enumerate() {
+                        let col_i = idx % 3;
+                        let row_i = idx / 3;
+                        let sx = dx + 10.0 * s + col_i as f32 * 110.0 * s;
+                        let sy = dy + 190.0 * s + row_i as f32 * 64.0 * s;
+                        let sw_b = 106.0 * s;
+                        let sh_b = 58.0 * s;
+                        let clicked = tap
+                            .map(|p| p.x >= sx && p.x <= sx + sw_b && p.y >= sy && p.y <= sy + sh_b)
+                            .unwrap_or(false);
+                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(24, 34, 46, 244));
+                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(32, 52, 72, 245));
+                        draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(72, 164, 198, 235));
+                        draw_txt(title, sx + 5.0 * s, sy + 12.0 * s, 9.6 * s, Color::from_rgba(125, 224, 240, 255), font);
+                        draw_txt(val, sx + 5.0 * s, sy + 35.0 * s, 11.2 * s, WHITE, font);
+                        draw_txt("Сменить (5 оп.)", sx + 5.0 * s, sy + 52.0 * s, 9.0 * s, GOLD, font);
+                        if clicked {
+                            mod_click = Some(*slot_id);
+                            ui_hit = true;
+                        }
+                    }
+                    if let Some(sid) = mod_click {
+                        self.sim.cycle_ship_module(self.player, self.selected_ship_tpl, sid);
+                    }
+
+                    // Правая карточка характеристик корабля
+                    let st_now = &self.sim.countries[self.player].ship_templates[self.selected_ship_tpl];
+                    let rx0 = dx + 344.0 * s;
+                    let ry0 = dy + 88.0 * s;
+                    let rw0 = dw - 354.0 * s;
+                    draw_rectangle(rx0, ry0, rw0, 224.0 * s, Color::from_rgba(22, 30, 42, 242));
+                    draw_rectangle_lines(rx0, ry0, rw0, 224.0 * s, 1.1 * s, Color::from_rgba(46, 214, 198, 220));
+                    draw_txt(&short_name(&st_now.name, 16), rx0 + 8.0 * s, ry0 + 18.0 * s, 12.5 * s, GOLD, font);
+                    draw_txt(&format!("Огневая мощь: {:.1}", st_now.power), rx0 + 8.0 * s, ry0 + 42.0 * s, 12.0 * s, Color::from_rgba(245, 195, 90, 255), font);
+                    draw_txt(&format!("Броня / Жив.: {:.0}", st_now.armor_val), rx0 + 8.0 * s, ry0 + 62.0 * s, 12.0 * s, Color::from_rgba(120, 235, 160, 255), font);
+                    draw_txt(&format!("Скорость: {:.1} узл.", st_now.speed), rx0 + 8.0 * s, ry0 + 82.0 * s, 12.0 * s, Color::from_rgba(110, 225, 245, 255), font);
+                    draw_line(rx0 + 6.0 * s, ry0 + 96.0 * s, rx0 + rw0 - 6.0 * s, ry0 + 96.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt(&format!("Цена верфи: {:.0}", st_now.cost), rx0 + 8.0 * s, ry0 + 116.0 * s, 11.8 * s, WHITE, font);
+                    draw_txt(&format!("Экипаж: {:.1}к люд.", st_now.manpower), rx0 + 8.0 * s, ry0 + 136.0 * s, 11.5 * s, LIGHTGRAY, font);
+                    draw_txt("Улучшение проекта", rx0 + 8.0 * s, ry0 + 168.0 * s, 10.2 * s, GRAY, font);
+                    draw_txt("усиливает весь ваш", rx0 + 8.0 * s, ry0 + 183.0 * s, 10.2 * s, GRAY, font);
+                    draw_txt("флот этого класса!", rx0 + 8.0 * s, ry0 + 198.0 * s, 10.2 * s, Color::from_rgba(120, 235, 225, 255), font);
+
+                    if ui_button(
+                        dx + 10.0 * s,
+                        dy + 324.0 * s,
+                        dw - 20.0 * s,
+                        46.0 * s,
+                        &format!("ЗАЛОЖИТЬ НА ВЕРФЬ: {} (цена {:.0})", st_now.name, st_now.cost),
+                        true,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        self.sim.queue_ship_template(self.player, self.selected_ship_tpl);
+                        ui_hit = true;
+                    }
                 } else {
-                    let mut cycle_w = None;
-                    for (row_i, (wi, base_n, mission)) in player_wings.iter().take(3).enumerate() {
-                        let ry = dy + 276.0 * s + row_i as f32 * 34.0 * s;
-                        draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 30.0 * s, Color::from_rgba(26, 32, 42, 235));
-                        draw_txt(&format!("Звено #{}: {}", wi + 1, base_n), dx + 14.0 * s, ry + 20.0 * s, 11.5 * s, WHITE, font);
-                        if ui_button(
-                            dx + 228.0 * s,
-                            ry + 3.0 * s,
-                            104.0 * s,
-                            24.0 * s,
-                            mission.label(),
-                            *mission != AirMission::Standby,
-                            s,
-                            tap,
-                            font,
-                        ) {
-                            cycle_w = Some(*wi);
-                            ui_hit = true;
-                        }
-                        let is_reb = self.rebase_wing_idx == Some(*wi);
-                        if ui_button(dx + 336.0 * s, ry + 3.0 * s, 82.0 * s, 24.0 * s, "БАЗА", is_reb, s, tap, font) {
-                            self.rebase_wing_idx = if is_reb { None } else { Some(*wi) };
+                    // ----- РЕЖИМ 2: КОНСТРУКТОР САМОЛЁТОВ HoI4 (BY BLOOD ALONE) -----
+                    let at_len = self.sim.countries[self.player].air_templates.len();
+                    if self.selected_air_tpl >= at_len {
+                        self.selected_air_tpl = 0;
+                    }
+                    let tab_w = ((dw - 102.0 * s) / at_len.max(1) as f32).min(126.0 * s);
+                    for ti in 0..at_len {
+                        let tname = short_name(&self.sim.countries[self.player].air_templates[ti].name, 11);
+                        let bx = dx + 8.0 * s + ti as f32 * (tab_w + 4.0 * s);
+                        if ui_button(bx, dy + 58.0 * s, tab_w, 24.0 * s, &tname, self.selected_air_tpl == ti, s, tap, font) {
+                            self.selected_air_tpl = ti;
                             ui_hit = true;
                         }
                     }
-                    if let Some(wi) = cycle_w {
-                        self.sim.cycle_air_mission(self.player, wi);
+                    if ui_button(dx + dw - 88.0 * s, dy + 58.0 * s, 80.0 * s, 24.0 * s, "+ ПРОЕКТ", false, s, tap, font) {
+                        if let Some(ni) = self.sim.create_air_template(self.player, AirframeKind::Biplane) {
+                            self.selected_air_tpl = ni;
+                        }
+                        ui_hit = true;
+                    }
+
+                    let at_snap = self.sim.countries[self.player].air_templates[self.selected_air_tpl].clone();
+                    draw_air_blueprint(dx + 10.0 * s, dy + 88.0 * s, 326.0 * s, 102.0 * s, &at_snap);
+
+                    // 4 кликабельных слота модулей самолёта
+                    let slots: [(u8, &str, &str); 4] = [
+                        (0, "ПЛАНЕР", at_snap.frame.label()),
+                        (1, "ВООРУЖЕНИЕ", at_snap.weapon.label()),
+                        (2, "ДВИГАТЕЛЬ", at_snap.engine.label()),
+                        (3, "ЗАЩИТА / БАКИ", at_snap.defense.label()),
+                    ];
+                    let mut mod_click: Option<u8> = None;
+                    for (idx, (slot_id, title, val)) in slots.iter().enumerate() {
+                        let col_i = idx % 2;
+                        let row_i = idx / 2;
+                        let sx = dx + 10.0 * s + col_i as f32 * 165.0 * s;
+                        let sy = dy + 196.0 * s + row_i as f32 * 60.0 * s;
+                        let sw_b = 161.0 * s;
+                        let sh_b = 54.0 * s;
+                        let clicked = tap
+                            .map(|p| p.x >= sx && p.x <= sx + sw_b && p.y >= sy && p.y <= sy + sh_b)
+                            .unwrap_or(false);
+                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(26, 26, 44, 244));
+                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(46, 38, 76, 245));
+                        draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(176, 134, 242, 235));
+                        draw_txt(title, sx + 6.0 * s, sy + 12.0 * s, 9.8 * s, Color::from_rgba(208, 178, 255, 255), font);
+                        draw_txt(val, sx + 6.0 * s, sy + 33.0 * s, 11.8 * s, WHITE, font);
+                        draw_txt("Нажмите (5 оп.)", sx + 6.0 * s, sy + 49.0 * s, 9.2 * s, GOLD, font);
+                        if clicked {
+                            mod_click = Some(*slot_id);
+                            ui_hit = true;
+                        }
+                    }
+                    if let Some(sid) = mod_click {
+                        self.sim.cycle_air_module(self.player, self.selected_air_tpl, sid);
+                    }
+
+                    // Правая карточка характеристик самолёта
+                    let at_now = &self.sim.countries[self.player].air_templates[self.selected_air_tpl];
+                    let rx0 = dx + 344.0 * s;
+                    let ry0 = dy + 88.0 * s;
+                    let rw0 = dw - 354.0 * s;
+                    draw_rectangle(rx0, ry0, rw0, 224.0 * s, Color::from_rgba(24, 24, 42, 242));
+                    draw_rectangle_lines(rx0, ry0, rw0, 224.0 * s, 1.1 * s, Color::from_rgba(186, 138, 248, 220));
+                    draw_txt(&short_name(&at_now.name, 16), rx0 + 8.0 * s, ry0 + 18.0 * s, 12.5 * s, GOLD, font);
+                    draw_txt(&format!("Возд. атака: {:.0}", at_now.air_attack), rx0 + 8.0 * s, ry0 + 42.0 * s, 12.0 * s, Color::from_rgba(110, 225, 245, 255), font);
+                    draw_txt(&format!("Штурмовка: {:.0}", at_now.ground_attack), rx0 + 8.0 * s, ry0 + 62.0 * s, 12.0 * s, Color::from_rgba(245, 195, 90, 255), font);
+                    draw_txt(&format!("Манёврен.: {:.0}", at_now.agility), rx0 + 8.0 * s, ry0 + 82.0 * s, 12.0 * s, Color::from_rgba(130, 235, 155, 255), font);
+                    draw_txt(&format!("Радиус: {} пров.", at_now.range), rx0 + 8.0 * s, ry0 + 102.0 * s, 12.0 * s, Color::from_rgba(215, 175, 255, 255), font);
+                    draw_line(rx0 + 6.0 * s, ry0 + 116.0 * s, rx0 + rw0 - 6.0 * s, ry0 + 116.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt(&format!("На звено: {:.0} сам.", at_now.cost_planes), rx0 + 8.0 * s, ry0 + 136.0 * s, 11.8 * s, WHITE, font);
+                    draw_txt(&format!("Склад: {:.0} сам.", self.sim.countries[self.player].planes), rx0 + 8.0 * s, ry0 + 156.0 * s, 11.5 * s, LIGHTGRAY, font);
+                    draw_txt("Радиус 2 достаёт", rx0 + 8.0 * s, ry0 + 184.0 * s, 10.2 * s, GRAY, font);
+                    draw_txt("через 2 провинции!", rx0 + 8.0 * s, ry0 + 199.0 * s, 10.2 * s, Color::from_rgba(205, 165, 255, 255), font);
+
+                    let air_target = self
+                        .selected_prov
+                        .filter(|&pid| self.sim.provinces[pid].owner == self.player && self.sim.provinces[pid].airbase > 0)
+                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player && p.airbase > 0));
+                    let air_tname = air_target
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 14))
+                        .unwrap_or_else(|| "нет аэродрома".to_string());
+                    if ui_button(
+                        dx + 10.0 * s,
+                        dy + 324.0 * s,
+                        dw - 20.0 * s,
+                        46.0 * s,
+                        &format!("РАЗВЕРНУТЬ ЗВЕНО ({:.0} сам.) -> {}", at_now.cost_planes, air_tname),
+                        true,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        if let Some(pid) = air_target {
+                            self.sim.deploy_air_wing_template(self.player, pid, self.selected_air_tpl);
+                        } else {
+                            self.sim.push_log("Сначала постройте аэродром в любом своём регионе!".to_string());
+                        }
+                        ui_hit = true;
                     }
                 }
             }
