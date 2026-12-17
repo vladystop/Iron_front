@@ -2707,7 +2707,7 @@ impl Sim {
             gname_opt = Some(a.general_name.clone());
         }
         if let Some(gname) = gname_opt {
-            if let Some((mname, _, _)) = fm_front {
+            if let Some((mname, _, _, _, _)) = fm_front {
                 self.push_log(format!("Ген. {} включён в группу фельдмаршала {}.", gname, mname));
             } else {
                 self.push_log(format!("Ген. {} выведен из группы армий.", gname));
@@ -3163,7 +3163,7 @@ impl Sim {
             let at_war = self.is_at_war(owner, enemy);
 
             let mut is_border = vec![false; num_p];
-            for &bp in &border {
+            for &bp in border {
                 is_border[bp] = true;
             }
 
@@ -3577,7 +3577,7 @@ impl Sim {
 
         for cid in 0..num_c {
             self.clamp_prod_lines(cid);
-            let (civ, mil) = self.country_factories(cid);
+            let (_civ, _mil) = self.country_factories(cid);
             let docks = self.country_dockyards(cid);
             let eff_mp_base: f32 = self
                 .provinces
