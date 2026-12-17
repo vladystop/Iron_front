@@ -4381,7 +4381,7 @@ impl Sim {
             .filter(|&(_, orig, occ)| (orig == a && occ == b) || (orig == b && occ == a))
             .collect();
         let mut flipped = Vec::new();
-        for (pid, orig, occ) in to_restore {
+        for (pid, orig, _occ) in to_restore {
             let cur_o = self.provinces[pid].owner;
             if cur_o != orig {
                 self.provinces[pid].owner = orig;

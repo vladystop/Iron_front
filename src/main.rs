@@ -3011,7 +3011,7 @@ impl GameState {
 
             // ===== КОМПАКТНАЯ НИЖНЯЯ ПАНЕЛЬ КОМАНДОВАНИЯ HoI4 (СВОРАЧИВАЕМЫЕ ФЕЛЬДМАРШАЛЫ) =====
             {
-                let cmd_tap = if self.active_tab != 0 || self.sim.peace_conf.is_some() { None } else { cmd_tap };
+                let cmd_tap = if self.active_tab != 0 || self.sim.peace_conf.is_some() { None } else { tap };
                 let (bar_x, bar_w) = self.commander_bar_rect(sw, s);
                 let bar_r = bar_x + bar_w;
                 let bar_y = sh - 66.0 * s;
