@@ -96,8 +96,14 @@ jobs:
           def patch_activity(m):
               tag = m.group(0)
               if 'android:exported=' in tag:
-                  return re.sub(r'android:exported="[^"]*"', 'android:exported="true"', tag)
-              return tag.replace('<activity', '<activity android:exported="true"', 1)
+                  tag = re.sub(r'android:exported="[^"]*"', 'android:exported="true"', tag)
+              else:
+                  tag = tag.replace('<activity', '<activity android:exported="true"', 1)
+              if 'android:screenOrientation=' in tag:
+                  tag = re.sub(r'android:screenOrientation="[^"]*"', 'android:screenOrientation="sensorLandscape"', tag)
+              else:
+                  tag = tag.replace('<activity', '<activity android:screenOrientation="sensorLandscape"', 1)
+              return tag
 
           xml = re.sub(r'<activity\b[^>]*>', patch_activity, xml)
 
