@@ -411,6 +411,8 @@ fn draw_unit_3d(
 
 struct GameState {
     started: bool,
+    country_select_modal: bool,
+    minor_flag_scroll: usize,
     player: usize,
     sim: Sim,
     font: Option<Font>,
@@ -933,7 +935,7 @@ fn draw_leader_portrait(x: f32, y: f32, w: f32, h: f32, country_col: [u8; 3], ta
     draw_circle(cx + w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
     // Усы (почти у всех лидеров 1910 года!)
     draw_rectangle(cx - w * 0.11, y + h * 0.45, w * 0.22, h * 0.04, hair);
-    if matches!(tag, "РУС" | "RUS" | "ВБР" | "GBR" | "АВВ" | "АВГ" | "AUH" | "ОСМ" | "OTT") {
+    if matches!(tag, "РУС" | "RUS" | "БРИ" | "ВБР" | "GBR" | "АВВ" | "АВГ" | "AUH" | "ОСМ" | "OTT") {
         draw_rectangle(cx - w * 0.10, y + h * 0.49, w * 0.20, h * 0.07, hair);
     }
     draw_rectangle_lines(x, y, w, h, 1.8, GOLD);
@@ -1087,17 +1089,178 @@ fn draw_air_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &AirTemplate) {
     draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(148, 122, 224, 220));
 }
 
-impl GameState {
-    fn new(font: Option<Font>) -> Self {
-        let mut sim = Sim::new();
-        let prov_grid = build_province_grid(&sim.provinces);
-        sim.apply_coastal_map(&prov_grid);
-        let prov_props = build_prov_props(&sim.provinces, &prov_grid);
-        let prov_stacks = vec![None; sim.provinces.len()];
-        let atlas = MapAtlas::build(&sim.provinces, &sim.countries, &prov_grid);
 
+fn draw_country_flag_box(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    col: [u8; 3],
+    tag: &str,
+    selected: bool,
+    s: f32,
+    font: Option<&Font>,
+) {
+    let c_main = Color::from_rgba(col[0], col[1], col[2], 255);
+    let c_dark = Color::from_rgba(
+        (col[0] as f32 * 0.55) as u8,
+        (col[1] as f32 * 0.55) as u8,
+        (col[2] as f32 * 0.55) as u8,
+        255,
+    );
+    let c_light = Color::from_rgba(
+        (col[0] as u16 + 50).min(255) as u8,
+        (col[1] as u16 + 50).min(255) as u8,
+        (col[2] as u16 + 50).min(255) as u8,
+        255,
+    );
+    draw_rectangle(x, y, w, h, c_main);
+    draw_rectangle(x, y, w, h * 0.30, c_light);
+    draw_rectangle(x, y + h * 0.70, w, h * 0.30, c_dark);
+    draw_rectangle(x, y + h * 0.30, w, h * 0.40, Color::from_rgba(14, 17, 22, 165));
+    let font_sz = (h * 0.54).clamp(8.5 * s, 14.5 * s);
+    let tx = x + (w - tag.chars().count() as f32 * font_sz * 0.56).max(2.0 * s) * 0.5;
+    draw_txt(tag, tx, y + h * 0.67, font_sz, WHITE, font);
+    draw_rectangle_lines(
+        x,
+        y,
+        w,
+        h,
+        if selected { 2.0 * s } else { 1.0 * s },
+        if selected { GOLD } else { Color::from_rgba(128, 114, 78, 220) },
+    );
+}
+
+fn draw_other_countries_silhouette(x: f32, y: f32, w: f32, h: f32) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(24, 28, 34, 255));
+    draw_rectangle(x + 2.0, y + 2.0, w - 4.0, h - 4.0, Color::from_rgba(38, 42, 48, 255));
+    let cx = x + w * 0.5;
+    let sil = Color::from_rgba(16, 18, 22, 245);
+    draw_rectangle(x + w * 0.14, y + h * 0.64, w * 0.72, h * 0.34, sil);
+    draw_circle(cx, y + h * 0.64, w * 0.36, sil);
+    draw_rectangle(cx - w * 0.10, y + h * 0.50, w * 0.20, h * 0.16, sil);
+    draw_circle(cx, y + h * 0.36, w * 0.22, sil);
+    draw_rectangle_lines(x, y, w, h, 1.5, Color::from_rgba(130, 120, 92, 220));
+}
+
+fn draw_loading_screen(progress: f32, status: &str, quote: &str, font: Option<&Font>) {
+    let sw = screen_width();
+    let sh = screen_height();
+    let s = ui_scale();
+
+    clear_background(Color::from_rgba(14, 21, 32, 255));
+    let grid_step = (36.0 * s).max(20.0);
+    let grid_col = Color::from_rgba(26, 38, 56, 155);
+    let mut gx = 0.0;
+    while gx < sw {
+        draw_line(gx, 0.0, gx, sh, 1.0, grid_col);
+        gx += grid_step;
+    }
+    let mut gy = 0.0;
+    while gy < sh {
+        draw_line(0.0, gy, sw, gy, 1.0, grid_col);
+        gy += grid_step;
+    }
+
+    let pad = 12.0 * s;
+    draw_rectangle_lines(pad, pad, sw - pad * 2.0, sh - pad * 2.0, 1.8 * s, Color::from_rgba(168, 138, 72, 200));
+
+    let cx = sw * 0.5;
+    let cy = sh * 0.38;
+    let r = (sh * 0.19).min(sw * 0.16).clamp(48.0, 125.0);
+
+    draw_circle(cx, cy, r, Color::from_rgba(24, 38, 56, 235));
+    draw_circle_lines(cx, cy, r, 2.5 * s, Color::from_rgba(196, 160, 74, 240));
+    draw_circle_lines(cx, cy, r * 0.72, 1.2 * s, Color::from_rgba(104, 134, 164, 140));
+    draw_line(cx - r * 1.15, cy, cx + r * 1.15, cy, 1.4 * s, Color::from_rgba(186, 152, 72, 165));
+    draw_line(cx, cy - r * 1.15, cx, cy + r * 1.15, 1.4 * s, Color::from_rgba(186, 152, 72, 165));
+
+    let cannon = Color::from_rgba(148, 162, 178, 255);
+    draw_line(cx - r * 0.92, cy - r * 0.78, cx + r * 0.92, cy + r * 0.78, (r * 0.14).max(5.0), cannon);
+    draw_line(cx + r * 0.92, cy - r * 0.78, cx - r * 0.92, cy + r * 0.78, (r * 0.14).max(5.0), cannon);
+
+    let sw_sh = r * 0.88;
+    let sh_sh = r * 0.96;
+    draw_rectangle(cx - sw_sh * 0.5, cy - sh_sh * 0.48, sw_sh * 0.5, sh_sh * 0.48, Color::from_rgba(142, 32, 38, 255));
+    draw_rectangle(cx, cy - sh_sh * 0.48, sw_sh * 0.5, sh_sh * 0.48, Color::from_rgba(32, 58, 96, 255));
+    draw_rectangle(cx - sw_sh * 0.5, cy, sw_sh * 0.5, sh_sh * 0.34, Color::from_rgba(32, 58, 96, 255));
+    draw_rectangle(cx, cy, sw_sh * 0.5, sh_sh * 0.34, Color::from_rgba(142, 32, 38, 255));
+    draw_triangle(
+        vec2(cx - sw_sh * 0.5, cy + sh_sh * 0.34),
+        vec2(cx + sw_sh * 0.5, cy + sh_sh * 0.34),
+        vec2(cx, cy + sh_sh * 0.60),
+        Color::from_rgba(112, 30, 42, 255),
+    );
+    draw_rectangle_lines(cx - sw_sh * 0.5, cy - sh_sh * 0.48, sw_sh, sh_sh * 0.82, 2.4 * s, GOLD);
+    draw_rectangle(cx - r * 0.09, cy - r * 0.28, r * 0.18, r * 0.56, Color::from_rgba(22, 24, 28, 255));
+    draw_rectangle(cx - r * 0.28, cy - r * 0.09, r * 0.56, r * 0.18, Color::from_rgba(22, 24, 28, 255));
+    draw_circle(cx, cy, r * 0.10, GOLD);
+
+    let title = "IRON FRONT: 1910";
+    let title_sz = (28.0 * s).clamp(18.0, 46.0);
+    let title_w = title.chars().count() as f32 * title_sz * 0.56;
+    draw_txt(title, cx - title_w * 0.5, cy + r + 32.0 * s, title_sz, GOLD, font);
+
+    let bar_w = (sw * 0.72).min(620.0 * s);
+    let bar_h = 20.0 * s;
+    let bar_x = (sw - bar_w) * 0.5;
+    let bar_y = sh * 0.82;
+
+    if font.is_some() && !quote.is_empty() {
+        let q_lines = wrap_short_lines(quote, 64, 2);
+        let q_sz = 13.0 * s;
+        for (i, ql) in q_lines.iter().enumerate() {
+            let qw = ql.chars().count() as f32 * q_sz * 0.48;
+            draw_txt(
+                ql,
+                (cx - qw * 0.5).max(bar_x),
+                bar_y - 34.0 * s + i as f32 * 16.0 * s,
+                q_sz,
+                Color::from_rgba(216, 206, 182, 235),
+                font,
+            );
+        }
+    }
+
+    draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(18, 24, 34, 248));
+    let p_clamped = progress.clamp(0.0, 1.0);
+    let fill_w = (bar_w - 4.0 * s) * p_clamped;
+    if fill_w > 1.0 {
+        draw_rectangle(
+            bar_x + 2.0 * s,
+            bar_y + 2.0 * s,
+            fill_w,
+            bar_h - 4.0 * s,
+            Color::from_rgba(196, 154, 62, 255),
+        );
+        draw_rectangle(
+            bar_x + 2.0 * s,
+            bar_y + 2.0 * s,
+            fill_w,
+            (bar_h - 4.0 * s) * 0.35,
+            Color::from_rgba(232, 198, 108, 180),
+        );
+    }
+    draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5 * s, Color::from_rgba(176, 144, 78, 240));
+
+    let pct_str = format!("{:.0}%", p_clamped * 100.0);
+    draw_txt(&pct_str, bar_x + bar_w - 38.0 * s, bar_y + bar_h + 18.0 * s, 13.0 * s, GOLD, font);
+    draw_txt(status, bar_x, bar_y + bar_h + 18.0 * s, 13.0 * s, WHITE, font);
+}
+
+impl GameState {
+    fn from_parts(
+        font: Option<Font>,
+        sim: Sim,
+        prov_grid: Vec<Option<usize>>,
+        prov_props: Vec<Vec<PropItem>>,
+        atlas: MapAtlas,
+    ) -> Self {
+        let prov_stacks = vec![None; sim.provinces.len()];
         Self {
             started: false,
+            country_select_modal: true,
+            minor_flag_scroll: 0,
             player: 0,
             sim,
             font,
@@ -1148,6 +1311,25 @@ impl GameState {
         }
     }
 
+    fn center_camera_on_country(&mut self, cid: usize) {
+        let cap = self
+            .sim
+            .provinces
+            .iter()
+            .filter(|p| p.owner == cid)
+            .max_by_key(|p| p.used_slots() * 10 + p.infrastructure as u32);
+        if let Some(p) = cap {
+            let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+            self.cam_x = px.rem_euclid(MAP_W as f32);
+            let half_h = (screen_height() * 0.5) / self.zoom.max(0.55);
+            if half_h >= MAP_H as f32 * 0.5 {
+                self.cam_y = MAP_H as f32 * 0.5;
+            } else {
+                self.cam_y = py.clamp(half_h, MAP_H as f32 - half_h);
+            }
+        }
+    }
+
     fn sync_build_overlay(&mut self) {
         let sig: Vec<(usize, BuildKind)> = self.sim.countries[self.player]
             .build_queue
@@ -1162,10 +1344,16 @@ impl GameState {
     }
 
     fn is_over_ui(&self, p: Vec2) -> bool {
+        if !self.started && self.country_select_modal {
+            return true;
+        }
         let sw = screen_width();
         let sh = screen_height();
         let s = ui_scale();
         if p.y <= 64.0 * s {
+            return true;
+        }
+        if !self.started && p.y <= 104.0 * s && p.x >= sw * 0.5 - 300.0 * s && p.x <= sw * 0.5 + 300.0 * s {
             return true;
         }
         if self.started && self.active_tab == 1 && p.x <= 446.0 * s && p.y >= 82.0 * s && p.y <= 474.0 * s {
@@ -1401,18 +1589,20 @@ impl GameState {
         self.tap_pos = None;
         self.right_click_pos = None;
 
-        let pan_speed = 320.0 / self.zoom;
-        if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) { self.cam_y -= pan_speed * dt; }
-        if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) { self.cam_y += pan_speed * dt; }
-        if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) { self.cam_x -= pan_speed * dt; }
-        if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) { self.cam_x += pan_speed * dt; }
+        if !(!self.started && self.country_select_modal) {
+            let pan_speed = 320.0 / self.zoom;
+            if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) { self.cam_y -= pan_speed * dt; }
+            if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) { self.cam_y += pan_speed * dt; }
+            if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) { self.cam_x -= pan_speed * dt; }
+            if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) { self.cam_x += pan_speed * dt; }
 
-        let (_, wy) = mouse_wheel();
-        if wy != 0.0 {
-            self.zoom = (self.zoom * if wy > 0.0 { 1.15 } else { 0.87 }).clamp(min_zoom, max_zoom);
+            let (_, wy) = mouse_wheel();
+            if wy != 0.0 {
+                self.zoom = (self.zoom * if wy > 0.0 { 1.15 } else { 0.87 }).clamp(min_zoom, max_zoom);
+            }
+            if is_key_pressed(KeyCode::Equal) { self.zoom = (self.zoom * 1.2).clamp(min_zoom, max_zoom); }
+            if is_key_pressed(KeyCode::Minus) { self.zoom = (self.zoom * 0.83).clamp(min_zoom, max_zoom); }
         }
-        if is_key_pressed(KeyCode::Equal) { self.zoom = (self.zoom * 1.2).clamp(min_zoom, max_zoom); }
-        if is_key_pressed(KeyCode::Minus) { self.zoom = (self.zoom * 0.83).clamp(min_zoom, max_zoom); }
 
         let all_touches = touches();
         if !all_touches.is_empty() {
@@ -2246,7 +2436,336 @@ impl GameState {
         }
     }
 
+    fn draw_country_select_modal(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let tap = self.tap_pos;
+        let font = self.font.as_ref();
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(8, 10, 14, 155));
+
+        let win_w = (sw - 20.0 * s).min(796.0 * s);
+        let win_h = (sh - 16.0 * s).min(436.0 * s);
+        let wx = (sw - win_w) * 0.5;
+        let wy = (sh - win_h) * 0.5;
+
+        draw_rectangle(wx, wy, win_w, win_h, Color::from_rgba(18, 21, 26, 246));
+        draw_rectangle(wx, wy, win_w, 26.0 * s, Color::from_rgba(26, 30, 36, 252));
+        draw_line(wx, wy + 26.0 * s, wx + win_w, wy + 26.0 * s, 1.4 * s, Color::from_rgba(168, 138, 72, 235));
+        draw_rectangle_lines(wx, wy, win_w, win_h, 2.0 * s, Color::from_rgba(168, 138, 72, 245));
+
+        let hdr = "ВЫБОР СТРАНЫ — 1910";
+        let hdr_sz = 15.0 * s;
+        let hdr_w = hdr.chars().count() as f32 * hdr_sz * 0.50;
+        draw_txt(hdr, wx + (win_w - hdr_w) * 0.5, wy + 18.5 * s, hdr_sz, GOLD, font);
+
+        const MAJORS: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
+        let pad = 8.0 * s;
+        let gap = 5.0 * s;
+        let card_w = (win_w - pad * 2.0 - gap * 7.0) / 8.0;
+        let card_h = (win_h * 0.355).clamp(112.0 * s, 156.0 * s);
+        let top_y = wy + 32.0 * s;
+
+        let mut picked_country: Option<usize> = None;
+        let mut close_to_map = false;
+        let mut start_game = false;
+        let mut new_scroll = self.minor_flag_scroll;
+
+        for (slot_i, &cid) in MAJORS.iter().enumerate() {
+            if cid >= self.sim.countries.len() {
+                continue;
+            }
+            let cx = wx + pad + slot_i as f32 * (card_w + gap);
+            let is_sel = self.player == cid;
+            let c_col = self.sim.countries[cid].color;
+            let c_tag = self.sim.countries[cid].tag;
+            let c_name = self.sim.countries[cid].name;
+            let short_c = country_short_ru(c_tag, c_name);
+
+            let card_bg = if is_sel {
+                Color::from_rgba(46, 40, 26, 250)
+            } else {
+                Color::from_rgba(26, 30, 36, 248)
+            };
+            draw_rectangle(cx, top_y, card_w, card_h, card_bg);
+
+            let port_h = card_h * 0.62;
+            draw_leader_portrait(cx + 3.0 * s, top_y + 3.0 * s, card_w - 6.0 * s, port_h, c_col, c_tag);
+
+            let flag_y = top_y + port_h + 6.0 * s;
+            let flag_h = (card_h * 0.19).clamp(18.0 * s, 28.0 * s);
+            draw_country_flag_box(cx + 5.0 * s, flag_y, card_w - 10.0 * s, flag_h, c_col, c_tag, is_sel, s, font);
+
+            let lbl = short_name(&short_c, 12);
+            let lbl_sz = 9.8 * s;
+            let lbl_w = lbl.chars().count() as f32 * lbl_sz * 0.48;
+            draw_txt(
+                &lbl,
+                cx + ((card_w - lbl_w) * 0.5).max(3.0 * s),
+                top_y + card_h - 5.5 * s,
+                lbl_sz,
+                if is_sel { GOLD } else { WHITE },
+                font,
+            );
+
+            draw_rectangle_lines(
+                cx,
+                top_y,
+                card_w,
+                card_h,
+                if is_sel { 2.2 * s } else { 1.0 * s },
+                if is_sel { GOLD } else { Color::from_rgba(88, 94, 106, 230) },
+            );
+
+            if tap
+                .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= top_y && p.y <= top_y + card_h)
+                .unwrap_or(false)
+            {
+                picked_country = Some(cid);
+            }
+        }
+
+        // 8-я карточка: «Другие страны» (открывает выбор прямо на карте)
+        let ox = wx + pad + 7.0 * (card_w + gap);
+        draw_rectangle(ox, top_y, card_w, card_h, Color::from_rgba(24, 28, 34, 248));
+        let port_h = card_h * 0.62;
+        draw_other_countries_silhouette(ox + 3.0 * s, top_y + 3.0 * s, card_w - 6.0 * s, port_h);
+        let flag_y = top_y + port_h + 6.0 * s;
+        let flag_h = (card_h * 0.19).clamp(18.0 * s, 28.0 * s);
+        draw_rectangle(ox + 5.0 * s, flag_y, card_w - 10.0 * s, flag_h, Color::from_rgba(32, 38, 46, 255));
+        draw_rectangle_lines(ox + 5.0 * s, flag_y, card_w - 10.0 * s, flag_h, 1.0 * s, GRAY);
+        draw_txt("КАРТА", ox + (card_w - 34.0 * s) * 0.5, flag_y + flag_h * 0.68, 9.6 * s, LIGHTGRAY, font);
+        draw_txt("Другие стр.", ox + 6.0 * s, top_y + card_h - 5.5 * s, 9.6 * s, LIGHTGRAY, font);
+        draw_rectangle_lines(ox, top_y, card_w, card_h, 1.2 * s, Color::from_rgba(128, 122, 102, 230));
+        if tap
+            .map(|p| p.x >= ox && p.x <= ox + card_w && p.y >= top_y && p.y <= top_y + card_h)
+            .unwrap_or(false)
+        {
+            close_to_map = true;
+        }
+
+        // Средняя полоса: флаги остальных держав
+        let strip_y = top_y + card_h + 6.0 * s;
+        let strip_h = 30.0 * s;
+        draw_rectangle(wx + pad, strip_y, win_w - pad * 2.0, strip_h, Color::from_rgba(13, 16, 20, 242));
+        draw_rectangle_lines(wx + pad, strip_y, win_w - pad * 2.0, strip_h, 1.0 * s, Color::from_rgba(84, 78, 62, 220));
+
+        let minors: Vec<usize> = (0..self.sim.countries.len())
+            .filter(|cid| !MAJORS.contains(cid))
+            .collect();
+        let arrow_w = 22.0 * s;
+        let avail_w = (win_w - pad * 2.0 - arrow_w * 2.0 - 12.0 * s).max(40.0 * s);
+        let mf_w = 38.0 * s;
+        let mf_gap = 4.0 * s;
+        let visible_minors = ((avail_w + mf_gap) / (mf_w + mf_gap)).floor().max(1.0) as usize;
+        let max_scroll = minors.len().saturating_sub(visible_minors);
+        if new_scroll > max_scroll {
+            new_scroll = max_scroll;
+        }
+
+        if ui_button(wx + pad + 2.0 * s, strip_y + 3.0 * s, arrow_w, strip_h - 6.0 * s, "<", false, s, tap, font) {
+            new_scroll = new_scroll.saturating_sub(4);
+        }
+        if ui_button(
+            wx + win_w - pad - arrow_w - 2.0 * s,
+            strip_y + 3.0 * s,
+            arrow_w,
+            strip_h - 6.0 * s,
+            ">",
+            false,
+            s,
+            tap,
+            font,
+        ) {
+            new_scroll = (new_scroll + 4).min(max_scroll);
+        }
+
+        let mf_start_x = wx + pad + arrow_w + 6.0 * s;
+        let mf_h = strip_h - 8.0 * s;
+        for (i, &cid) in minors.iter().skip(new_scroll).take(visible_minors).enumerate() {
+            let fx = mf_start_x + i as f32 * (mf_w + mf_gap);
+            let fy = strip_y + 4.0 * s;
+            let c_col = self.sim.countries[cid].color;
+            let c_tag = self.sim.countries[cid].tag;
+            let is_sel = self.player == cid;
+            draw_country_flag_box(fx, fy, mf_w, mf_h, c_col, c_tag, is_sel, s, font);
+            if tap
+                .map(|p| p.x >= fx && p.x <= fx + mf_w && p.y >= fy && p.y <= fy + mf_h)
+                .unwrap_or(false)
+            {
+                picked_country = Some(cid);
+            }
+        }
+
+        // Нижний блок (3 колонки как в HoI4)
+        let bot_y = strip_y + strip_h + 7.0 * s;
+        let bot_h = (wy + win_h - bot_y - pad).max(110.0 * s);
+        let col_gap = 7.0 * s;
+        let col_w = (win_w - pad * 2.0 - col_gap * 2.0) / 3.0;
+
+        let sel_id = picked_country
+            .unwrap_or(self.player)
+            .min(self.sim.countries.len().saturating_sub(1));
+        let (c_tag, c_name, c_col, c_mp) = {
+            let c = &self.sim.countries[sel_id];
+            (c.tag, c.name, c.color, c.manpower)
+        };
+        let (leader_name, ideology, spirit_title) = country_leader_info(c_tag, c_name);
+        let brief_hist = country_brief_history(c_tag, c_name);
+        let (civ_f, mil_f) = self.sim.country_factories(sel_id);
+        let docks_f = self.sim.country_dockyards(sel_id);
+        let prov_cnt = self.sim.provinces.iter().filter(|p| p.owner == sel_id).count();
+        let div_cnt = self.sim.divisions.iter().filter(|d| d.owner == sel_id).count();
+        let ship_cnt: u32 = self
+            .sim
+            .fleets
+            .iter()
+            .filter(|f| f.owner == sel_id)
+            .map(|f| f.total_ships())
+            .sum();
+        let al_name = self
+            .sim
+            .country_alliance(sel_id)
+            .map(|ia| self.sim.alliances[ia].name.clone())
+            .unwrap_or_else(|| "Нейтралитет".to_string());
+
+        let parchment_bg = Color::from_rgba(198, 182, 146, 248);
+        let parchment_hdr = Color::from_rgba(174, 154, 114, 250);
+        let parchment_border = Color::from_rgba(104, 86, 54, 245);
+        let ink = Color::from_rgba(28, 22, 16, 255);
+        let ink_muted = Color::from_rgba(68, 54, 38, 255);
+
+        // Колонка 1: Информация (пергамент + портрет лидера)
+        let c1_x = wx + pad;
+        draw_rectangle(c1_x, bot_y, col_w, bot_h, parchment_bg);
+        draw_rectangle(c1_x, bot_y, col_w, 20.0 * s, parchment_hdr);
+        draw_rectangle_lines(c1_x, bot_y, col_w, bot_h, 1.5 * s, parchment_border);
+        draw_txt("ИНФОРМАЦИЯ", c1_x + 8.0 * s, bot_y + 14.5 * s, 11.2 * s, ink, font);
+
+        let mini_pw = (col_w * 0.30).clamp(50.0 * s, 72.0 * s);
+        let mini_ph = (mini_pw * 1.18).min(bot_h - 32.0 * s);
+        draw_leader_portrait(c1_x + col_w - mini_pw - 6.0 * s, bot_y + 25.0 * s, mini_pw, mini_ph, c_col, c_tag);
+
+        let tx1 = c1_x + 7.0 * s;
+        let mut ty1 = bot_y + 36.0 * s;
+        let step1 = 16.5 * s;
+        draw_txt("Правитель:", tx1, ty1, 9.6 * s, ink_muted, font);
+        ty1 += 12.0 * s;
+        draw_txt(&short_name(leader_name, 19), tx1, ty1, 11.0 * s, ink, font);
+        ty1 += step1;
+        draw_txt("Гос. строй:", tx1, ty1, 9.6 * s, ink_muted, font);
+        ty1 += 12.0 * s;
+        draw_txt(&short_name(ideology, 19), tx1, ty1, 10.6 * s, ink, font);
+        ty1 += step1;
+        draw_txt("Альянс:", tx1, ty1, 9.6 * s, ink_muted, font);
+        ty1 += 12.0 * s;
+        draw_txt(&short_name(&al_name, 19), tx1, ty1, 10.6 * s, ink, font);
+        ty1 += step1 + 2.0 * s;
+        if ty1 + 28.0 * s <= bot_y + bot_h {
+            draw_line(tx1, ty1 - 10.0 * s, c1_x + col_w - 7.0 * s, ty1 - 10.0 * s, 1.0 * s, parchment_border);
+            draw_txt(
+                &format!("Рег: {} | Фаб: {}/{}/{}", prov_cnt, civ_f, mil_f, docks_f),
+                tx1,
+                ty1 + 3.0 * s,
+                10.2 * s,
+                ink,
+                font,
+            );
+            draw_txt(
+                &format!("Див: {} | Флот: {} | Люд: {}", div_cnt, ship_cnt, format_manpower_hoi4(c_mp)),
+                tx1,
+                ty1 + 18.5 * s,
+                10.2 * s,
+                ink,
+                font,
+            );
+        }
+
+        // Колонка 2: Название державы, нац. дух и кнопки старта
+        let c2_x = c1_x + col_w + col_gap;
+        draw_rectangle(c2_x, bot_y, col_w, bot_h, Color::from_rgba(24, 28, 34, 248));
+        draw_rectangle(c2_x, bot_y, col_w, 24.0 * s, Color::from_rgba(38, 34, 26, 250));
+        draw_rectangle_lines(c2_x, bot_y, col_w, bot_h, 1.5 * s, Color::from_rgba(148, 124, 70, 235));
+
+        let title_c = short_name(c_name, 22);
+        let tc_sz = 12.0 * s;
+        let tc_w = title_c.chars().count() as f32 * tc_sz * 0.50;
+        draw_txt(&title_c, c2_x + ((col_w - tc_w) * 0.5).max(6.0 * s), bot_y + 16.5 * s, tc_sz, GOLD, font);
+
+        let med_y = bot_y + 52.0 * s;
+        let med_r = 16.5 * s;
+        let centers = [
+            (c2_x + col_w * 0.22, Color::from_rgba(196, 152, 62, 255), 0u8),
+            (c2_x + col_w * 0.50, Color::from_rgba(88, 176, 104, 255), 1u8),
+            (c2_x + col_w * 0.78, Color::from_rgba(72, 168, 224, 255), 2u8),
+        ];
+        for (mx, mcol, kind) in centers {
+            draw_circle(mx, med_y, med_r, Color::from_rgba(16, 20, 26, 255));
+            draw_circle_lines(mx, med_y, med_r, 2.0 * s, mcol);
+            match kind {
+                0 => draw_topbar_icon(0, mx, med_y, 17.0 * s),
+                1 => draw_bat_icon(BattalionKind::Infantry, mx, med_y, 18.0 * s),
+                _ => draw_topbar_icon(5, mx, med_y, 17.0 * s),
+            }
+        }
+
+        let sp_y = bot_y + 78.0 * s;
+        draw_rectangle(c2_x + 8.0 * s, sp_y, col_w - 16.0 * s, 36.0 * s, Color::from_rgba(18, 22, 28, 235));
+        draw_rectangle_lines(c2_x + 8.0 * s, sp_y, col_w - 16.0 * s, 36.0 * s, 1.0 * s, Color::from_rgba(116, 102, 68, 220));
+        draw_txt("НАЦИОНАЛЬНЫЙ ДУХ:", c2_x + 14.0 * s, sp_y + 13.0 * s, 9.4 * s, LIGHTGRAY, font);
+        draw_txt(&format!("«{}»", short_name(spirit_title, 22)), c2_x + 14.0 * s, sp_y + 28.5 * s, 11.2 * s, GOLD, font);
+
+        let btn_h = 30.0 * s;
+        let btn_y = bot_y + bot_h - btn_h - 8.0 * s;
+        let b1_w = (col_w - 20.0 * s) * 0.40;
+        let b2_w = (col_w - 20.0 * s) * 0.60;
+
+        if ui_button(c2_x + 7.0 * s, btn_y, b1_w, btn_h, "НА КАРТЕ", false, s, tap, font) {
+            close_to_map = true;
+        }
+        if ui_button(c2_x + 13.0 * s + b1_w, btn_y, b2_w, btn_h, "ВЫБРАТЬ СТРАНУ", true, s, tap, font) {
+            start_game = true;
+        }
+
+        // Колонка 3: Историческая справка (пергамент)
+        let c3_x = c2_x + col_w + col_gap;
+        draw_rectangle(c3_x, bot_y, col_w, bot_h, parchment_bg);
+        draw_rectangle(c3_x, bot_y, col_w, 20.0 * s, parchment_hdr);
+        draw_rectangle_lines(c3_x, bot_y, col_w, bot_h, 1.5 * s, parchment_border);
+        draw_txt("ИСТОРИЧЕСКАЯ СПРАВКА", c3_x + 8.0 * s, bot_y + 14.5 * s, 11.0 * s, ink, font);
+
+        let max_chars = ((col_w - 16.0 * s) / (5.6 * s)).floor().clamp(22.0, 44.0) as usize;
+        let max_lines = ((bot_h - 30.0 * s) / (14.5 * s)).floor().clamp(4.0, 10.0) as usize;
+        let h_lines = wrap_short_lines(brief_hist, max_chars, max_lines);
+        for (li, hl) in h_lines.iter().enumerate() {
+            draw_txt(hl, c3_x + 8.0 * s, bot_y + 34.0 * s + li as f32 * 14.5 * s, 10.4 * s, ink, font);
+        }
+
+        // Применяем изменения состояния после завершения всех обращений к `font`
+        self.minor_flag_scroll = new_scroll;
+        if let Some(cid) = picked_country {
+            self.player = cid;
+            self.sim.player_id = cid;
+            self.center_camera_on_country(cid);
+        }
+        if close_to_map {
+            self.country_select_modal = false;
+        } else if start_game {
+            let target = self.player;
+            self.started = true;
+            self.paused = true; // Время стоит на паузе при входе в игру!
+            self.hour_accum = 0.0;
+            self.country_select_modal = false;
+            self.center_camera_on_country(target);
+        }
+    }
+
     fn draw_hud_and_actions(&mut self) {
+        if !self.started && self.country_select_modal {
+            self.draw_country_select_modal();
+            return;
+        }
         let sw = screen_width();
         let sh = screen_height();
         let s = ui_scale();
@@ -4234,13 +4753,19 @@ impl GameState {
                 }
             }
         } else {
-            if ui_button(rx_top + 10.0 * s, 31.0 * s, 237.0 * s, 23.0 * s, "▶ СТАРТ 1910", true, s, tap, font) {
+            if ui_button(rx_top + 10.0 * s, 31.0 * s, 237.0 * s, 23.0 * s, "▶ СТАРТ 1910 (ПАУЗА)", true, s, tap, font) {
                 self.started = true;
-                self.paused = false;
+                self.paused = true;
+                self.hour_accum = 0.0;
                 ui_hit = true;
             }
-            draw_rectangle(sw * 0.5 - 245.0 * s, 68.0 * s, 490.0 * s, 28.0 * s, Color::from_rgba(18, 22, 28, 225));
-            draw_txt("Нажмите на ЛЮБУЮ страну на карте, затем СТАРТ 1910", sw * 0.5 - 232.0 * s, 87.0 * s, 15.0 * s, GOLD, font);
+            draw_rectangle(sw * 0.5 - 296.0 * s, 68.0 * s, 592.0 * s, 30.0 * s, Color::from_rgba(18, 22, 28, 232));
+            draw_rectangle_lines(sw * 0.5 - 296.0 * s, 68.0 * s, 592.0 * s, 30.0 * s, 1.2 * s, Color::from_rgba(168, 138, 72, 210));
+            if ui_button(sw * 0.5 - 290.0 * s, 71.0 * s, 128.0 * s, 24.0 * s, "◀ МЕНЮ СТРАН", false, s, tap, font) {
+                self.country_select_modal = true;
+                ui_hit = true;
+            }
+            draw_txt("Нажмите на ЛЮБУЮ страну на карте, затем СТАРТ 1910", sw * 0.5 - 152.0 * s, 88.0 * s, 14.2 * s, GOLD, font);
         }
 
         if self.started && self.frontline_mode {
@@ -5973,8 +6498,40 @@ fn window_conf() -> Conf {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    const LOADING_QUOTES: [&str; 4] = [
+        "«Война — это продолжение политики иными средствами.» — Карл фон Клаузевиц",
+        "«Дипломатия без оружия — всё равно что музыка без инструментов.» — Фридрих II",
+        "«Кто не хочет кормить свою армию, будет кормить чужую.» — Наполеон Бонапарт",
+        "«Победа любит подготовку.» — А. В. Суворов",
+    ];
+    let quote = LOADING_QUOTES[(macroquad::miniquad::date::now().abs() as usize) % LOADING_QUOTES.len()];
+
+    // Кадр 0: мгновенный вывод экрана загрузки вместо чёрного экрана
+    draw_loading_screen(0.06, "Loading...", "", None);
+    next_frame().await;
+
     let font = load_ttf_font_from_bytes(include_bytes!("font.ttf")).ok();
-    let mut game = GameState::new(font);
+    draw_loading_screen(0.20, "Инициализация держав и дипломатии 1910 года...", quote, font.as_ref());
+    next_frame().await;
+
+    let mut sim = Sim::new();
+    draw_loading_screen(0.45, "Построение политической карты и границ...", quote, font.as_ref());
+    next_frame().await;
+
+    let prov_grid = build_province_grid(&sim.provinces);
+    draw_loading_screen(0.70, "Размещение портов, флотов и 3D-ландшафта...", quote, font.as_ref());
+    next_frame().await;
+
+    sim.apply_coastal_map(&prov_grid);
+    let prov_props = build_prov_props(&sim.provinces, &prov_grid);
+    draw_loading_screen(0.88, "Генерация текстур и атласа карты мира...", quote, font.as_ref());
+    next_frame().await;
+
+    let atlas = MapAtlas::build(&sim.provinces, &sim.countries, &prov_grid);
+    draw_loading_screen(1.0, "Готово! Открытие меню выбора страны...", quote, font.as_ref());
+    next_frame().await;
+
+    let mut game = GameState::from_parts(font, sim, prov_grid, prov_props, atlas);
 
     loop {
         let dt = get_frame_time();
