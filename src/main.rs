@@ -440,6 +440,7 @@ struct GameState {
     nav_air_mode: u8, // 0 = Обзор, 1 = Конструктор кораблей, 2 = Конструктор самолётов
     selected_ship_tpl: usize,
     selected_air_tpl: usize,
+    show_log_drawer: bool,
 
     used_touch: bool,
     drag_start: Vec2,
@@ -821,6 +822,76 @@ fn draw_hoi4_pill(x: f32, y: f32, w: f32, h: f32, icon_kind: u8, val: &str, val_
     draw_txt(val, x + 22.0 * s, y + h * 0.72, 12.0 * s, val_col, font);
 }
 
+fn draw_leader_portrait(x: f32, y: f32, w: f32, h: f32, country_col: [u8; 3], tag: &str) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(24, 28, 36, 255));
+    // Фон-драпировка в приглушённых тонах державы
+    draw_rectangle(
+        x + 2.0,
+        y + 2.0,
+        w - 4.0,
+        h - 4.0,
+        Color::from_rgba(
+            (country_col[0] as f32 * 0.25) as u8 + 16,
+            (country_col[1] as f32 * 0.25) as u8 + 16,
+            (country_col[2] as f32 * 0.25) as u8 + 20,
+            255,
+        ),
+    );
+    let cx = x + w * 0.5;
+    let is_republic = matches!(tag, "ФРА" | "FRA" | "США" | "USA" | "БРА" | "BRA" | "АРГ" | "ARG" | "МЕК" | "MEX");
+    let coat = if is_republic {
+        Color::from_rgba(32, 36, 44, 255)
+    } else {
+        Color::from_rgba(
+            (country_col[0] as f32 * 0.45) as u8 + 18,
+            (country_col[1] as f32 * 0.45) as u8 + 18,
+            (country_col[2] as f32 * 0.45) as u8 + 18,
+            255,
+        )
+    };
+    // Плечи / мундир
+    draw_rectangle(x + w * 0.12, y + h * 0.62, w * 0.76, h * 0.36, coat);
+    // Золотые эполеты и орденская лента для монархов, галстук/манишка для республик
+    if !is_republic {
+        draw_rectangle(x + w * 0.12, y + h * 0.62, w * 0.22, h * 0.08, GOLD);
+        draw_rectangle(x + w * 0.66, y + h * 0.62, w * 0.22, h * 0.08, GOLD);
+        draw_line(
+            x + w * 0.24,
+            y + h * 0.66,
+            x + w * 0.72,
+            y + h * 0.96,
+            (w * 0.09).max(3.0),
+            Color::from_rgba(country_col[0], country_col[1], country_col[2], 225),
+        );
+        draw_circle(x + w * 0.34, y + h * 0.80, w * 0.06, GOLD);
+        draw_circle(x + w * 0.46, y + h * 0.82, w * 0.05, Color::from_rgba(220, 230, 240, 255));
+    } else {
+        draw_triangle(
+            vec2(cx - w * 0.12, y + h * 0.62),
+            vec2(cx + w * 0.12, y + h * 0.62),
+            vec2(cx, y + h * 0.86),
+            Color::from_rgba(232, 236, 242, 255),
+        );
+        draw_line(cx, y + h * 0.64, cx, y + h * 0.84, (w * 0.05).max(2.0), Color::from_rgba(145, 42, 42, 255));
+    }
+    // Шея и лицо
+    let skin = Color::from_rgba(228, 192, 158, 255);
+    draw_rectangle(cx - w * 0.09, y + h * 0.54, w * 0.18, h * 0.10, skin);
+    draw_circle(cx, y + h * 0.40, w * 0.22, skin);
+    // Причёска / волосы и усы-борода эпохи 1910 года
+    let hair = Color::from_rgba(72, 54, 42, 255);
+    draw_rectangle(cx - w * 0.22, y + h * 0.18, w * 0.44, h * 0.12, hair);
+    // Глаза
+    draw_circle(cx - w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
+    draw_circle(cx + w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
+    // Усы (почти у всех лидеров 1910 года!)
+    draw_rectangle(cx - w * 0.11, y + h * 0.45, w * 0.22, h * 0.04, hair);
+    if matches!(tag, "РУС" | "RUS" | "ВБР" | "GBR" | "АВВ" | "АВГ" | "AUH" | "ОСМ" | "OTT") {
+        draw_rectangle(cx - w * 0.10, y + h * 0.49, w * 0.20, h * 0.07, hair);
+    }
+    draw_rectangle_lines(x, y, w, h, 1.8, GOLD);
+}
+
 fn draw_ship_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &ShipTemplate) {
     draw_rectangle(x, y, w, h, Color::from_rgba(16, 28, 42, 255));
     // Чертёжная сетка HoI4
@@ -1005,6 +1076,7 @@ impl GameState {
             nav_air_mode: 0,
             selected_ship_tpl: 0,
             selected_air_tpl: 0,
+            show_log_drawer: false,
             used_touch: false,
             drag_start: Vec2::ZERO,
             drag_last: Vec2::ZERO,
@@ -1060,12 +1132,14 @@ impl GameState {
         }
         if self.started && self.active_tab == 4 {
             let max_w = if self.nav_air_mode > 0 { 544.0 * s } else { 448.0 * s };
-            if p.x <= max_w && p.y >= 82.0 * s && p.y <= 474.0 * s {
+            if p.x <= max_w && p.y >= 66.0 * s && p.y <= 474.0 * s {
                 return true;
             }
         }
-        if false {
-            return true;
+        if self.started && self.active_tab == 5 {
+            if p.x <= 472.0 * s && p.y >= 66.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
         }
         if p.x >= sw - 54.0 * s && p.y >= 68.0 * s && p.y <= 160.0 * s {
             return true;
@@ -1073,24 +1147,65 @@ impl GameState {
         if self.active_tab == 0 && self.selected_prov.is_some() && p.x <= 340.0 * s && p.y >= sh - 234.0 * s {
             return true;
         }
-        if p.x >= sw - 288.0 * s && p.y >= sh - 104.0 * s {
+        // Кнопка и шторка хроники в правом нижнем углу
+        if p.x >= sw - 126.0 * s && p.y >= sh - 38.0 * s {
+            return true;
+        }
+        if self.show_log_drawer && p.x >= sw - 302.0 * s && p.y >= sh - 152.0 * s {
             return true;
         }
         if self.started {
-            let bar_x = if self.active_tab == 0 && self.selected_prov.is_some() { 342.0 * s } else { 10.0 * s };
-            let bar_r = sw - 292.0 * s;
-            if p.x >= bar_x && p.x <= bar_r && p.y >= sh - 70.0 * s {
+            let (bx, bw) = self.commander_bar_rect(sw, s);
+            if p.x >= bx && p.x <= bx + bw && p.y >= sh - 70.0 * s {
                 return true;
             }
             if (self.selected_army.is_some() || self.selected_marshal.is_some())
-                && p.x >= bar_x
-                && p.x <= bar_r
+                && p.x >= bx
+                && p.x <= bx + bw.max(320.0 * s)
                 && p.y >= sh - 108.0 * s
             {
                 return true;
             }
         }
         false
+    }
+
+    fn commander_bar_rect(&self, sw: f32, s: f32) -> (f32, f32) {
+        let min_x = if self.active_tab == 0 && self.selected_prov.is_some() { 342.0 * s } else { 10.0 * s };
+        let max_r = (sw - 130.0 * s).max(min_x + 120.0 * s);
+        let max_w = (max_r - min_x).max(114.0 * s);
+
+        let mut visible_cards = 0usize;
+        for m in self.sim.marshals.iter().filter(|m| m.owner == self.player) {
+            visible_cards += 1;
+            if !m.collapsed {
+                visible_cards += self
+                    .sim
+                    .armies
+                    .iter()
+                    .filter(|a| a.owner == self.player && a.marshal_id == Some(m.id))
+                    .count();
+            }
+        }
+        visible_cards += self
+            .sim
+            .armies
+            .iter()
+            .filter(|a| a.owner == self.player && a.marshal_id.is_none())
+            .count();
+
+        let needed_w = if visible_cards == 0 {
+            106.0 * s
+        } else {
+            106.0 * s + visible_cards as f32 * 60.0 * s + 6.0 * s
+        };
+        let bar_w = needed_w.min(max_w);
+        let bar_x = if self.active_tab == 0 && self.selected_prov.is_some() {
+            min_x
+        } else {
+            (min_x + (max_w - bar_w) * 0.5).max(min_x)
+        };
+        (bar_x, bar_w)
     }
 
     fn camera_tilt(&self) -> f32 {
@@ -2076,7 +2191,20 @@ impl GameState {
         draw_rectangle(fx, fy + fh * 0.70, fw, fh * 0.30, c_dark);
         draw_rectangle(fx, fy + fh * 0.33, fw, fh * 0.34, Color::from_rgba(14, 17, 22, 165));
         draw_txt(pc.tag, fx + 15.0 * s, fy + fh * 0.57, 15.5 * s, WHITE, font);
-        draw_rectangle_lines(fx, fy, fw, fh, 2.0 * s, Color::from_rgba(176, 144, 78, 255));
+        let flag_border = if self.active_tab == 5 { WHITE } else { Color::from_rgba(176, 144, 78, 255) };
+        draw_rectangle_lines(fx, fy, fw, fh, if self.active_tab == 5 { 2.4 * s } else { 2.0 * s }, flag_border);
+        if self.started {
+            let flag_hit = tap
+                .map(|p| p.x >= fx && p.x <= fx + fw && p.y >= fy && p.y <= fy + fh)
+                .unwrap_or(false);
+            if flag_hit {
+                self.active_tab = if self.active_tab == 5 { 0 } else { 5 };
+                self.build_brush = None;
+                self.rebase_wing_idx = None;
+                self.editing_tpl = false;
+                ui_hit = true;
+            }
+        }
 
         // 1-й ряд HoI4: капсулы ПВ | Стабильность | Подд. войны | Люди | Фабрики | Флот | Опыт
         let mut px_cur = 74.0 * s;
@@ -3516,6 +3644,157 @@ impl GameState {
                     }
                 }
             }
+            // ===== ВКЛАДКА 5: МЕНЮ СТРАНЫ HoI4 (ЛИДЕР, МЕСТО ПОД ФОКУСЫ, ЗАКОНЫ) =====
+            else if self.active_tab == 5 {
+                let dx = 10.0 * s;
+                let dy = 68.0 * s;
+                let dw = 456.0 * s;
+                let dh = 398.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 248));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, GOLD);
+
+                let (c_tag, c_name, c_col, c_pp, c_stab, c_ws, c_con, c_eco, c_tr) = {
+                    let c = &self.sim.countries[self.player];
+                    (
+                        c.tag,
+                        c.name,
+                        c.color,
+                        c.pp,
+                        c.stability,
+                        c.war_support,
+                        c.conscription_law,
+                        c.economy_law,
+                        c.trade_law,
+                    )
+                };
+                let (leader_name, ideology, spirit_title) = country_leader_info(c_tag, c_name);
+                let (occ_cnt, _, _, _) = self.sim.country_occupation_stats(self.player);
+
+                // Заголовок державы
+                draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(28, 34, 42, 248));
+                draw_txt(&format!("{} [{}]", c_name, c_tag), dx + 10.0 * s, dy + 19.0 * s, 14.5 * s, GOLD, font);
+                if ui_button(dx + dw - 32.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, " X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    ui_hit = true;
+                }
+
+                // Портрет лидера (слева)
+                let port_x = dx + 10.0 * s;
+                let port_y = dy + 34.0 * s;
+                let port_w = 104.0 * s;
+                let port_h = 122.0 * s;
+                draw_leader_portrait(port_x, port_y, port_w, port_h, c_col, c_tag);
+                draw_rectangle(port_x, port_y + port_h - 18.0 * s, port_w, 18.0 * s, Color::from_rgba(12, 15, 20, 232));
+                draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 5.0 * s, 10.2 * s, WHITE, font);
+
+                // Справа от портрета: МЕСТО ПОД ПОЛИТИЧЕСКИЕ ФОКУСЫ (как в HoI4!)
+                let fx0 = dx + 122.0 * s;
+                let fy0 = dy + 34.0 * s;
+                let fw0 = dw - 132.0 * s;
+                draw_rectangle(fx0, fy0, fw0, 54.0 * s, Color::from_rgba(26, 30, 38, 245));
+                draw_rectangle(fx0, fy0, fw0, 17.0 * s, Color::from_rgba(44, 38, 28, 245));
+                draw_rectangle_lines(fx0, fy0, fw0, 54.0 * s, 1.3 * s, Color::from_rgba(176, 144, 78, 235));
+                draw_txt("ПОЛИТИЧЕСКИЙ ФОКУС", fx0 + 8.0 * s, fy0 + 13.0 * s, 10.5 * s, GOLD, font);
+                draw_txt("Фокус не выбран", fx0 + 8.0 * s, fy0 + 32.0 * s, 12.2 * s, WHITE, font);
+                draw_txt("Дерево фокусов будет добавлено в след. обновлении", fx0 + 8.0 * s, fy0 + 47.0 * s, 9.8 * s, GRAY, font);
+
+                // Национальный дух + Идеология (под фокусом)
+                let sy0 = dy + 94.0 * s;
+                draw_rectangle(fx0, sy0, fw0, 62.0 * s, Color::from_rgba(22, 28, 36, 242));
+                draw_rectangle_lines(fx0, sy0, fw0, 62.0 * s, 1.0 * s, Color::from_rgba(74, 84, 98, 230));
+                draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 17.0 * s, 11.4 * s, Color::from_rgba(160, 215, 250, 255), font);
+                draw_txt(&format!("Нац. дух: «{}»", spirit_title), fx0 + 8.0 * s, sy0 + 35.0 * s, 11.4 * s, Color::from_rgba(245, 205, 115, 255), font);
+                draw_txt(
+                    &format!("ПВ: {:.0}  |  Стаб: {:.0}%  |  Подд. войны: {:.0}%", c_pp, c_stab, c_ws),
+                    fx0 + 8.0 * s,
+                    sy0 + 53.0 * s,
+                    11.0 * s,
+                    LIGHTGRAY,
+                    font,
+                );
+
+                // Кнопка быстрого перехода к оккупированным территориям (как в HoI4!)
+                let occ_lbl = if occ_cnt > 0 {
+                    format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt)
+                } else {
+                    "ОККУПИРОВАННЫЕ ТЕРРИТОРИИ (0)".to_string()
+                };
+                if ui_button(dx + 10.0 * s, dy + 162.0 * s, dw - 20.0 * s, 25.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
+                    self.active_tab = 3;
+                    self.army_subtab = 1;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+
+                // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена за 50 ПВ) =====
+                draw_line(dx + 8.0 * s, dy + 194.0 * s, dx + dw - 8.0 * s, dy + 194.0 * s, 1.0 * s, DARKGRAY);
+                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена закона: 50 ПВ)", dx + 10.0 * s, dy + 209.0 * s, 11.8 * s, GOLD, font);
+
+                // 1. Закон о призыве
+                draw_txt(
+                    &format!("ПРИЗЫВ (прирост люд. x{:.2})", c_con.manpower_mult()),
+                    dx + 10.0 * s,
+                    dy + 227.0 * s,
+                    10.8 * s,
+                    Color::from_rgba(190, 225, 200, 255),
+                    font,
+                );
+                let bw_law = (dw - 32.0 * s) / 4.0;
+                for (i, law) in ConscriptionLaw::all().iter().enumerate() {
+                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
+                    if ui_button(bx, dy + 232.0 * s, bw_law, 28.0 * s, law.label(), c_con == *law, s, tap, font) {
+                        self.sim.set_conscription_law(self.player, *law);
+                        ui_hit = true;
+                    }
+                }
+
+                // 2. Экономический закон
+                draw_txt(
+                    &format!(
+                        "ЭКОНОМИКА (ширпотреб {:.0}%, стройка x{:.2})",
+                        c_eco.consumer_goods_rate() * 100.0,
+                        c_eco.build_speed_mult()
+                    ),
+                    dx + 10.0 * s,
+                    dy + 278.0 * s,
+                    10.8 * s,
+                    Color::from_rgba(248, 206, 118, 255),
+                    font,
+                );
+                for (i, law) in EconomyLaw::all().iter().enumerate() {
+                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
+                    if ui_button(bx, dy + 283.0 * s, bw_law, 28.0 * s, law.label(), c_eco == *law, s, tap, font) {
+                        self.sim.set_economy_law(self.player, *law);
+                        ui_hit = true;
+                    }
+                }
+
+                // 3. Торговый закон
+                draw_txt(
+                    &format!("ТОРГОВЛЯ (производство и стройка x{:.2})", c_tr.prod_mult()),
+                    dx + 10.0 * s,
+                    dy + 329.0 * s,
+                    10.8 * s,
+                    Color::from_rgba(128, 218, 248, 255),
+                    font,
+                );
+                for (i, law) in TradeLaw::all().iter().enumerate() {
+                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
+                    if ui_button(bx, dy + 334.0 * s, bw_law, 28.0 * s, law.label(), c_tr == *law, s, tap, font) {
+                        self.sim.set_trade_law(self.player, *law);
+                        ui_hit = true;
+                    }
+                }
+
+                draw_txt(
+                    "Нажмите на флаг страны в углу в любой момент, чтобы открыть/закрыть это меню.",
+                    dx + 10.0 * s,
+                    dy + 384.0 * s,
+                    10.0 * s,
+                    GRAY,
+                    font,
+                );
+            }
         } else {
             if ui_button(rx_top + 10.0 * s, 31.0 * s, 237.0 * s, 23.0 * s, "▶ СТАРТ 1910", true, s, tap, font) {
                 self.started = true;
@@ -3732,25 +4011,46 @@ impl GameState {
             }
         }
 
-        // Нижняя правая панель хроники (компактная, чтобы оставить место под панель генералов HoI4)
-        let lx = sw - 284.0 * s;
-        let ly = sh - 98.0 * s;
-        draw_rectangle(lx, ly, 276.0 * s, 90.0 * s, Color::from_rgba(18, 22, 28, 222));
-        draw_rectangle_lines(lx, ly, 276.0 * s, 90.0 * s, 1.0 * s, DARKGRAY);
-        draw_txt("ХРОНИКА (1910)", lx + 7.0 * s, ly + 15.0 * s, 12.2 * s, GOLD, font);
-        for (i, line) in self.sim.logs.iter().take(4).enumerate() {
-            draw_txt(&short_name(line, 34), lx + 7.0 * s, ly + 31.0 * s + i as f32 * 15.0 * s, 11.2 * s, LIGHTGRAY, font);
+        // ===== ШТОРКА ИСТОРИЧЕСКОЙ СВОДКИ (КНОПКА «ХРОНИКА» В ПРАВОМ НИЖНЕМ УГЛУ) =====
+        {
+            let btn_w = 116.0 * s;
+            let btn_h = 28.0 * s;
+            let btn_x = sw - btn_w - 8.0 * s;
+            let btn_y = sh - btn_h - 8.0 * s;
+            let log_lbl = if self.show_log_drawer { "ХРОНИКА v" } else { "ХРОНИКА ^" };
+            if ui_button(btn_x, btn_y, btn_w, btn_h, log_lbl, self.show_log_drawer, s, tap, font) {
+                self.show_log_drawer = !self.show_log_drawer;
+                ui_hit = true;
+            }
+            if self.show_log_drawer {
+                let lw = 292.0 * s;
+                let lh = 108.0 * s;
+                let lx = sw - lw - 8.0 * s;
+                let ly = btn_y - lh - 4.0 * s;
+                draw_rectangle(lx, ly, lw, lh, Color::from_rgba(16, 20, 26, 242));
+                draw_rectangle_lines(lx, ly, lw, lh, 1.3 * s, GOLD);
+                draw_txt("ИСТОРИЧЕСКАЯ СВОДКА (1910)", lx + 8.0 * s, ly + 16.0 * s, 11.8 * s, GOLD, font);
+                for (i, line) in self.sim.logs.iter().rev().take(5).enumerate() {
+                    draw_txt(
+                        &short_name(line, 37),
+                        lx + 8.0 * s,
+                        ly + 33.0 * s + i as f32 * 15.0 * s,
+                        11.0 * s,
+                        if i == 0 { WHITE } else { LIGHTGRAY },
+                        font,
+                    );
+                }
+            }
         }
 
-        // ===== НИЖНЯЯ ПАНЕЛЬ КОМАНДОВАНИЯ HoI4 (ФЕЛЬДМАРШАЛЫ, ГЕНЕРАЛЫ, ЛИНИИ ФРОНТА) =====
+        // ===== КОМПАКТНАЯ НИЖНЯЯ ПАНЕЛЬ КОМАНДОВАНИЯ HoI4 (СВОРАЧИВАЕМЫЕ ФЕЛЬДМАРШАЛЫ) =====
         if self.started {
-            let bar_x = if self.active_tab == 0 && self.selected_prov.is_some() { 342.0 * s } else { 10.0 * s };
-            let bar_r = (sw - 292.0 * s).max(bar_x + 120.0 * s);
-            let bar_w = bar_r - bar_x;
+            let (bar_x, bar_w) = self.commander_bar_rect(sw, s);
+            let bar_r = bar_x + bar_w;
             let bar_y = sh - 66.0 * s;
             let bar_h = 58.0 * s;
 
-            draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(16, 20, 26, 238));
+            draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(16, 20, 26, 240));
             draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.3 * s, Color::from_rgba(148, 128, 76, 235));
 
             if ui_button(bar_x + 4.0 * s, bar_y + 4.0 * s, 44.0 * s, 24.0 * s, "+ГЕН", false, s, tap, font) {
@@ -3794,118 +4094,182 @@ impl GameState {
                 .cloned()
                 .collect();
 
-            if my_marshals.is_empty() && my_armies.is_empty() {
-                draw_txt(
-                    "Нажмите АВТО или +ГЕН, чтобы создать армии и линию фронта",
-                    cx + 4.0 * s,
-                    bar_y + 33.0 * s,
-                    11.5 * s,
-                    LIGHTGRAY,
-                    font,
-                );
-            } else {
-                for fm in &my_marshals {
-                    if cx + card_w > bar_r - 4.0 * s {
-                        break;
-                    }
-                    let is_sel = self.selected_marshal == Some(fm.id);
-                    let a_cnt = self.sim.marshal_army_count(fm.id);
-                    let col = Color::from_rgba(fm.color[0], fm.color[1], fm.color[2], 255);
-                    let clicked = tap
-                        .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
-                        .unwrap_or(false);
+            let mut toggle_collapse_mid: Option<u32> = None;
 
-                    draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, true, fm.skill);
-                    draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
-                    draw_txt(&format!("ФМ {}/5", a_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, GOLD, font);
-                    if fm.execute_plan {
-                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 5.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
-                        draw_txt(">", cx + card_w - 10.5 * s, bar_y + 14.0 * s, 10.5 * s, WHITE, font);
-                    }
-                    draw_rectangle_lines(cx, bar_y + 4.0 * s, card_w, card_h, if is_sel { 2.2 * s } else { 1.4 * s }, GOLD);
-                    if clicked {
-                        if is_sel {
-                            self.selected_marshal = None;
-                            self.frontline_mode = false;
-                        } else {
-                            self.selected_marshal = Some(fm.id);
-                            self.selected_army = None;
-                            self.frontline_mode = false;
-                        }
-                        ui_hit = true;
-                    }
-                    cx += card_w + 5.0 * s;
+            // Сначала фельдмаршалы + их генералы (если фельдмаршал не свёрнут!)
+            for fm in &my_marshals {
+                if cx + card_w > bar_r - 2.0 * s {
+                    break;
                 }
+                let is_sel = self.selected_marshal == Some(fm.id);
+                let a_cnt = self.sim.marshal_army_count(fm.id);
+                let col = Color::from_rgba(fm.color[0], fm.color[1], fm.color[2], 255);
 
-                for army in &my_armies {
-                    if cx + card_w > bar_r - 4.0 * s {
-                        break;
-                    }
-                    let is_sel = self.selected_army == Some(army.id);
-                    let d_cnt = self.sim.army_division_count(army.id);
-                    let col = Color::from_rgba(army.color[0], army.color[1], army.color[2], 255);
-                    let clicked = tap
+                // Кнопка сворачивания генералов прямо на карточке фельдмаршала (правый верхний угол)
+                let col_bx = cx + card_w - 15.0 * s;
+                let col_by = bar_y + 4.0 * s;
+                let col_bs = 15.0 * s;
+                let collapse_clicked = a_cnt > 0
+                    && tap
+                        .map(|p| p.x >= col_bx && p.x <= col_bx + col_bs && p.y >= col_by && p.y <= col_by + col_bs)
+                        .unwrap_or(false);
+
+                let card_clicked = !collapse_clicked
+                    && tap
                         .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
                         .unwrap_or(false);
 
-                    draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, false, army.skill);
-                    draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, col);
-                    draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
-                    draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
-                    if army.marshal_id.is_some() {
+                draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, true, fm.skill);
+                draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
+                draw_txt(&format!("ФМ {}/5", a_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, GOLD, font);
+                if fm.execute_plan {
+                    draw_rectangle(cx + 2.0 * s, bar_y + 22.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
+                    draw_txt(">", cx + 4.5 * s, bar_y + 31.0 * s, 10.2 * s, WHITE, font);
+                }
+                if a_cnt > 0 {
+                    draw_rectangle(col_bx, col_by, col_bs, col_bs, Color::from_rgba(32, 38, 48, 245));
+                    draw_rectangle_lines(col_bx, col_by, col_bs, col_bs, 1.0 * s, GOLD);
+                    draw_txt(if fm.collapsed { "+" } else { "-" }, col_bx + 4.0 * s, col_by + 12.0 * s, 12.0 * s, GOLD, font);
+                }
+                draw_rectangle_lines(cx, bar_y + 4.0 * s, card_w, card_h, if is_sel { 2.2 * s } else { 1.4 * s }, GOLD);
+
+                if collapse_clicked {
+                    toggle_collapse_mid = Some(fm.id);
+                    ui_hit = true;
+                } else if card_clicked {
+                    if is_sel {
+                        self.selected_marshal = None;
+                        self.frontline_mode = false;
+                    } else {
+                        self.selected_marshal = Some(fm.id);
+                        self.selected_army = None;
+                        self.frontline_mode = false;
+                    }
+                    ui_hit = true;
+                }
+                cx += card_w + 4.0 * s;
+
+                // Генералы этого фельдмаршала (скрываются при сворачивании!)
+                if !fm.collapsed {
+                    for army in my_armies.iter().filter(|a| a.marshal_id == Some(fm.id)) {
+                        if cx + card_w > bar_r - 2.0 * s {
+                            break;
+                        }
+                        let is_a_sel = self.selected_army == Some(army.id);
+                        let d_cnt = self.sim.army_division_count(army.id);
+                        let acol = Color::from_rgba(army.color[0], army.color[1], army.color[2], 255);
+                        let clicked = tap
+                            .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
+                            .unwrap_or(false);
+
+                        draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, acol, false, army.skill);
+                        draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, acol);
+                        draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
+                        draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
                         draw_rectangle(cx + card_w - 14.0 * s, bar_y + card_h - 9.0 * s, 12.0 * s, 11.0 * s, Color::from_rgba(150, 118, 42, 235));
                         draw_txt("Ф", cx + card_w - 11.5 * s, bar_y + card_h, 9.5 * s, WHITE, font);
-                    }
-                    if army.execute_plan {
-                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
-                        draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
-                    } else if army.frontline_enemy.is_some() {
-                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, col);
-                    }
-                    draw_rectangle_lines(
-                        cx,
-                        bar_y + 4.0 * s,
-                        card_w,
-                        card_h,
-                        if is_sel { 2.2 * s } else { 1.1 * s },
-                        if is_sel { WHITE } else { col },
-                    );
-                    if clicked {
-                        if is_sel {
-                            self.selected_army = None;
-                            self.frontline_mode = false;
-                        } else {
-                            self.selected_army = Some(army.id);
-                            self.selected_marshal = None;
-                            self.frontline_mode = false;
+                        if army.execute_plan {
+                            draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
+                            draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
+                        } else if army.frontline_enemy.is_some() {
+                            draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, acol);
                         }
-                        ui_hit = true;
+                        draw_rectangle_lines(
+                            cx,
+                            bar_y + 4.0 * s,
+                            card_w,
+                            card_h,
+                            if is_a_sel { 2.2 * s } else { 1.1 * s },
+                            if is_a_sel { WHITE } else { acol },
+                        );
+                        if clicked {
+                            if is_a_sel {
+                                self.selected_army = None;
+                                self.frontline_mode = false;
+                            } else {
+                                self.selected_army = Some(army.id);
+                                self.selected_marshal = None;
+                                self.frontline_mode = false;
+                            }
+                            ui_hit = true;
+                        }
+                        cx += card_w + 4.0 * s;
                     }
-                    cx += card_w + 4.0 * s;
                 }
             }
 
+            // Неприкреплённые генералы
+            for army in my_armies.iter().filter(|a| a.marshal_id.is_none()) {
+                if cx + card_w > bar_r - 2.0 * s {
+                    break;
+                }
+                let is_sel = self.selected_army == Some(army.id);
+                let d_cnt = self.sim.army_division_count(army.id);
+                let col = Color::from_rgba(army.color[0], army.color[1], army.color[2], 255);
+                let clicked = tap
+                    .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
+                    .unwrap_or(false);
+
+                draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, false, army.skill);
+                draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, col);
+                draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
+                draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
+                if army.execute_plan {
+                    draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
+                    draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
+                } else if army.frontline_enemy.is_some() {
+                    draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, col);
+                }
+                draw_rectangle_lines(
+                    cx,
+                    bar_y + 4.0 * s,
+                    card_w,
+                    card_h,
+                    if is_sel { 2.2 * s } else { 1.1 * s },
+                    if is_sel { WHITE } else { col },
+                );
+                if clicked {
+                    if is_sel {
+                        self.selected_army = None;
+                        self.frontline_mode = false;
+                    } else {
+                        self.selected_army = Some(army.id);
+                        self.selected_marshal = None;
+                        self.frontline_mode = false;
+                    }
+                    ui_hit = true;
+                }
+                cx += card_w + 4.0 * s;
+            }
+
+            if let Some(mid) = toggle_collapse_mid {
+                self.sim.toggle_marshal_collapse(self.player, mid);
+            }
+
+            // Панель приказов над выбранным генералом или фельдмаршалом (компактная!)
+            let cmd_w = bar_w.max(365.0 * s).min(sw - bar_x - 128.0 * s).max(260.0 * s);
+            let cmd_r = bar_x + cmd_w;
             if let Some(aid) = self.selected_army {
                 if let Some(army) = self.sim.armies.iter().find(|a| a.id == aid && a.owner == self.player).cloned() {
                     let oy = bar_y - 38.0 * s;
-                    draw_rectangle(bar_x, oy, bar_w, 34.0 * s, Color::from_rgba(20, 26, 34, 244));
-                    draw_rectangle_lines(bar_x, oy, bar_w, 34.0 * s, 1.2 * s, Color::from_rgba(army.color[0], army.color[1], army.color[2], 255));
+                    draw_rectangle(bar_x, oy, cmd_w, 34.0 * s, Color::from_rgba(20, 26, 34, 244));
+                    draw_rectangle_lines(bar_x, oy, cmd_w, 34.0 * s, 1.2 * s, Color::from_rgba(army.color[0], army.color[1], army.color[2], 255));
 
                     let front_lbl = army
                         .frontline_enemy
                         .map(|ec| format!("ФРОНТ:{}", self.sim.countries[ec].tag))
                         .unwrap_or_else(|| "ФРОНТ".to_string());
                     let mut ox = bar_x + 4.0 * s;
-                    if ui_button(ox, oy + 4.0 * s, 82.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, tap, font) {
+                    if ui_button(ox, oy + 4.0 * s, 78.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, tap, font) {
                         self.frontline_mode = !self.frontline_mode;
                         self.order_mode = false;
                         ui_hit = true;
                     }
-                    ox += 85.0 * s;
+                    ox += 81.0 * s;
                     if ui_button(
                         ox,
                         oy + 4.0 * s,
-                        72.0 * s,
+                        68.0 * s,
                         26.0 * s,
                         if army.execute_plan { "■ СТОП" } else { "▶ ПЛАН" },
                         army.execute_plan,
@@ -3916,24 +4280,24 @@ impl GameState {
                         self.sim.toggle_army_plan(self.player, aid);
                         ui_hit = true;
                     }
-                    ox += 75.0 * s;
-                    if ui_button(ox, oy + 4.0 * s, 72.0 * s, 26.0 * s, "+СВОБ.", false, s, tap, font) {
+                    ox += 71.0 * s;
+                    if ui_button(ox, oy + 4.0 * s, 68.0 * s, 26.0 * s, "+СВОБ.", false, s, tap, font) {
                         self.sim.assign_unassigned_to_army(self.player, aid);
                         ui_hit = true;
                     }
-                    ox += 75.0 * s;
+                    ox += 71.0 * s;
                     if let Some(spid) = self.selected_prov.filter(|&pid| self.sim.provinces[pid].owner == self.player) {
-                        if ox + 68.0 * s <= bar_r - 102.0 * s {
-                            if ui_button(ox, oy + 4.0 * s, 66.0 * s, 26.0 * s, "+РЕГ.", false, s, tap, font) {
+                        if ox + 60.0 * s <= cmd_r - 92.0 * s {
+                            if ui_button(ox, oy + 4.0 * s, 58.0 * s, 26.0 * s, "+РЕГ.", false, s, tap, font) {
                                 self.sim.assign_province_divs_to_army(self.player, spid, aid);
                                 ui_hit = true;
                             }
-                            ox += 69.0 * s;
+                            ox += 61.0 * s;
                         }
                     }
                     let grp_lbl = if army.marshal_id.is_some() { "ИЗ ФМ" } else { "В ФМ" };
-                    if ox + 58.0 * s <= bar_r - 34.0 * s {
-                        if ui_button(ox, oy + 4.0 * s, 56.0 * s, 26.0 * s, grp_lbl, army.marshal_id.is_some(), s, tap, font) {
+                    if ox + 56.0 * s <= cmd_r - 32.0 * s {
+                        if ui_button(ox, oy + 4.0 * s, 54.0 * s, 26.0 * s, grp_lbl, army.marshal_id.is_some(), s, tap, font) {
                             if army.marshal_id.is_some() {
                                 self.sim.attach_army_to_marshal(self.player, aid, None);
                             } else {
@@ -3948,15 +4312,15 @@ impl GameState {
                             }
                             ui_hit = true;
                         }
-                        ox += 59.0 * s;
+                        ox += 57.0 * s;
                     }
-                    if army.frontline_enemy.is_some() && ox + 58.0 * s <= bar_r - 34.0 * s {
-                        if ui_button(ox, oy + 4.0 * s, 56.0 * s, 26.0 * s, "СНЯТЬ", false, s, tap, font) {
+                    if army.frontline_enemy.is_some() && ox + 56.0 * s <= cmd_r - 32.0 * s {
+                        if ui_button(ox, oy + 4.0 * s, 54.0 * s, 26.0 * s, "СНЯТЬ", false, s, tap, font) {
                             self.sim.set_army_frontline(self.player, aid, None, None);
                             ui_hit = true;
                         }
                     }
-                    if ui_button(bar_r - 30.0 * s, oy + 4.0 * s, 26.0 * s, 26.0 * s, "X", false, s, tap, font) {
+                    if ui_button(cmd_r - 30.0 * s, oy + 4.0 * s, 26.0 * s, 26.0 * s, "X", false, s, tap, font) {
                         self.sim.delete_army(self.player, aid);
                         self.selected_army = None;
                         self.frontline_mode = false;
@@ -3968,26 +4332,26 @@ impl GameState {
             } else if let Some(mid) = self.selected_marshal {
                 if let Some(fm) = self.sim.marshals.iter().find(|m| m.id == mid && m.owner == self.player).cloned() {
                     let oy = bar_y - 38.0 * s;
-                    draw_rectangle(bar_x, oy, bar_w, 34.0 * s, Color::from_rgba(24, 22, 18, 244));
-                    draw_rectangle_lines(bar_x, oy, bar_w, 34.0 * s, 1.3 * s, GOLD);
+                    draw_rectangle(bar_x, oy, cmd_w, 34.0 * s, Color::from_rgba(24, 22, 18, 244));
+                    draw_rectangle_lines(bar_x, oy, cmd_w, 34.0 * s, 1.3 * s, GOLD);
 
                     let front_lbl = fm
                         .frontline_enemy
                         .map(|ec| format!("ФР.ГР:{}", self.sim.countries[ec].tag))
                         .unwrap_or_else(|| "ФРОНТ ГР.".to_string());
                     let mut ox = bar_x + 4.0 * s;
-                    if ui_button(ox, oy + 4.0 * s, 94.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, tap, font) {
+                    if ui_button(ox, oy + 4.0 * s, 86.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, tap, font) {
                         self.frontline_mode = !self.frontline_mode;
                         self.order_mode = false;
                         ui_hit = true;
                     }
-                    ox += 97.0 * s;
+                    ox += 89.0 * s;
                     if ui_button(
                         ox,
                         oy + 4.0 * s,
-                        86.0 * s,
+                        78.0 * s,
                         26.0 * s,
-                        if fm.execute_plan { "■ СТОП ГР." } else { "▶ ПЛАН ГР." },
+                        if fm.execute_plan { "■ СТОП" } else { "▶ ПЛАН" },
                         fm.execute_plan,
                         s,
                         tap,
@@ -3996,18 +4360,29 @@ impl GameState {
                         self.sim.toggle_marshal_plan(self.player, mid);
                         ui_hit = true;
                     }
-                    ox += 89.0 * s;
-                    if fm.frontline_enemy.is_some() && ox + 64.0 * s <= bar_r - 34.0 * s {
-                        if ui_button(ox, oy + 4.0 * s, 62.0 * s, 26.0 * s, "СНЯТЬ", false, s, tap, font) {
+                    ox += 81.0 * s;
+                    if ui_button(
+                        ox,
+                        oy + 4.0 * s,
+                        78.0 * s,
+                        26.0 * s,
+                        if fm.collapsed { "РАЗВЕРН." } else { "СВЕРНУТЬ" },
+                        fm.collapsed,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        self.sim.toggle_marshal_collapse(self.player, mid);
+                        ui_hit = true;
+                    }
+                    ox += 81.0 * s;
+                    if fm.frontline_enemy.is_some() && ox + 58.0 * s <= cmd_r - 32.0 * s {
+                        if ui_button(ox, oy + 4.0 * s, 56.0 * s, 26.0 * s, "СНЯТЬ", false, s, tap, font) {
                             self.sim.set_marshal_frontline(self.player, mid, None, None);
                             ui_hit = true;
                         }
-                        ox += 65.0 * s;
                     }
-                    if ox + 90.0 * s <= bar_r - 34.0 * s {
-                        draw_txt(&short_name(&fm.name, 16), ox + 4.0 * s, oy + 21.0 * s, 11.2 * s, GOLD, font);
-                    }
-                    if ui_button(bar_r - 30.0 * s, oy + 4.0 * s, 26.0 * s, 26.0 * s, "X", false, s, tap, font) {
+                    if ui_button(cmd_r - 30.0 * s, oy + 4.0 * s, 26.0 * s, 26.0 * s, "X", false, s, tap, font) {
                         self.sim.delete_marshal(self.player, mid);
                         self.selected_marshal = None;
                         self.frontline_mode = false;

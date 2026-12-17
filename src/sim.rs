@@ -929,6 +929,174 @@ impl OccupationLaw {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ConscriptionLaw {
+    Volunteer,
+    Limited,
+    Extensive,
+    ServiceByReq,
+}
+
+impl ConscriptionLaw {
+    pub fn all() -> [ConscriptionLaw; 4] {
+        [
+            ConscriptionLaw::Volunteer,
+            ConscriptionLaw::Limited,
+            ConscriptionLaw::Extensive,
+            ConscriptionLaw::ServiceByReq,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ConscriptionLaw::Volunteer => "Добровольцы",
+            ConscriptionLaw::Limited => "Огр. призыв",
+            ConscriptionLaw::Extensive => "Расш. призыв",
+            ConscriptionLaw::ServiceByReq => "Всеобщ. призыв",
+        }
+    }
+
+    pub fn manpower_mult(self) -> f32 {
+        match self {
+            ConscriptionLaw::Volunteer => 1.0,
+            ConscriptionLaw::Limited => 1.45,
+            ConscriptionLaw::Extensive => 2.0,
+            ConscriptionLaw::ServiceByReq => 2.75,
+        }
+    }
+
+    pub fn cost_pp(self) -> f32 {
+        50.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EconomyLaw {
+    Civilian,
+    EarlyMob,
+    PartialMob,
+    WarEconomy,
+}
+
+impl EconomyLaw {
+    pub fn all() -> [EconomyLaw; 4] {
+        [
+            EconomyLaw::Civilian,
+            EconomyLaw::EarlyMob,
+            EconomyLaw::PartialMob,
+            EconomyLaw::WarEconomy,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EconomyLaw::Civilian => "Гражд. экон.",
+            EconomyLaw::EarlyMob => "Ранняя моб.",
+            EconomyLaw::PartialMob => "Част. моб.",
+            EconomyLaw::WarEconomy => "Воен. экон.",
+        }
+    }
+
+    pub fn consumer_goods_rate(self) -> f32 {
+        match self {
+            EconomyLaw::Civilian => 0.30,
+            EconomyLaw::EarlyMob => 0.24,
+            EconomyLaw::PartialMob => 0.18,
+            EconomyLaw::WarEconomy => 0.12,
+        }
+    }
+
+    pub fn build_speed_mult(self) -> f32 {
+        match self {
+            EconomyLaw::Civilian => 0.92,
+            EconomyLaw::EarlyMob => 1.00,
+            EconomyLaw::PartialMob => 1.14,
+            EconomyLaw::WarEconomy => 1.28,
+        }
+    }
+
+    pub fn cost_pp(self) -> f32 {
+        50.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TradeLaw {
+    FreeTrade,
+    ExportFocus,
+    LimitedExports,
+    ClosedEconomy,
+}
+
+impl TradeLaw {
+    pub fn all() -> [TradeLaw; 4] {
+        [
+            TradeLaw::FreeTrade,
+            TradeLaw::ExportFocus,
+            TradeLaw::LimitedExports,
+            TradeLaw::ClosedEconomy,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TradeLaw::FreeTrade => "Своб. торговля",
+            TradeLaw::ExportFocus => "Экспорт. фокус",
+            TradeLaw::LimitedExports => "Огр. экспорт",
+            TradeLaw::ClosedEconomy => "Закрытая экон.",
+        }
+    }
+
+    pub fn prod_mult(self) -> f32 {
+        match self {
+            TradeLaw::FreeTrade => 1.15,
+            TradeLaw::ExportFocus => 1.10,
+            TradeLaw::LimitedExports => 1.05,
+            TradeLaw::ClosedEconomy => 1.00,
+        }
+    }
+
+    pub fn cost_pp(self) -> f32 {
+        50.0
+    }
+}
+
+pub fn country_leader_info(tag: &str, cname: &str) -> (&'static str, &'static str, &'static str) {
+    match tag {
+        "РУС" | "RUS" => ("Николай II", "Самодержавная монархия", "Бесконечная ширь"),
+        "ГЕР" | "GER" => ("Вильгельм II", "Кайзеровская империя", "Прусский генштаб"),
+        "АВВ" | "АВГ" | "AUH" => ("Франц Иосиф I", "Дуалист. монархия", "Лоскутная империя"),
+        "ФРА" | "FRA" => ("Арман Фальер", "Третья республика", "Реванш за Эльзас"),
+        "ВБР" | "GBR" => ("Георг V", "Конст. монархия", "Владычица морей"),
+        "ОСМ" | "OTT" => ("Мехмед V", "Конст. султанат", "Больной человек Европы"),
+        "ИТА" | "ITA" => ("Виктор Эммануил III", "Конст. монархия", "Мечта о Средиземном"),
+        "США" | "USA" => ("Уильям Говард Тафт", "Федерат. республика", "Промышленный гигант"),
+        "ЯПО" | "JAP" => ("Император Мэйдзи", "Императорская власть", "Восходящее солнце"),
+        "КИТ" | "CHI" => ("Император Пу И", "Империя Цин", "Спящий дракон"),
+        "ИСП" | "SPA" => ("Альфонсо XIII", "Конст. монархия", "Потерянные колонии"),
+        "ПОР" | "POR" => ("Мануэл II", "Конст. монархия", "Заморские владения"),
+        "СЕР" | "SER" => ("Пётр I Карагеоргиевич", "Конст. монархия", "Балканский щит"),
+        "БОЛ" | "BUL" => ("Фердинанд I", "Царство Болгария", "Пруссия Балкан"),
+        "РУМ" | "ROM" => ("Кароль I", "Конст. монархия", "Нефть Плоешти"),
+        "ГРЕ" | "GRE" => ("Георг I", "Конст. монархия", "Великая идея"),
+        "БРА" | "BRA" => ("Нилу Песанья", "Республика", "Кофейная республика"),
+        "АРГ" | "ARG" => ("Хосе Фигероа Алькорта", "Республика", "Житница Юга"),
+        "МЕК" | "MEX" => ("Порфирио Диас", "Президентская дикт.", "Порфириат"),
+        "ШВЕ" | "SWE" => ("Густав V", "Конст. монархия", "Северный нейтралитет"),
+        "НИД" | "HOL" => ("Вильгельмина", "Конст. монархия", "Ост-Индская торговля"),
+        "БЕЛ" | "BEL" => ("Альберт I", "Конст. монархия", "Нейтральный барьер"),
+        _ => {
+            if cname.contains("империя") || cname.contains("Империя") {
+                ("Император", "Монархия", "Имперские традиции")
+            } else if cname.contains("Королевство") || cname.contains("королевство") {
+                ("Король", "Конст. монархия", "Королевская гвардия")
+            } else {
+                ("Глава государства", "Республика", "Национальный суверенитет")
+            }
+        }
+    }
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
@@ -960,6 +1128,9 @@ pub struct Country {
     pub train_queue: Vec<TrainingOrder>,
     pub naval_queue: Vec<NavalOrder>,
     pub occupation_law: OccupationLaw,
+    pub conscription_law: ConscriptionLaw,
+    pub economy_law: EconomyLaw,
+    pub trade_law: TradeLaw,
 }
 
 pub struct Province {
@@ -1032,6 +1203,7 @@ pub struct FieldMarshal {
     pub frontline_provinces: Vec<usize>,
     pub frontline_anchor: Option<(f32, f32)>,
     pub execute_plan: bool,
+    pub collapsed: bool,
 }
 
 #[derive(Clone)]
@@ -1406,6 +1578,9 @@ impl Sim {
                 train_queue: Vec::new(),
                 naval_queue: Vec::new(),
                 occupation_law: OccupationLaw::LocalPolice,
+                conscription_law: ConscriptionLaw::Limited,
+                economy_law: EconomyLaw::Civilian,
+                trade_law: TradeLaw::ExportFocus,
             })
             .collect();
 
@@ -1647,6 +1822,57 @@ impl Sim {
         self.push_log(format!("Закон оккупации: {}", law.label()));
     }
 
+    pub fn set_conscription_law(&mut self, cid: usize, law: ConscriptionLaw) -> bool {
+        if self.countries[cid].conscription_law == law {
+            return false;
+        }
+        let cost = law.cost_pp();
+        if self.countries[cid].pp < cost {
+            self.push_log(format!("Нужно {:.0} ПВ для смены закона о призыве!", cost));
+            return false;
+        }
+        self.countries[cid].pp -= cost;
+        self.countries[cid].conscription_law = law;
+        self.push_log(format!("Закон о призыве: {}", law.label()));
+        true
+    }
+
+    pub fn set_economy_law(&mut self, cid: usize, law: EconomyLaw) -> bool {
+        if self.countries[cid].economy_law == law {
+            return false;
+        }
+        let cost = law.cost_pp();
+        if self.countries[cid].pp < cost {
+            self.push_log(format!("Нужно {:.0} ПВ для смены экономического закона!", cost));
+            return false;
+        }
+        self.countries[cid].pp -= cost;
+        self.countries[cid].economy_law = law;
+        self.push_log(format!("Экономический закон: {}", law.label()));
+        true
+    }
+
+    pub fn set_trade_law(&mut self, cid: usize, law: TradeLaw) -> bool {
+        if self.countries[cid].trade_law == law {
+            return false;
+        }
+        let cost = law.cost_pp();
+        if self.countries[cid].pp < cost {
+            self.push_log(format!("Нужно {:.0} ПВ для смены торгового закона!", cost));
+            return false;
+        }
+        self.countries[cid].pp -= cost;
+        self.countries[cid].trade_law = law;
+        self.push_log(format!("Торговый закон: {}", law.label()));
+        true
+    }
+
+    pub fn toggle_marshal_collapse(&mut self, cid: usize, marshal_id: u32) {
+        if let Some(m) = self.marshals.iter_mut().find(|m| m.id == marshal_id && m.owner == cid) {
+            m.collapsed = !m.collapsed;
+        }
+    }
+
     pub fn integrate_province(&mut self, cid: usize, pid: usize) -> bool {
         if self.provinces[pid].owner != cid {
             return false;
@@ -1703,7 +1929,7 @@ impl Sim {
 
     pub fn consumer_goods_civ(&self, cid: usize) -> u32 {
         let (civ, mil) = self.country_factories(cid);
-        let rate = if self.is_country_at_war(cid) { 0.15 } else { 0.28 };
+        let rate = self.countries[cid].economy_law.consumer_goods_rate();
         (((civ + mil) as f32 * rate).floor() as u32).min(civ.saturating_sub(1))
     }
 
@@ -1799,8 +2025,11 @@ impl Sim {
     }
 
     pub fn daily_build_rate(&self, province: usize, used_civ: u32) -> f32 {
+        let owner = self.provinces[province].owner;
         let infra_bonus = 1.0 + self.provinces[province].infrastructure as f32 * 0.15;
-        used_civ as f32 * 5.0 * infra_bonus
+        let eco_m = self.countries[owner].economy_law.build_speed_mult();
+        let tr_m = self.countries[owner].trade_law.prod_mult();
+        used_civ as f32 * 5.0 * infra_bonus * eco_m * tr_m
     }
 
     pub fn estimate_build_days(&self, order: &BuildOrder, used_civ: u32) -> Option<u32> {
@@ -2597,6 +2826,7 @@ impl Sim {
             frontline_provinces: Vec::new(),
             frontline_anchor: None,
             execute_plan: false,
+            collapsed: false,
         });
         self.push_log(format!("Назначен фельдмаршал: {} (навык {})", name, skill));
         id
@@ -3675,7 +3905,9 @@ impl Sim {
             let at_war = self.is_country_at_war(cid);
             {
                 let c = &mut self.countries[cid];
-                c.manpower += eff_mp_base * 0.16;
+                let mp_m = c.conscription_law.manpower_mult();
+                let tr_m = c.trade_law.prod_mult();
+                c.manpower += eff_mp_base * 0.16 * mp_m;
                 c.pp = (c.pp + 0.65).min(9999.0);
                 if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
@@ -3688,19 +3920,19 @@ impl Sim {
 
                 if c.line_rifles > 0 {
                     c.eff_rifles = (c.eff_rifles + 0.0022).min(1.0);
-                    c.rifles += c.line_rifles as f32 * 4.5 * c.eff_rifles;
+                    c.rifles += c.line_rifles as f32 * 4.5 * c.eff_rifles * tr_m;
                 }
                 if c.line_artillery > 0 {
                     c.eff_artillery = (c.eff_artillery + 0.0020).min(1.0);
-                    c.artillery += c.line_artillery as f32 * 0.85 * c.eff_artillery;
+                    c.artillery += c.line_artillery as f32 * 0.85 * c.eff_artillery * tr_m;
                 }
                 if c.line_support > 0 {
                     c.eff_support = (c.eff_support + 0.0020).min(1.0);
-                    c.support += c.line_support as f32 * 1.4 * c.eff_support;
+                    c.support += c.line_support as f32 * 1.4 * c.eff_support * tr_m;
                 }
                 if c.line_planes > 0 {
                     c.eff_planes = (c.eff_planes + 0.0018).min(1.0);
-                    c.planes += c.line_planes as f32 * 0.45 * c.eff_planes;
+                    c.planes += c.line_planes as f32 * 0.45 * c.eff_planes * tr_m;
                 }
             }
 
