@@ -524,33 +524,33 @@ impl ShipTemplate {
     }
 
     pub fn recompute(&mut self) {
-        let (base_p, base_a, base_s, base_c, base_mp) = match self.hull {
+        let (base_p, base_a, base_s, base_c, base_mp): (f32, f32, f32, f32, f32) = match self.hull {
             ShipKind::Destroyer => (6.0, 2.0, 29.0, 1400.0, 1.0),
             ShipKind::Cruiser => (16.0, 10.0, 23.0, 3400.0, 2.5),
             ShipKind::Battleship => (42.0, 26.0, 18.0, 7800.0, 5.0),
         };
-        let (gp, gc, gs) = match self.gun {
+        let (gp, gc, gs): (f32, f32, f32) = match self.gun {
             ShipGun::Light102 => (3.0, 250.0, 0.0),
             ShipGun::Medium152 => (9.0, 750.0, -1.2),
             ShipGun::Heavy305 => (22.0, 1900.0, -3.0),
         };
-        let (ap, ac) = match self.aux {
+        let (ap, ac): (f32, f32) = match self.aux {
             ShipAux::None => (0.0, 0.0),
             ShipAux::Torpedoes => (6.5, 350.0),
             ShipAux::AntiAir => (4.0, 300.0),
             ShipAux::DepthCharges => (5.0, 320.0),
         };
-        let (arm_v, arm_c, arm_s) = match self.armor {
+        let (arm_v, arm_c, arm_s): (f32, f32, f32) = match self.armor {
             ShipArmor::Unarmored => (0.0, 0.0, 1.0),
             ShipArmor::CruiserBelt => (10.0, 650.0, -1.5),
             ShipArmor::DreadnoughtBelt => (24.0, 1700.0, -3.5),
         };
-        let (eng_s, eng_c) = match self.engine {
+        let (eng_s, eng_c): (f32, f32) = match self.engine {
             ShipEngine::SteamI => (0.0, 200.0),
             ShipEngine::TurbineII => (4.5, 650.0),
             ShipEngine::SuperTurbineIII => (8.5, 1300.0),
         };
-        let (sp_p, sp_a, sp_c) = match self.spec {
+        let (sp_p, sp_a, sp_c): (f32, f32, f32) = match self.spec {
             ShipSpec::None => (0.0, 0.0, 0.0),
             ShipSpec::FireControl => (7.0, 0.0, 450.0),
             ShipSpec::CoalBunkers => (2.0, 6.0, 300.0),
@@ -706,27 +706,27 @@ impl AirTemplate {
     }
 
     pub fn recompute(&mut self) {
-        let (ba, bg, bag, br, bc) = match self.frame {
-            AirframeKind::Biplane => (8.0, 2.0, 48.0, 1u8, 16.0),
-            AirframeKind::HeavyPlane => (4.0, 9.0, 24.0, 1u8, 22.0),
-            AirframeKind::Zeppelin => (3.0, 14.0, 10.0, 2u8, 26.0),
+        let (ba, bg, bag, br, bc): (f32, f32, f32, u8, f32) = match self.frame {
+            AirframeKind::Biplane => (8.0, 2.0, 48.0, 1, 16.0),
+            AirframeKind::HeavyPlane => (4.0, 9.0, 24.0, 1, 22.0),
+            AirframeKind::Zeppelin => (3.0, 14.0, 10.0, 2, 26.0),
         };
-        let (wa, wg, wag, wc) = match self.weapon {
+        let (wa, wg, wag, wc): (f32, f32, f32, f32) = match self.weapon {
             AirWeapon::SingleMg => (6.0, 1.0, 0.0, 2.0),
             AirWeapon::TwinMg => (12.0, 2.0, -3.0, 4.0),
             AirWeapon::LightBombs => (2.0, 8.0, -5.0, 4.0),
             AirWeapon::HeavyBombs => (1.0, 15.0, -10.0, 6.0),
         };
-        let (eag, ec) = match self.engine {
+        let (eag, ec): (f32, f32) = match self.engine {
             AirEngine::Rotary80 => (0.0, 0.0),
             AirEngine::Inline150 => (8.0, 3.0),
             AirEngine::Twin260 => (14.0, 6.0),
         };
-        let (da, dg, dag, dr, dc) = match self.defense {
-            AirDefense::Canvas => (0.0, 0.0, 4.0, 0u8, 0.0),
-            AirDefense::ArmorPlate => (3.0, 2.0, -4.0, 0u8, 2.0),
-            AirDefense::ExtraTanks => (0.0, 0.0, -5.0, 1u8, 2.0),
-            AirDefense::ReconCamera => (4.0, 5.0, -2.0, 0u8, 2.0),
+        let (da, dg, dag, dr, dc): (f32, f32, f32, u8, f32) = match self.defense {
+            AirDefense::Canvas => (0.0, 0.0, 4.0, 0, 0.0),
+            AirDefense::ArmorPlate => (3.0, 2.0, -4.0, 0, 2.0),
+            AirDefense::ExtraTanks => (0.0, 0.0, -5.0, 1, 2.0),
+            AirDefense::ReconCamera => (4.0, 5.0, -2.0, 0, 2.0),
         };
 
         self.air_attack = (ba + wa + da).max(2.0);
