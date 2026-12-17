@@ -1364,6 +1364,14 @@ pub struct Division {
     pub army_id: Option<u32>,
 }
 
+#[derive(Clone)]
+pub struct Alliance {
+    pub name: String,
+    pub leader: usize,
+    pub color: [u8; 3],
+    pub members: Vec<usize>,
+}
+
 pub struct Sim {
     pub countries: Vec<Country>,
     pub provinces: Vec<Province>,
@@ -1374,6 +1382,9 @@ pub struct Sim {
     pub fleets: Vec<Fleet>,
     pub air_wings: Vec<AirWing>,
     pub wars: Vec<(usize, usize)>,
+    pub alliances: Vec<Alliance>,
+    pub non_aggression: Vec<(usize, usize)>,
+    pub guarantees: Vec<(usize, usize)>,
     pub events: Vec<(HistEventDef, bool)>,
     pub logs: Vec<String>,
     pub year: i32,
@@ -1716,6 +1727,65 @@ impl Sim {
 
         let events = historical_events().into_iter().map(|e| (e, false)).collect();
 
+        let find_tag = |tags: &[&str]| -> Option<usize> {
+            countries.iter().position(|c| tags.contains(&c.tag))
+        };
+
+        let mut alliances = Vec::new();
+        // Историческая Антанта (1910): Россия, Франция, Великобритания
+        let mut entente = Vec::new();
+        for group in [&["ВБР", "GBR"][..], &["ФРА", "FRA"][..], &["РУС", "RUS"][..]] {
+            if let Some(cid) = find_tag(group) {
+                entente.push(cid);
+            }
+        }
+        if entente.len() >= 2 {
+            alliances.push(Alliance {
+                name: "Антанта".to_string(),
+                leader: entente[0],
+                color: [72, 168, 232],
+                members: entente,
+            });
+        }
+
+        // Исторический Тройственный союз (1910): Германия, Австро-Венгрия, Италия
+        let mut triple = Vec::new();
+        for group in [&["ГЕР", "GER"][..], &["АВВ", "АВГ", "AUH"][..], &["ИТА", "ITA"][..]] {
+            if let Some(cid) = find_tag(group) {
+                triple.push(cid);
+            }
+        }
+        if triple.len() >= 2 {
+            alliances.push(Alliance {
+                name: "Тройственный союз".to_string(),
+                leader: triple[0],
+                color: [188, 134, 84],
+                members: triple,
+            });
+        }
+
+        // Исторические гарантии независимости на 1910 год
+        let mut guarantees = Vec::new();
+        if let Some(rus) = find_tag(&["РУС", "RUS"]) {
+            if let Some(ser) = find_tag(&["СЕР", "SER"]) {
+                guarantees.push((rus, ser));
+            }
+            if let Some(mnt) = find_tag(&["ЧРН", "MNT"]) {
+                guarantees.push((rus, mnt));
+            }
+        }
+        if let Some(gbr) = find_tag(&["ВБР", "GBR"]) {
+            if let Some(bel) = find_tag(&["БЕЛ", "BEL"]) {
+                guarantees.push((gbr, bel));
+            }
+            if let Some(por) = find_tag(&["ПОР", "POR"]) {
+                guarantees.push((gbr, por));
+            }
+            if let Some(jap) = find_tag(&["ЯПО", "JAP"]) {
+                guarantees.push((gbr, jap));
+            }
+        }
+
         Self {
             countries,
             provinces,
@@ -1726,6 +1796,9 @@ impl Sim {
             fleets: Vec::new(),
             air_wings,
             wars: Vec::new(),
+            alliances,
+            non_aggression: Vec::new(),
+            guarantees,
             events,
             logs: vec!["1910-01-01: Мир замер в ожидании грядущей бури.".to_string()],
             year: 1910,
@@ -2722,16 +2795,312 @@ impl Sim {
         a != b && self.wars.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a))
     }
 
+    pub fn country_alliance(&self, cid: usize) -> Option<usize> {
+        self.alliances.iter().position(|al| al.members.contains(&cid))
+    }
+
+    pub fn are_allies(&self, a: usize, b: usize) -> bool {
+        if a == b {
+            return false;
+        }
+        match (self.country_alliance(a), self.country_alliance(b)) {
+            (Some(ia), Some(ib)) => ia == ib,
+            _ => false,
+        }
+    }
+
+    pub fn has_nap(&self, a: usize, b: usize) -> bool {
+        let p = (a.min(b), a.max(b));
+        self.non_aggression.contains(&p)
+    }
+
+    pub fn is_guaranteeing(&self, guarantor: usize, target: usize) -> bool {
+        self.guarantees.contains(&(guarantor, target))
+    }
+
+    pub fn guarantors_of(&self, target: usize) -> Vec<usize> {
+        self.guarantees
+            .iter()
+            .filter(|&&(_, t)| t == target)
+            .map(|&(g, _)| g)
+            .collect()
+    }
+
+    pub fn country_enemies(&self, cid: usize) -> Vec<usize> {
+        let mut res = Vec::new();
+        for &(a, b) in &self.wars {
+            if a == cid && !res.contains(&b) {
+                res.push(b);
+            } else if b == cid && !res.contains(&a) {
+                res.push(a);
+            }
+        }
+        res
+    }
+
+    pub fn toggle_nap(&mut self, actor: usize, target: usize) -> bool {
+        if actor == target {
+            return false;
+        }
+        let pair = (actor.min(target), actor.max(target));
+        if self.non_aggression.contains(&pair) {
+            self.non_aggression.retain(|&x| x != pair);
+            self.push_log(format!(
+                "Пакт о ненападении между {} и {} расторгнут.",
+                self.countries[actor].tag, self.countries[target].tag
+            ));
+            return true;
+        }
+        if self.is_at_war(actor, target) {
+            self.push_log("Нельзя заключить пакт во время войны!".to_string());
+            return false;
+        }
+        if self.countries[actor].pp < 15.0 {
+            self.push_log("Нужно 15 ПВ для пакта о ненападении!".to_string());
+            return false;
+        }
+        self.countries[actor].pp -= 15.0;
+        self.non_aggression.push(pair);
+        self.push_log(format!(
+            "Заключён пакт о ненападении: {} и {}!",
+            self.countries[actor].tag, self.countries[target].tag
+        ));
+        true
+    }
+
+    pub fn toggle_guarantee(&mut self, actor: usize, target: usize) -> bool {
+        if actor == target {
+            return false;
+        }
+        if self.is_guaranteeing(actor, target) {
+            self.guarantees.retain(|&x| x != (actor, target));
+            self.push_log(format!(
+                "{} отозвала гарантию независимости {}.",
+                self.countries[actor].tag, self.countries[target].tag
+            ));
+            return true;
+        }
+        if self.is_at_war(actor, target) {
+            self.push_log("Нельзя гарантировать независимость врага!".to_string());
+            return false;
+        }
+        if self.countries[actor].pp < 25.0 {
+            self.push_log("Нужно 25 ПВ для гарантии независимости!".to_string());
+            return false;
+        }
+        self.countries[actor].pp -= 25.0;
+        self.guarantees.push((actor, target));
+        self.push_log(format!(
+            "{} гарантирует независимость державы {}!",
+            self.countries[actor].tag, self.countries[target].tag
+        ));
+        true
+    }
+
+    pub fn form_or_join_alliance(&mut self, actor: usize, target: usize) -> bool {
+        if actor == target {
+            return false;
+        }
+        if self.is_at_war(actor, target) {
+            self.push_log("Нельзя заключить военный союз с врагом!".to_string());
+            return false;
+        }
+        let al_a = self.country_alliance(actor);
+        let al_b = self.country_alliance(target);
+        if al_a.is_some() && al_a == al_b {
+            return false;
+        }
+        if al_a.is_some() && al_b.is_some() {
+            self.push_log("Обе страны уже в разных альянсах! Сначала выйдите из своего.".to_string());
+            return false;
+        }
+        if self.countries[actor].pp < 25.0 {
+            self.push_log("Нужно 25 ПВ для заключения военного союза!".to_string());
+            return false;
+        }
+        self.countries[actor].pp -= 25.0;
+        match (al_a, al_b) {
+            (Some(ia), None) => {
+                self.alliances[ia].members.push(target);
+                let aname = self.alliances[ia].name.clone();
+                self.push_log(format!("{} вступила в альянс «{}»!", self.countries[target].name, aname));
+            }
+            (None, Some(ib)) => {
+                self.alliances[ib].members.push(actor);
+                let aname = self.alliances[ib].name.clone();
+                self.push_log(format!("{} вступила в альянс «{}»!", self.countries[actor].name, aname));
+            }
+            (None, None) => {
+                let aname = format!("Союз {}-{}", self.countries[actor].tag, self.countries[target].tag);
+                let col = self.countries[actor].color;
+                self.alliances.push(Alliance {
+                    name: aname.clone(),
+                    leader: actor,
+                    color: col,
+                    members: vec![actor, target],
+                });
+                self.push_log(format!("Создан военный альянс: {}!", aname));
+            }
+            _ => {}
+        }
+        true
+    }
+
+    pub fn leave_alliance(&mut self, actor: usize) -> bool {
+        let Some(ia) = self.country_alliance(actor) else {
+            return false;
+        };
+        let aname = self.alliances[ia].name.clone();
+        self.alliances[ia].members.retain(|&m| m != actor);
+        if self.alliances[ia].members.len() < 2 {
+            self.alliances.remove(ia);
+            self.push_log(format!("Альянс «{}» распался.", aname));
+        } else {
+            if self.alliances[ia].leader == actor {
+                self.alliances[ia].leader = self.alliances[ia].members[0];
+            }
+            self.push_log(format!("{} вышла из альянса «{}».", self.countries[actor].tag, aname));
+        }
+        true
+    }
+
+    pub fn call_ally_to_war(&mut self, actor: usize, ally: usize) -> bool {
+        if !self.are_allies(actor, ally) {
+            return false;
+        }
+        let enemies = self.country_enemies(actor);
+        if enemies.is_empty() {
+            self.push_log("Вы сейчас ни с кем не воюете!".to_string());
+            return false;
+        }
+        let mut joined = 0usize;
+        for en in enemies {
+            if en != ally && !self.are_allies(ally, en) && !self.is_at_war(ally, en) {
+                self.non_aggression.retain(|&p| p != (ally.min(en), ally.max(en)));
+                self.wars.push((ally, en));
+                joined += 1;
+            }
+        }
+        if joined > 0 {
+            self.push_log(format!(
+                "Союзник {} вступил в вашу войну ({} враг.)!",
+                self.countries[ally].tag, joined
+            ));
+            true
+        } else {
+            self.push_log(format!("{} уже воюет со всеми вашими врагами.", self.countries[ally].tag));
+            false
+        }
+    }
+
+    pub fn join_ally_war(&mut self, actor: usize, ally: usize) -> bool {
+        if !self.are_allies(actor, ally) {
+            return false;
+        }
+        let enemies = self.country_enemies(ally);
+        if enemies.is_empty() {
+            self.push_log(format!("{} сейчас ни с кем не воюет.", self.countries[ally].tag));
+            return false;
+        }
+        let mut joined = 0usize;
+        for en in enemies {
+            if en != actor && !self.are_allies(actor, en) && !self.is_at_war(actor, en) {
+                self.non_aggression.retain(|&p| p != (actor.min(en), actor.max(en)));
+                self.wars.push((actor, en));
+                joined += 1;
+            }
+        }
+        if joined > 0 {
+            self.push_log(format!(
+                "{} вступила в войну на стороне союзника {}!",
+                self.countries[actor].tag, self.countries[ally].tag
+            ));
+            true
+        } else {
+            self.push_log("Вы уже участвуете во всех войнах этого союзника.".to_string());
+            false
+        }
+    }
+
+    pub fn declare_war_paid(&mut self, a: usize, b: usize) -> bool {
+        if a == b || self.is_at_war(a, b) {
+            return false;
+        }
+        if self.are_allies(a, b) {
+            self.push_log("Нельзя объявить войну союзнику по альянсу!".to_string());
+            return false;
+        }
+        if self.has_nap(a, b) {
+            self.push_log("Действует пакт о ненападении! Сначала расторгните его.".to_string());
+            return false;
+        }
+        if self.countries[a].pp < 25.0 {
+            self.push_log("Нужно 25 ПВ для объявления войны!".to_string());
+            return false;
+        }
+        self.countries[a].pp -= 25.0;
+        self.declare_war(a, b);
+        true
+    }
+
+    pub fn make_peace_paid(&mut self, a: usize, b: usize) -> bool {
+        if !self.is_at_war(a, b) {
+            return false;
+        }
+        if self.countries[a].pp < 50.0 {
+            self.push_log("Нужно 50 ПВ для подписания белого мира!".to_string());
+            return false;
+        }
+        self.countries[a].pp -= 50.0;
+        self.make_peace(a, b);
+        true
+    }
+
     pub fn declare_war(&mut self, a: usize, b: usize) {
         if a == b || self.is_at_war(a, b) {
             return;
         }
+        if self.are_allies(a, b) {
+            return;
+        }
+        self.non_aggression.retain(|&p| p != (a.min(b), a.max(b)));
         self.wars.push((a, b));
         let msg = format!(
             "{:04}-{:02}-{:02}: {} объявила ВОЙНУ державе {}!",
             self.year, self.month, self.day, self.countries[a].tag, self.countries[b].tag
         );
         self.push_log(msg);
+
+        // Вступление союзников защищающейся стороны (альянс)
+        if let Some(ib) = self.country_alliance(b) {
+            let allies: Vec<usize> = self.alliances[ib]
+                .members
+                .iter()
+                .copied()
+                .filter(|&m| m != b && m != a && !self.are_allies(a, m) && !self.is_at_war(m, a))
+                .collect();
+            for m in allies {
+                self.non_aggression.retain(|&p| p != (m.min(a), m.max(a)));
+                self.wars.push((m, a));
+                self.push_log(format!(
+                    "{} вступила в войну за союзника {} против {}!",
+                    self.countries[m].tag, self.countries[b].tag, self.countries[a].tag
+                ));
+            }
+        }
+
+        // Вступление гарантов независимости защищающейся стороны
+        let guarantors = self.guarantors_of(b);
+        for g in guarantors {
+            if g != a && g != b && !self.are_allies(a, g) && !self.is_at_war(g, a) {
+                self.non_aggression.retain(|&p| p != (g.min(a), g.max(a)));
+                self.wars.push((g, a));
+                self.push_log(format!(
+                    "{} вступила в войну по гарантии {} против {}!",
+                    self.countries[g].tag, self.countries[b].tag, self.countries[a].tag
+                ));
+            }
+        }
     }
 
     pub fn make_peace(&mut self, a: usize, b: usize) {
