@@ -1249,6 +1249,35 @@ pub fn country_gen_ru(tag: &str, cname: &str) -> String {
     }
 }
 
+pub fn country_acc_ru(tag: &str, cname: &str) -> String {
+    match tag {
+        "РУС" | "RUS" => "Россию".to_string(),
+        "ГЕР" | "GER" => "Германию".to_string(),
+        "АВВ" | "АВГ" | "AUH" => "Австро-Венгрию".to_string(),
+        "ФРА" | "FRA" => "Францию".to_string(),
+        "БРИ" | "ВБР" | "GBR" => "Великобританию".to_string(),
+        "ОСМ" | "OTT" => "Османскую империю".to_string(),
+        "ИТА" | "ITA" => "Италию".to_string(),
+        "США" | "USA" => "США".to_string(),
+        "ЯПО" | "JAP" => "Японию".to_string(),
+        "ЦИН" | "КИТ" | "CHI" => "Китай".to_string(),
+        "ИСП" | "SPA" => "Испанию".to_string(),
+        "ПОР" | "POR" => "Португалию".to_string(),
+        "СЕР" | "SER" => "Сербию".to_string(),
+        "ЧРН" | "MNT" => "Черногорию".to_string(),
+        "БЛГ" | "BUL" => "Болгарию".to_string(),
+        "РУМ" | "ROM" => "Румынию".to_string(),
+        "ГРЕ" | "GRE" => "Грецию".to_string(),
+        "БРА" | "BRA" => "Бразилию".to_string(),
+        "АРГ" | "ARG" => "Аргентину".to_string(),
+        "МЕК" | "MEX" => "Мексику".to_string(),
+        "ШВЕ" | "SWE" => "Швецию".to_string(),
+        "НИД" | "HOL" => "Нидерланды".to_string(),
+        "БЕЛ" | "BEL" => "Бельгию".to_string(),
+        _ => format!("державу {}", cname),
+    }
+}
+
 pub fn country_verb_suffix(tag: &str) -> &'static str {
     match tag {
         "ЦИН" | "КИТ" | "CHI" | "АФГ" => "",
@@ -3122,6 +3151,11 @@ impl Sim {
         country_gen_ru(c.tag, c.name)
     }
 
+    fn c_acc(&self, cid: usize) -> String {
+        let c = &self.countries[cid];
+        country_acc_ru(c.tag, c.name)
+    }
+
     fn c_sfx(&self, cid: usize) -> &'static str {
         country_verb_suffix(self.countries[cid].tag)
     }
@@ -3406,15 +3440,18 @@ impl Sim {
     pub fn peace_candidates(&self, pc: &PeaceConference) -> Vec<(usize, bool)> {
         let mut res: Vec<(usize, bool)> = Vec::new();
         for &(opid, orig, occ) in &self.war_occupations {
-            if orig == pc.loser && (occ == pc.winner || pc.allies.contains(&occ) || self.are_allies(pc.winner, occ)) {
+            let allowed_occ = occ == pc.winner || (pc.auto_capitulated && pc.allies.contains(&occ));
+            if orig == pc.loser && allowed_occ {
                 if !res.iter().any(|&(id, _)| id == opid) {
                     res.push((opid, true));
                 }
             }
         }
-        for (pid, p) in self.provinces.iter().enumerate() {
-            if p.owner == pc.loser && !res.iter().any(|&(id, _)| id == pid) {
-                res.push((pid, false));
+        if pc.auto_capitulated {
+            for (pid, p) in self.provinces.iter().enumerate() {
+                if p.owner == pc.loser && !res.iter().any(|&(id, _)| id == pid) {
+                    res.push((pid, false));
+                }
             }
         }
         res.sort_by(|&(a, ao), &(b, bo)| {
@@ -3444,10 +3481,12 @@ impl Sim {
             return false;
         }
         let mut allies = Vec::new();
-        if let Some(ia) = self.country_alliance(winner) {
-            for &m in &self.alliances[ia].members {
-                if m != winner && m != loser && self.is_at_war(m, loser) {
-                    allies.push(m);
+        if auto_capitulated {
+            if let Some(ia) = self.country_alliance(winner) {
+                for &m in &self.alliances[ia].members {
+                    if m != winner && m != loser && self.is_at_war(m, loser) {
+                        allies.push(m);
+                    }
                 }
             }
         }
@@ -3459,26 +3498,30 @@ impl Sim {
             .count();
         let prewar = owned_now + occ_from_loser;
 
-        let mut points_total = self.total_side_war_score(winner, loser).round();
+        let mut points_total = if auto_capitulated {
+            self.total_side_war_score(winner, loser).round()
+        } else {
+            self.get_war_score(winner, loser).round()
+        };
         if auto_capitulated {
             let bonus = 40.0 + (prewar as f32) * 12.0;
             points_total = (points_total + bonus).round();
         }
 
-        // Если враг уже капитулировал, предварительно выделяем захваченные нами провинции в пределах очков
+        // При капитуляции предварительно выделяем только лично захваченные победителем регионы в пределах очков
         let mut claims = Vec::new();
         if auto_capitulated {
             let mut rem = points_total;
-            let occ_list: Vec<(usize, usize)> = self
+            let occ_list: Vec<usize> = self
                 .war_occupations
                 .iter()
-                .filter(|&&(_, orig, occ)| orig == loser && (occ == winner || allies.contains(&occ)))
-                .map(|&(pid, _, occ)| (pid, occ))
+                .filter(|&&(_, orig, occ)| orig == loser && occ == winner)
+                .map(|&(pid, _, _)| pid)
                 .collect();
-            for (pid, occ) in occ_list {
-                let cost = self.province_war_cost(pid, occ);
+            for pid in occ_list {
+                let cost = self.province_war_cost(pid, winner);
                 if cost <= rem {
-                    claims.push((pid, occ));
+                    claims.push((pid, winner));
                     rem -= cost;
                 }
             }
@@ -3522,11 +3565,20 @@ impl Sim {
         let recipient = pc_snap.recipient;
         let total = pc_snap.points_total;
 
-        let is_valid = self.provinces[pid].owner == loser
-            || self.war_occupations.iter().any(|&(opid, orig, occ)| {
-                opid == pid && orig == loser && (occ == winner || pc_snap.allies.contains(&occ))
-            });
+        let is_occ = self.war_occupations.iter().any(|&(opid, orig, occ)| {
+            opid == pid
+                && orig == loser
+                && (occ == winner || (pc_snap.auto_capitulated && pc_snap.allies.contains(&occ)))
+        });
+        let is_valid = if pc_snap.auto_capitulated {
+            is_occ || self.provinces[pid].owner == loser
+        } else {
+            is_occ
+        };
         if !is_valid {
+            if !pc_snap.auto_capitulated && self.provinces[pid].owner == loser {
+                self.push_log("При частичном мире можно забрать только захваченные регионы!".to_string());
+            }
             return false;
         }
 
@@ -3569,10 +3621,12 @@ impl Sim {
                 .war_occupations
                 .iter()
                 .find(|&&(opid, orig, occ)| {
-                    opid == pid && orig == pc_snap.loser && (occ == pc_snap.winner || pc_snap.allies.contains(&occ))
+                    opid == pid
+                        && orig == pc_snap.loser
+                        && (occ == pc_snap.winner || (pc_snap.auto_capitulated && pc_snap.allies.contains(&occ)))
                 })
                 .map(|&(_, _, occ)| occ)
-                .unwrap_or(pc_snap.recipient);
+                .unwrap_or(pc_snap.winner);
             let cost = self.province_war_cost(pid, recip);
             if cost <= rem + 0.01 {
                 new_claims.push((pid, recip));
@@ -3687,6 +3741,7 @@ impl Sim {
             }
         }
         self.alliances.retain(|al| al.members.len() >= 2);
+        self.map_dirty = true;
     }
 
     fn stop_plans_against(&mut self, a: usize, b: usize) {
@@ -3821,7 +3876,7 @@ impl Sim {
                 "{} полностью присоединил{} {} по итогам конференции ({} рег.).",
                 self.c_nom(pc.winner),
                 self.c_sfx(pc.winner),
-                self.c_dat(pc.loser),
+                self.c_acc(pc.loser),
                 annexed_count
             );
             self.push_log(body.clone());
@@ -3875,20 +3930,21 @@ impl Sim {
             .map(|&(pid, _, occ)| (pid, occ))
             .collect();
         let prewar = owned_now + occ_list.len();
-        let mut budget = self.total_side_war_score(winner, loser) + 25.0 + prewar as f32 * 6.0;
+        let total_budget = (self.total_side_war_score(winner, loser) + 25.0 + prewar as f32 * 6.0).round();
+        let mut rem_budget = total_budget;
         let mut claims = Vec::new();
         for (pid, occ) in occ_list {
             let cost = self.province_war_cost(pid, occ);
-            if cost <= budget {
+            if cost <= rem_budget {
                 claims.push((pid, occ));
-                budget -= cost;
+                rem_budget -= cost;
             }
         }
         let prev_conf = self.peace_conf.take();
         self.peace_conf = Some(PeaceConference {
             winner,
             loser,
-            points_total: 9999.0,
+            points_total: total_budget,
             claims,
             recipient: winner,
             allies: winning_side.into_iter().filter(|&x| x != winner).collect(),
@@ -4086,6 +4142,7 @@ impl Sim {
             }
             _ => {}
         }
+        self.map_dirty = true;
         true
     }
 
@@ -4112,6 +4169,7 @@ impl Sim {
                 aname
             )
         };
+        self.map_dirty = true;
         self.push_log(body.clone());
         self.push_diplo_notice(DiploNoticeKind::AllianceLeave, actor, former_ally, "ВЫХОД ИЗ СОЮЗА", body);
         true
@@ -5060,7 +5118,7 @@ impl Sim {
                 if army.execute_plan && at_war && self.divisions[di].org >= 22.0 {
                     let mut best_target: Option<(usize, usize)> = None;
                     for &nb in &self.provinces[cur_p].neighbors {
-                        if self.provinces[nb].owner != enemy {
+                        if !self.is_at_war(owner, self.provinces[nb].owner) {
                             continue;
                         }
                         let enemy_divs = self
@@ -5167,9 +5225,28 @@ impl Sim {
 
         let first_step = path[0];
         let first_owner = self.provinces[first_step].owner;
-        let is_sea_crossing = self.provinces[from_prov].region != self.provinces[first_step].region
-            || (self.provinces[from_prov].lon - self.provinces[first_step].lon).abs() > 12.0
-            || (self.provinces[from_prov].lat - self.provinces[first_step].lat).abs() > 10.0;
+        let (lon1, lat1) = (self.provinces[from_prov].lon, self.provinces[from_prov].lat);
+        let (lon2, lat2) = (self.provinces[first_step].lon, self.provinces[first_step].lat);
+        let mut dlon = (lon1 - lon2).abs();
+        if dlon > 180.0 {
+            dlon = 360.0 - dlon;
+        }
+        let dlat = (lat1 - lat2).abs();
+        let pair = (from_prov.min(first_step), from_prov.max(first_step));
+        const SEA_STRAITS: [(usize, usize); 71] = [
+            (1, 356), (13, 134), (17, 423), (48, 70), (53, 130), (65, 70), (71, 72), (72, 79),
+            (130, 146), (130, 147), (130, 158), (131, 145), (132, 136), (134, 135), (134, 197),
+            (144, 252), (155, 256), (181, 205), (182, 210), (182, 258),
+            (209, 307), (210, 307), (262, 370), (263, 317), (284, 318), (285, 318), (288, 318),
+            (298, 305), (299, 306), (354, 401), (354, 402), (354, 403), (370, 371),
+            (373, 410), (373, 414), (393, 400), (393, 408), (397, 408), (397, 414),
+            (398, 407), (399, 407), (400, 407), (400, 408), (401, 402), (402, 403), (404, 423),
+            (406, 407), (408, 414), (408, 423), (409, 414), (409, 416), (409, 417), (409, 421),
+            (411, 412), (413, 415), (413, 416), (413, 417), (413, 424), (416, 417), (417, 418),
+            (418, 428), (419, 420), (419, 421), (419, 428), (420, 421), (420, 422), (421, 423),
+            (422, 433), (431, 432), (431, 433), (431, 434),
+        ];
+        let is_sea_crossing = dlon > 35.0 || dlat > 25.0 || SEA_STRAITS.contains(&pair);
         if is_sea_crossing && first_owner != player {
             let my_nav = self.country_naval_supremacy(player);
             let en_nav = self.country_naval_supremacy(first_owner);

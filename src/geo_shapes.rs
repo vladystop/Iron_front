@@ -1,4 +1,4 @@
-use crate::sim::{BuildKind, BuildOrder, Country, Province};
+use crate::sim::{Alliance, BuildKind, BuildOrder, Country, Province};
 use macroquad::prelude::*;
 
 pub const MAP_W: usize = 1440;
@@ -538,6 +538,17 @@ impl MapAtlas {
     }
 
     pub fn refresh(&self, provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) {
+        self.refresh_mode(provinces, countries, &[], false, grid);
+    }
+
+    pub fn refresh_mode(
+        &self,
+        provinces: &[Province],
+        countries: &[Country],
+        alliances: &[Alliance],
+        alliances_mode: bool,
+        grid: &[Option<usize>],
+    ) {
         let mut country_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
         let mut prov_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
         for py in 0..MAP_H {
@@ -559,7 +570,15 @@ impl MapAtlas {
                     }
                     Some(pid) => {
                         let owner = provinces[pid].owner;
-                        let base = countries[owner].color;
+                        let base = if alliances_mode {
+                            if let Some(al) = alliances.iter().find(|al| al.members.contains(&owner)) {
+                                countries[al.leader].color
+                            } else {
+                                [238, 240, 244]
+                            }
+                        } else {
+                            countries[owner].color
+                        };
                         let mut is_country_border = false;
                         let mut is_prov_border = false;
                         for (dx, dy) in [(-1i32, 0), (1, 0), (0, -1), (0, 1)] {
