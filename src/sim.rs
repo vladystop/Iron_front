@@ -935,6 +935,8 @@ pub struct Country {
     pub color: [u8; 3],
     pub manpower: f32,
     pub pp: f32,
+    pub stability: f32,
+    pub war_support: f32,
     pub army_xp: f32,
 
     pub rifles: f32,
@@ -1185,6 +1187,7 @@ pub struct Division {
     pub entrench: f32,
     pub supplied: bool,
     pub moving_to: Option<usize>,
+    pub move_path: Vec<usize>,
     pub move_progress: f32,
     pub army_id: Option<u32>,
 }
@@ -1381,6 +1384,8 @@ impl Sim {
                 color: c.color,
                 manpower: c.manpower,
                 pp: 60.0,
+                stability: 78.0,
+                war_support: 52.0,
                 army_xp: 35.0,
                 rifles: (c.treasury * 1.6).max(220.0),
                 artillery: (c.treasury * 0.30).max(40.0),
@@ -1509,6 +1514,7 @@ impl Sim {
                     entrench: 4.0,
                     supplied: true,
                     moving_to: None,
+                    move_path: Vec::new(),
                     move_progress: 0.0,
                     army_id: None,
                 });
@@ -3248,8 +3254,54 @@ impl Sim {
         }
     }
 
+    pub fn find_division_path(&self, owner: usize, start: usize, goal: usize) -> Option<Vec<usize>> {
+        if start == goal {
+            return None;
+        }
+        let n = self.provinces.len();
+        let mut parent = vec![None; n];
+        let mut visited = vec![false; n];
+        let mut q = std::collections::VecDeque::new();
+        visited[start] = true;
+        q.push_back(start);
+
+        let mut found = false;
+        while let Some(u) = q.pop_front() {
+            for &v in &self.provinces[u].neighbors {
+                if visited[v] {
+                    continue;
+                }
+                let v_own = self.provinces[v].owner;
+                if v_own != owner && !self.is_at_war(owner, v_own) {
+                    continue;
+                }
+                visited[v] = true;
+                parent[v] = Some(u);
+                if v == goal {
+                    found = true;
+                    break;
+                }
+                q.push_back(v);
+            }
+            if found {
+                break;
+            }
+        }
+        if !found {
+            return None;
+        }
+        let mut path = Vec::new();
+        let mut cur = goal;
+        while cur != start {
+            path.push(cur);
+            cur = parent[cur]?;
+        }
+        path.reverse();
+        Some(path)
+    }
+
     pub fn issue_move_order(&mut self, player: usize, from_prov: usize, to_prov: usize) {
-        if !self.provinces[from_prov].neighbors.contains(&to_prov) {
+        if from_prov == to_prov {
             return;
         }
         let target_owner = self.provinces[to_prov].owner;
@@ -3260,34 +3312,54 @@ impl Sim {
             ));
             return;
         }
-        let is_sea_crossing = self.provinces[from_prov].region != self.provinces[to_prov].region
-            || (self.provinces[from_prov].lon - self.provinces[to_prov].lon).abs() > 12.0
-            || (self.provinces[from_prov].lat - self.provinces[to_prov].lat).abs() > 10.0;
-        if is_sea_crossing && target_owner != player {
+        let Some(path) = self.find_division_path(player, from_prov, to_prov) else {
+            self.push_log(format!(
+                "Нет доступного пути от {} до {}!",
+                self.provinces[from_prov].name, self.provinces[to_prov].name
+            ));
+            return;
+        };
+
+        let first_step = path[0];
+        let first_owner = self.provinces[first_step].owner;
+        let is_sea_crossing = self.provinces[from_prov].region != self.provinces[first_step].region
+            || (self.provinces[from_prov].lon - self.provinces[first_step].lon).abs() > 12.0
+            || (self.provinces[from_prov].lat - self.provinces[first_step].lat).abs() > 10.0;
+        if is_sea_crossing && first_owner != player {
             let my_nav = self.country_naval_supremacy(player);
-            let en_nav = self.country_naval_supremacy(target_owner);
+            let en_nav = self.country_naval_supremacy(first_owner);
             if en_nav > my_nav * 1.25 {
                 self.push_log(format!(
                     "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
-                    self.countries[target_owner].tag, en_nav, my_nav
+                    self.countries[first_owner].tag, en_nav, my_nav
                 ));
                 return;
             }
         }
 
+        let rest_path: Vec<usize> = path[1..].to_vec();
+        let steps_cnt = path.len();
         let mut ordered = 0;
         for d in &mut self.divisions {
-            if d.owner == player && d.province == from_prov && d.moving_to.is_none() {
-                d.moving_to = Some(to_prov);
+            if d.owner == player && d.province == from_prov {
+                d.moving_to = Some(first_step);
+                d.move_path = rest_path.clone();
                 d.move_progress = 0.0;
                 ordered += 1;
             }
         }
         if ordered > 0 {
-            self.push_log(format!(
-                "Приказ ({} див.): {} -> {}",
-                ordered, self.provinces[from_prov].name, self.provinces[to_prov].name
-            ));
+            if steps_cnt > 1 {
+                self.push_log(format!(
+                    "Марш ({} див., {} пров.): {} -> {}",
+                    ordered, steps_cnt, self.provinces[from_prov].name, self.provinces[to_prov].name
+                ));
+            } else {
+                self.push_log(format!(
+                    "Приказ ({} див.): {} -> {}",
+                    ordered, self.provinces[from_prov].name, self.provinces[to_prov].name
+                ));
+            }
         }
     }
 
@@ -3478,6 +3550,7 @@ impl Sim {
             if self.divisions[i].org <= 5.0 {
                 if self.divisions[i].moving_to.is_some() {
                     self.divisions[i].moving_to = None;
+                    self.divisions[i].move_path.clear();
                     self.divisions[i].move_progress = 0.0;
                 } else if org_dmg[i] > 0.0 {
                     let cur = self.divisions[i].province;
@@ -3500,11 +3573,24 @@ impl Sim {
                 if let Some(target) = self.divisions[i].moving_to {
                     let owner = self.divisions[i].owner;
                     self.divisions[i].province = target;
-                    self.divisions[i].moving_to = None;
                     self.divisions[i].move_progress = 0.0;
                     self.divisions[i].entrench = 0.0;
                     if self.is_at_war(owner, self.provinces[target].owner) {
                         captured.push((target, owner));
+                    }
+                    if !self.divisions[i].move_path.is_empty() {
+                        let next_p = self.divisions[i].move_path.remove(0);
+                        let next_own = self.provinces[next_p].owner;
+                        let can_enter = self.provinces[target].neighbors.contains(&next_p)
+                            && (next_own == owner || self.is_at_war(owner, next_own));
+                        if can_enter {
+                            self.divisions[i].moving_to = Some(next_p);
+                        } else {
+                            self.divisions[i].moving_to = None;
+                            self.divisions[i].move_path.clear();
+                        }
+                    } else {
+                        self.divisions[i].moving_to = None;
                     }
                 }
             }
@@ -3590,9 +3676,14 @@ impl Sim {
             {
                 let c = &mut self.countries[cid];
                 c.manpower += eff_mp_base * 0.16;
-                c.pp = (c.pp + 0.65).min(500.0);
+                c.pp = (c.pp + 0.65).min(9999.0);
                 if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
+                    c.war_support = (c.war_support + 0.06).min(100.0);
+                    c.stability = (c.stability - 0.015).max(35.0);
+                } else {
+                    c.stability = (c.stability + 0.025).min(95.0);
+                    c.war_support = (c.war_support - 0.01).max(30.0);
                 }
 
                 if c.line_rifles > 0 {
@@ -3750,6 +3841,7 @@ impl Sim {
                             entrench: 0.0,
                             supplied: self.provinces[ord.deploy_province].supplied,
                             moving_to: None,
+                            move_path: Vec::new(),
                             move_progress: 0.0,
                             army_id: None,
                         });
