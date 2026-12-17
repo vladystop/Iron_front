@@ -351,6 +351,7 @@ pub struct MapAtlas {
     daynight_img: Image,
     prov_bboxes: Vec<(usize, usize, usize, usize)>,
     last_hatched_provs: Vec<usize>,
+    sea_cache: Vec<Color>,
 }
 
 fn build_hatch_rgb(kind: BuildKind) -> [u8; 3] {
@@ -369,6 +370,7 @@ impl MapAtlas {
         let mut country_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
         let mut prov_img = Image::gen_image_color(MAP_W as u16, MAP_H as u16, BLACK);
         let mut prov_bboxes = vec![(MAP_W, 0usize, MAP_H, 0usize); provinces.len()];
+        let mut sea_cache = vec![BLACK; MAP_W * MAP_H];
 
         for py in 0..MAP_H {
             for px in 0..MAP_W {
@@ -384,6 +386,7 @@ impl MapAtlas {
                         } else {
                             Color::from_rgba(16, 36, 56, 255)
                         };
+                        sea_cache[idx] = c;
                         country_img.set_pixel(px as u32, py as u32, c);
                         prov_img.set_pixel(px as u32, py as u32, c);
                     }
@@ -468,6 +471,7 @@ impl MapAtlas {
             daynight_img,
             prov_bboxes,
             last_hatched_provs: Vec::new(),
+            sea_cache,
         }
     }
 
@@ -547,10 +551,6 @@ impl MapAtlas {
         self.build_overlay_tex.update(&self.build_overlay_img);
     }
 
-    pub fn refresh(&self, provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) {
-        self.refresh_mode(provinces, countries, &[], false, grid);
-    }
-
     pub fn refresh_mode(
         &self,
         provinces: &[Province],
@@ -566,15 +566,7 @@ impl MapAtlas {
                 let idx = py * MAP_W + px;
                 match grid[idx] {
                     None => {
-                        let c = if has_land_within(grid, px, py, 2) {
-                            Color::from_rgba(38, 78, 114, 255)
-                        } else if has_land_within(grid, px, py, 5) {
-                            Color::from_rgba(27, 58, 86, 255)
-                        } else if py % 60 == 0 || px % 60 == 0 {
-                            Color::from_rgba(22, 46, 70, 255)
-                        } else {
-                            Color::from_rgba(16, 36, 56, 255)
-                        };
+                        let c = self.sea_cache[idx];
                         country_img.set_pixel(px as u32, py as u32, c);
                         prov_img.set_pixel(px as u32, py as u32, c);
                     }

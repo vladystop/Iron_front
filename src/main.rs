@@ -1352,7 +1352,15 @@ impl GameState {
     }
 
     fn sync_daynight(&mut self) {
-        let key = (self.sim.month as i32) * 1000 + (self.sim.day as i32) * 32 + (self.sim.hour as i32);
+        // На высокой скорости игры обновляем ночную маску реже: она пересчитывается целиком (32 768 пикселей)
+        let step = match self.speed {
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 6,
+            _ => 12,
+        };
+        let key = (self.sim.month as i32) * 1000 + (self.sim.day as i32) * 32 + (self.sim.hour as i32 / step);
         if key != self.last_daynight_hour {
             self.atlas
                 .update_daynight(self.sim.hour as f32, self.sim.month, self.sim.day);
@@ -6575,7 +6583,10 @@ async fn main() {
 
     let mut game = GameState::from_parts(font, sim, prov_grid, prov_props, atlas);
 
+    let mut last_interact = macroquad::miniquad::date::now();
+
     loop {
+        let frame_start = macroquad::miniquad::date::now();
         let dt = get_frame_time();
         game.anim_time += dt;
         game.handle_input(dt);
@@ -6601,6 +6612,30 @@ async fn main() {
         game.draw_map_3d();
         game.draw_map_overlays_2d();
         game.draw_hud_and_actions();
+
+        // Ограничитель кадров: главная причина перегрева телефона — рендер без паузы на максимальной частоте экрана.
+        let now = macroquad::miniquad::date::now();
+        if game.mouse_down
+            || game.is_panning
+            || game.pan_touch_id.is_some()
+            || game.pinch_ids.is_some()
+            || game.tap_pos.is_some()
+            || game.right_click_pos.is_some()
+        {
+            last_interact = now;
+        }
+        let target_fps = if now - last_interact < 0.6 {
+            60.0
+        } else if game.paused || !game.started {
+            24.0
+        } else {
+            30.0
+        };
+        let budget = 1.0 / target_fps - 0.004;
+        let spent = now - frame_start;
+        if spent < budget {
+            std::thread::sleep(std::time::Duration::from_secs_f64(budget - spent));
+        }
 
         next_frame().await;
     }

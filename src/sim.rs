@@ -2,6 +2,8 @@ use crate::geo_shapes::compute_coastal_provinces;
 use crate::world_1910::*;
 
 pub const MAX_BUILD_QUEUE: usize = 64;
+/// Потолок числа дивизий у каждой страны под управлением ИИ (иначе их число растёт бесконечно и грузит процессор).
+pub const MAX_AI_DIVISIONS: usize = 80;
 pub const BASE_COMBAT_WIDTH: u32 = 80;
 pub const FLANK_COMBAT_WIDTH: u32 = 40;
 
@@ -816,12 +818,6 @@ pub struct Fleet {
 impl Fleet {
     pub fn total_ships(&self) -> u32 {
         self.destroyers + self.cruisers + self.battleships
-    }
-
-    pub fn naval_power(&self) -> f32 {
-        self.destroyers as f32 * ShipKind::Destroyer.power()
-            + self.cruisers as f32 * ShipKind::Cruiser.power()
-            + self.battleships as f32 * ShipKind::Battleship.power()
     }
 
     pub fn naval_power_with(&self, templates: &[ShipTemplate]) -> f32 {
@@ -2911,15 +2907,6 @@ impl Sim {
         true
     }
 
-    pub fn queue_ship(&mut self, cid: usize, kind: ShipKind) -> bool {
-        let tpl_idx = self.countries[cid]
-            .ship_templates
-            .iter()
-            .position(|t| t.hull == kind)
-            .unwrap_or(0);
-        self.queue_ship_template(cid, tpl_idx)
-    }
-
     pub fn cancel_ship(&mut self, cid: usize, idx: usize) {
         if idx < self.countries[cid].naval_queue.len() {
             self.countries[cid].naval_queue.remove(idx);
@@ -3029,10 +3016,6 @@ impl Sim {
         let pname = self.provinces[pid].name;
         self.push_log(format!("Развёрнуто звено «{}» ({:.0} сам.): {}", tname, need_p, pname));
         true
-    }
-
-    pub fn deploy_air_wing(&mut self, cid: usize, pid: usize) -> bool {
-        self.deploy_air_wing_template(cid, pid, 0)
     }
 
     pub fn cycle_air_mission(&mut self, cid: usize, wing_idx: usize) {
@@ -6180,6 +6163,7 @@ impl Sim {
                 }
             }
             if self.countries[cid].train_queue.is_empty()
+                && self.divisions.iter().filter(|d| d.owner == cid).count() < MAX_AI_DIVISIONS
                 && self.countries[cid].rifles >= 160.0
                 && self.countries[cid].artillery >= 20.0
                 && self.countries[cid].manpower >= 15.0
