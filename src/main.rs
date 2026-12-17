@@ -439,6 +439,8 @@ struct GameState {
     drag_started_on_ui: bool,
     is_panning: bool,
     mouse_down: bool,
+    pan_touch_id: Option<u64>,
+    pinch_ids: Option<(u64, u64)>,
     pinch_dist: Option<f32>,
     pinch_mid: Option<Vec2>,
     tap_pos: Option<Vec2>,
@@ -726,6 +728,8 @@ impl GameState {
             drag_started_on_ui: false,
             is_panning: false,
             mouse_down: false,
+            pan_touch_id: None,
+            pinch_ids: None,
             pinch_dist: None,
             pinch_mid: None,
             tap_pos: None,
@@ -922,40 +926,58 @@ impl GameState {
                 let p1 = active[1].position;
                 let dist = p0.distance(p1).max(1.0);
                 let mid = (p0 + p1) * 0.5;
-                if let (Some(prev_dist), Some(prev_mid)) = (self.pinch_dist, self.pinch_mid) {
-                    let factor = (dist / prev_dist).clamp(0.75, 1.35);
-                    self.zoom = (self.zoom * factor).clamp(min_zoom, max_zoom);
-                    let delta = mid - prev_mid;
-                    self.cam_x -= delta.x / self.zoom;
-                    self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                let pair = (active[0].id, active[1].id);
+                if self.pinch_ids == Some(pair) {
+                    if let (Some(prev_dist), Some(prev_mid)) = (self.pinch_dist, self.pinch_mid) {
+                        let factor = (dist / prev_dist).clamp(0.80, 1.25);
+                        self.zoom = (self.zoom * factor).clamp(min_zoom, max_zoom);
+                        let delta = mid - prev_mid;
+                        let max_step = screen_width().max(screen_height()) * 0.25;
+                        if delta.length() < max_step {
+                            self.cam_x -= delta.x / self.zoom;
+                            self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                        }
+                    }
                 }
+                self.pinch_ids = Some(pair);
                 self.pinch_dist = Some(dist);
                 self.pinch_mid = Some(mid);
+                self.pan_touch_id = None;
                 self.is_panning = true;
             } else if active.len() == 1 {
                 let t = active[0];
-                if self.pinch_dist.is_some() {
+                if self.pinch_dist.is_some() || self.pan_touch_id != Some(t.id) {
+                    // Новый палец или смена ID пальца (например, после пинча / случайного касания) —
+                    // просто перепривязываем точку отсчёта без скачка камеры
+                    self.pinch_ids = None;
                     self.pinch_dist = None;
                     self.pinch_mid = None;
-                    self.drag_last = t.position;
-                } else if t.phase == TouchPhase::Started {
+                    self.pan_touch_id = Some(t.id);
                     self.drag_start = t.position;
                     self.drag_last = t.position;
-                    self.drag_started_on_ui = self.is_over_ui(t.position);
-                    self.is_panning = false;
+                    if t.phase == TouchPhase::Started {
+                        self.drag_started_on_ui = self.is_over_ui(t.position);
+                        self.is_panning = false;
+                    }
                 } else {
                     let delta = t.position - self.drag_last;
-                    if !self.drag_started_on_ui
-                        && !self.is_panning
-                        && t.position.distance(self.drag_start) > 12.0 * s
-                    {
-                        self.is_panning = true;
+                    let max_step = screen_width().max(screen_height()) * 0.25;
+                    if delta.length() > max_step {
+                        // Защита от выброса координат тачскрина в одном кадре
+                        self.drag_last = t.position;
+                    } else {
+                        if !self.drag_started_on_ui
+                            && !self.is_panning
+                            && t.position.distance(self.drag_start) > 12.0 * s
+                        {
+                            self.is_panning = true;
+                        }
+                        if self.is_panning {
+                            self.cam_x -= delta.x / self.zoom;
+                            self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                        }
+                        self.drag_last = t.position;
                     }
-                    if self.is_panning {
-                        self.cam_x -= delta.x / self.zoom;
-                        self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
-                    }
-                    self.drag_last = t.position;
                 }
             } else {
                 if !self.is_panning {
@@ -963,12 +985,24 @@ impl GameState {
                         self.tap_pos = Some(ended.position);
                     }
                 }
+                self.pan_touch_id = None;
+                self.pinch_ids = None;
                 self.pinch_dist = None;
                 self.pinch_mid = None;
                 self.is_panning = false;
                 self.drag_started_on_ui = false;
             }
-        } else if !self.used_touch {
+        } else {
+            self.pan_touch_id = None;
+            self.pinch_ids = None;
+            self.pinch_dist = None;
+            self.pinch_mid = None;
+            if self.used_touch {
+                self.is_panning = false;
+                self.drag_started_on_ui = false;
+            }
+        }
+        if !self.used_touch {
             let m = vec2(mouse_position().0, mouse_position().1);
             if is_mouse_button_pressed(MouseButton::Left) {
                 self.mouse_down = true;
