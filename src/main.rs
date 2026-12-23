@@ -4074,7 +4074,7 @@ impl GameState {
             // 2-й ряд HoI4: металлические кнопки-вкладки с иконками (СТРОЙКА | ЗАВОДЫ | АРМИЯ | ФЛОТ/АВИА)
             let tb_y = 32.0 * s;
             let tb_h = 26.0 * s;
-            let mut draw_hoi4_tab = |x: f32, w: f32, label: &str, active: bool, icon_id: u8| -> bool {
+            let draw_hoi4_tab = |x: f32, w: f32, label: &str, active: bool, icon_id: u8| -> bool {
                 let clicked = tap
                     .map(|p| p.x >= x && p.x <= x + w && p.y >= tb_y && p.y <= tb_y + tb_h)
                     .unwrap_or(false);
