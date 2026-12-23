@@ -68,6 +68,8 @@ jobs:
   patch-and-sign:
     needs: build-apk
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -164,3 +166,14 @@ jobs:
         with:
           name: Iron_Front_1910-APK
           path: Iron_Front_1910.apk
+
+      - name: Publish direct APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" Iron_Front_1910.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Iron Front 1910 #${{ github.run_number }}" \
+            --notes "Прямая сборка APK без ZIP"
