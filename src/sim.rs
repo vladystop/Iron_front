@@ -6238,3 +6238,1649 @@ impl Sim {
         }
     }
 }
+
+
+// =====================================================================
+// СИСТЕМА СОХРАНЕНИЙ (IFS1) И НАСТРОЕК ПОД ANDROID / DESKTOP
+// (без внешних зависимостей — только стандартная библиотека Rust)
+// =====================================================================
+
+pub const SAVE_SLOTS: [(&str, &str); 4] = [
+    ("autosave", "Автосохранение"),
+    ("slot1", "Слот 1"),
+    ("slot2", "Слот 2"),
+    ("slot3", "Слот 3"),
+];
+
+#[derive(Clone, Copy)]
+pub struct GameSettings {
+    pub autosave_mode: u8, // 0 = Выкл, 1 = Каждый месяц, 2 = Раз в 3 мес., 3 = Раз в год
+    pub daynight_enabled: bool,
+    pub eco_fps: bool,
+}
+
+impl Default for GameSettings {
+    fn default() -> Self {
+        Self {
+            autosave_mode: 1, // Как в HoI4 — раз в месяц
+            daynight_enabled: true,
+            eco_fps: false,
+        }
+    }
+}
+
+impl GameSettings {
+    pub fn autosave_label(self) -> &'static str {
+        match self.autosave_mode {
+            1 => "Каждый месяц",
+            2 => "Раз в 3 мес.",
+            3 => "Раз в год",
+            _ => "Выключено",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct SaveSlotInfo {
+    pub slot_id: &'static str,
+    pub label: &'static str,
+    pub exists: bool,
+    pub tag: String,
+    pub country_name: String,
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub player_id: usize,
+    pub prov_count: usize,
+    pub div_count: usize,
+    pub owner_provs: usize,
+    pub owner_divs: usize,
+    pub saved_ts: u64,
+    pub mtime_secs: u64,
+}
+
+impl SaveSlotInfo {
+    pub fn empty(slot_id: &'static str, label: &'static str) -> Self {
+        Self {
+            slot_id,
+            label,
+            exists: false,
+            tag: String::new(),
+            country_name: String::new(),
+            year: 1910,
+            month: 1,
+            day: 1,
+            hour: 0,
+            player_id: 0,
+            prov_count: 0,
+            div_count: 0,
+            owner_provs: 0,
+            owner_divs: 0,
+            saved_ts: 0,
+            mtime_secs: 0,
+        }
+    }
+}
+
+fn ifs_now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn ifs_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '|' => out.push_str("\\p"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn ifs_unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.next() {
+                Some('\\') => out.push('\\'),
+                Some('p') => out.push('|'),
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+#[inline]
+fn ifs_f32(v: f32) -> f32 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+fn ifs_parse_f32(s: &str, default: f32) -> f32 {
+    s.parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(default)
+}
+
+fn ifs_parse_usize(s: &str, default: usize) -> usize {
+    s.parse::<usize>().unwrap_or(default)
+}
+
+fn ifs_parse_u32(s: &str, default: u32) -> u32 {
+    s.parse::<u32>().unwrap_or(default)
+}
+
+fn ifs_parse_i32(s: &str, default: i32) -> i32 {
+    s.parse::<i32>().unwrap_or(default)
+}
+
+fn ifs_parse_u8(s: &str, default: u8) -> u8 {
+    s.parse::<u8>().unwrap_or(default)
+}
+
+fn ifs_parse_bool(s: &str) -> bool {
+    s == "1" || s == "true"
+}
+
+fn ifs_join_usize(list: &[usize]) -> String {
+    if list.is_empty() {
+        return "-".to_string();
+    }
+    list.iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn ifs_parse_usize_list(s: &str) -> Vec<usize> {
+    if s.is_empty() || s == "-" {
+        return Vec::new();
+    }
+    s.split(',')
+        .filter_map(|t| t.parse::<usize>().ok())
+        .collect()
+}
+
+fn ifs_dir_writable(dir: &std::path::Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".ifs_probe");
+    if std::fs::write(&probe, b"ok").is_ok() {
+        let _ = std::fs::remove_file(&probe);
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn save_dir_candidates() -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(raw) = std::fs::read("/proc/self/cmdline") {
+        let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+        let pkg = String::from_utf8_lossy(&raw[..end]).trim().to_string();
+        if pkg.contains('.')
+            && pkg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+        {
+            let user_id = std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|st| {
+                    st.lines()
+                        .find(|l| l.starts_with("Uid:"))
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .map(|uid| uid / 100_000)
+                })
+                .unwrap_or(0);
+            out.push(std::path::PathBuf::from(format!("/data/user/{user_id}/{pkg}/files/saves")));
+            out.push(std::path::PathBuf::from(format!("/data/data/{pkg}/files/saves")));
+            out.push(std::path::PathBuf::from(format!("/sdcard/Android/data/{pkg}/files/saves")));
+            out.push(std::path::PathBuf::from(format!("/data/data/{pkg}/saves")));
+        }
+    }
+    out.push(std::path::PathBuf::from("./saves"));
+    out
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn save_dir_candidates() -> Vec<std::path::PathBuf> {
+    let mut out = vec![std::path::PathBuf::from("./saves")];
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            out.push(std::path::PathBuf::from(home).join(".local/share/iron_front_1910/saves"));
+        }
+    }
+    out.push(std::env::temp_dir().join("iron_front_1910_saves"));
+    out
+}
+
+pub fn resolve_save_dir() -> Option<std::path::PathBuf> {
+    for cand in save_dir_candidates() {
+        if ifs_dir_writable(&cand) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+pub fn save_dir_display() -> String {
+    if let Some(p) = resolve_save_dir() {
+        p.to_string_lossy().to_string()
+    } else {
+        "не найдена".to_string()
+    }
+}
+
+fn find_existing_file(filename: &str) -> Option<std::path::PathBuf> {
+    for cand in save_dir_candidates() {
+        let p = cand.join(filename);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn atomic_write_text(path: &std::path::Path, content: &str) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    {
+        let mut f = std::fs::File::create(&tmp)
+            .map_err(|e| format!("create tmp: {e}"))?;
+        f.write_all(content.as_bytes())
+            .map_err(|e| format!("write tmp: {e}"))?;
+        let _ = f.sync_all();
+    }
+    if std::fs::rename(&tmp, path).is_err() {
+        // Fallback для некоторых Android FUSE/sdcard разделов
+        std::fs::write(path, content.as_bytes())
+            .map_err(|e| format!("write direct: {e}"))?;
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(())
+}
+
+pub fn load_settings() -> GameSettings {
+    let mut cfg = GameSettings::default();
+    let Some(path) = find_existing_file("settings.cfg") else {
+        return cfg;
+    };
+    let Ok(txt) = std::fs::read_to_string(&path) else {
+        return cfg;
+    };
+    for line in txt.lines() {
+        if let Some(val) = line.strip_prefix("autosave_mode=") {
+            cfg.autosave_mode = ifs_parse_u8(val.trim(), 1).min(3);
+        } else if let Some(val) = line.strip_prefix("daynight_enabled=") {
+            cfg.daynight_enabled = ifs_parse_bool(val.trim());
+        } else if let Some(val) = line.strip_prefix("eco_fps=") {
+            cfg.eco_fps = ifs_parse_bool(val.trim());
+        }
+    }
+    cfg
+}
+
+pub fn save_settings(cfg: &GameSettings) -> Result<(), String> {
+    let dir = resolve_save_dir().ok_or_else(|| "Нет доступной папки".to_string())?;
+    let path = dir.join("settings.cfg");
+    let body = format!(
+        "IFS_CFG|1\nautosave_mode={}\ndaynight_enabled={}\neco_fps={}\n",
+        cfg.autosave_mode.min(3),
+        if cfg.daynight_enabled { 1 } else { 0 },
+        if cfg.eco_fps { 1 } else { 0 },
+    );
+    atomic_write_text(&path, &body)
+}
+
+fn read_slot_info(slot_id: &'static str, label: &'static str) -> SaveSlotInfo {
+    use std::io::{BufRead, BufReader};
+    let filename = format!("{slot_id}.ifs");
+    let Some(path) = find_existing_file(&filename) else {
+        return SaveSlotInfo::empty(slot_id, label);
+    };
+    let mtime_secs = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let Ok(file) = std::fs::File::open(&path) else {
+        return SaveSlotInfo::empty(slot_id, label);
+    };
+    let mut reader = BufReader::new(file);
+    let mut l1 = String::new();
+    let mut l2 = String::new();
+    if reader.read_line(&mut l1).is_err() || l1.trim() != "IFS1" {
+        return SaveSlotInfo::empty(slot_id, label);
+    }
+    if reader.read_line(&mut l2).is_err() {
+        return SaveSlotInfo::empty(slot_id, label);
+    }
+    let parts: Vec<&str> = l2.trim_end().split('|').collect();
+    if parts.len() < 12 || parts[0] != "META" {
+        return SaveSlotInfo::empty(slot_id, label);
+    }
+    SaveSlotInfo {
+        slot_id,
+        label,
+        exists: true,
+        tag: ifs_unescape(parts[1]),
+        country_name: ifs_unescape(parts[2]),
+        year: ifs_parse_i32(parts[3], 1910),
+        month: ifs_parse_u32(parts[4], 1).clamp(1, 12),
+        day: ifs_parse_u32(parts[5], 1).clamp(1, 31),
+        hour: ifs_parse_u32(parts[6], 0).min(23),
+        player_id: ifs_parse_usize(parts[7], 0),
+        prov_count: ifs_parse_usize(parts[8], 0),
+        div_count: ifs_parse_usize(parts[9], 0),
+        owner_provs: ifs_parse_usize(parts[10], 0),
+        owner_divs: ifs_parse_usize(parts[11], 0),
+        saved_ts: parts.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+        mtime_secs,
+    }
+}
+
+pub fn list_save_slots() -> Vec<SaveSlotInfo> {
+    SAVE_SLOTS
+        .iter()
+        .map(|&(id, label)| read_slot_info(id, label))
+        .collect()
+}
+
+pub fn find_latest_save_slot() -> Option<&'static str> {
+    list_save_slots()
+        .into_iter()
+        .filter(|s| s.exists)
+        .max_by_key(|s| (s.saved_ts, s.mtime_secs, s.year, s.month, s.day, s.hour))
+        .map(|s| s.slot_id)
+}
+
+pub fn delete_save_slot(slot_id: &str) -> Result<(), String> {
+    let filename = format!("{slot_id}.ifs");
+    let mut removed = false;
+    for cand in save_dir_candidates() {
+        let p = cand.join(&filename);
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| format!("remove: {e}"))?;
+            removed = true;
+        }
+    }
+    if removed {
+        Ok(())
+    } else {
+        Err("Файл не найден".to_string())
+    }
+}
+
+fn bk_to_u8(v: BuildKind) -> u8 {
+    match v {
+        BuildKind::CivFactory => 0,
+        BuildKind::MilFactory => 1,
+        BuildKind::Infrastructure => 2,
+        BuildKind::Fort => 3,
+        BuildKind::Dockyard => 4,
+        BuildKind::Airbase => 5,
+    }
+}
+fn bk_from_u8(v: u8) -> BuildKind {
+    match v {
+        1 => BuildKind::MilFactory,
+        2 => BuildKind::Infrastructure,
+        3 => BuildKind::Fort,
+        4 => BuildKind::Dockyard,
+        5 => BuildKind::Airbase,
+        _ => BuildKind::CivFactory,
+    }
+}
+fn bat_to_u8(v: BattalionKind) -> u8 {
+    match v {
+        BattalionKind::Infantry => 0,
+        BattalionKind::Cavalry => 1,
+        BattalionKind::Artillery => 2,
+        BattalionKind::ArmoredCar => 3,
+    }
+}
+fn bat_from_u8(v: u8) -> BattalionKind {
+    match v {
+        1 => BattalionKind::Cavalry,
+        2 => BattalionKind::Artillery,
+        3 => BattalionKind::ArmoredCar,
+        _ => BattalionKind::Infantry,
+    }
+}
+fn sup_to_u8(v: SupportKind) -> u8 {
+    match v {
+        SupportKind::Engineers => 0,
+        SupportKind::Recon => 1,
+        SupportKind::FieldHospital => 2,
+        SupportKind::Logistics => 3,
+    }
+}
+fn sup_from_u8(v: u8) -> SupportKind {
+    match v {
+        1 => SupportKind::Recon,
+        2 => SupportKind::FieldHospital,
+        3 => SupportKind::Logistics,
+        _ => SupportKind::Engineers,
+    }
+}
+fn sk_to_u8(v: ShipKind) -> u8 {
+    match v {
+        ShipKind::Destroyer => 0,
+        ShipKind::Cruiser => 1,
+        ShipKind::Battleship => 2,
+    }
+}
+fn sk_from_u8(v: u8) -> ShipKind {
+    match v {
+        1 => ShipKind::Cruiser,
+        2 => ShipKind::Battleship,
+        _ => ShipKind::Destroyer,
+    }
+}
+fn sg_to_u8(v: ShipGun) -> u8 {
+    match v {
+        ShipGun::Light102 => 0,
+        ShipGun::Medium152 => 1,
+        ShipGun::Heavy305 => 2,
+    }
+}
+fn sg_from_u8(v: u8) -> ShipGun {
+    match v {
+        1 => ShipGun::Medium152,
+        2 => ShipGun::Heavy305,
+        _ => ShipGun::Light102,
+    }
+}
+fn sa_to_u8(v: ShipAux) -> u8 {
+    match v {
+        ShipAux::None => 0,
+        ShipAux::Torpedoes => 1,
+        ShipAux::AntiAir => 2,
+        ShipAux::DepthCharges => 3,
+    }
+}
+fn sa_from_u8(v: u8) -> ShipAux {
+    match v {
+        1 => ShipAux::Torpedoes,
+        2 => ShipAux::AntiAir,
+        3 => ShipAux::DepthCharges,
+        _ => ShipAux::None,
+    }
+}
+fn sar_to_u8(v: ShipArmor) -> u8 {
+    match v {
+        ShipArmor::Unarmored => 0,
+        ShipArmor::CruiserBelt => 1,
+        ShipArmor::DreadnoughtBelt => 2,
+    }
+}
+fn sar_from_u8(v: u8) -> ShipArmor {
+    match v {
+        1 => ShipArmor::CruiserBelt,
+        2 => ShipArmor::DreadnoughtBelt,
+        _ => ShipArmor::Unarmored,
+    }
+}
+fn se_to_u8(v: ShipEngine) -> u8 {
+    match v {
+        ShipEngine::SteamI => 0,
+        ShipEngine::TurbineII => 1,
+        ShipEngine::SuperTurbineIII => 2,
+    }
+}
+fn se_from_u8(v: u8) -> ShipEngine {
+    match v {
+        1 => ShipEngine::TurbineII,
+        2 => ShipEngine::SuperTurbineIII,
+        _ => ShipEngine::SteamI,
+    }
+}
+fn ssp_to_u8(v: ShipSpec) -> u8 {
+    match v {
+        ShipSpec::None => 0,
+        ShipSpec::FireControl => 1,
+        ShipSpec::CoalBunkers => 2,
+        ShipSpec::MineRails => 3,
+    }
+}
+fn ssp_from_u8(v: u8) -> ShipSpec {
+    match v {
+        1 => ShipSpec::FireControl,
+        2 => ShipSpec::CoalBunkers,
+        3 => ShipSpec::MineRails,
+        _ => ShipSpec::None,
+    }
+}
+fn af_to_u8(v: AirframeKind) -> u8 {
+    match v {
+        AirframeKind::Biplane => 0,
+        AirframeKind::HeavyPlane => 1,
+        AirframeKind::Zeppelin => 2,
+    }
+}
+fn af_from_u8(v: u8) -> AirframeKind {
+    match v {
+        1 => AirframeKind::HeavyPlane,
+        2 => AirframeKind::Zeppelin,
+        _ => AirframeKind::Biplane,
+    }
+}
+fn aw_to_u8(v: AirWeapon) -> u8 {
+    match v {
+        AirWeapon::SingleMg => 0,
+        AirWeapon::TwinMg => 1,
+        AirWeapon::LightBombs => 2,
+        AirWeapon::HeavyBombs => 3,
+    }
+}
+fn aw_from_u8(v: u8) -> AirWeapon {
+    match v {
+        1 => AirWeapon::TwinMg,
+        2 => AirWeapon::LightBombs,
+        3 => AirWeapon::HeavyBombs,
+        _ => AirWeapon::SingleMg,
+    }
+}
+fn ae_to_u8(v: AirEngine) -> u8 {
+    match v {
+        AirEngine::Rotary80 => 0,
+        AirEngine::Inline150 => 1,
+        AirEngine::Twin260 => 2,
+    }
+}
+fn ae_from_u8(v: u8) -> AirEngine {
+    match v {
+        1 => AirEngine::Inline150,
+        2 => AirEngine::Twin260,
+        _ => AirEngine::Rotary80,
+    }
+}
+fn ad_to_u8(v: AirDefense) -> u8 {
+    match v {
+        AirDefense::Canvas => 0,
+        AirDefense::ArmorPlate => 1,
+        AirDefense::ExtraTanks => 2,
+        AirDefense::ReconCamera => 3,
+    }
+}
+fn ad_from_u8(v: u8) -> AirDefense {
+    match v {
+        1 => AirDefense::ArmorPlate,
+        2 => AirDefense::ExtraTanks,
+        3 => AirDefense::ReconCamera,
+        _ => AirDefense::Canvas,
+    }
+}
+fn am_to_u8(v: AirMission) -> u8 {
+    match v {
+        AirMission::Standby => 0,
+        AirMission::AirSuperiority => 1,
+        AirMission::CloseAirSupport => 2,
+    }
+}
+fn am_from_u8(v: u8) -> AirMission {
+    match v {
+        1 => AirMission::AirSuperiority,
+        2 => AirMission::CloseAirSupport,
+        _ => AirMission::Standby,
+    }
+}
+fn occ_to_u8(v: OccupationLaw) -> u8 {
+    match v {
+        OccupationLaw::CivilianOversight => 0,
+        OccupationLaw::LocalPolice => 1,
+        OccupationLaw::MilitaryGovernor => 2,
+        OccupationLaw::MartialLaw => 3,
+        OccupationLaw::BrutalOppression => 4,
+    }
+}
+fn occ_from_u8(v: u8) -> OccupationLaw {
+    match v {
+        0 => OccupationLaw::CivilianOversight,
+        2 => OccupationLaw::MilitaryGovernor,
+        3 => OccupationLaw::MartialLaw,
+        4 => OccupationLaw::BrutalOppression,
+        _ => OccupationLaw::LocalPolice,
+    }
+}
+fn con_to_u8(v: ConscriptionLaw) -> u8 {
+    match v {
+        ConscriptionLaw::Volunteer => 0,
+        ConscriptionLaw::Limited => 1,
+        ConscriptionLaw::Extensive => 2,
+        ConscriptionLaw::ServiceByReq => 3,
+    }
+}
+fn con_from_u8(v: u8) -> ConscriptionLaw {
+    match v {
+        0 => ConscriptionLaw::Volunteer,
+        2 => ConscriptionLaw::Extensive,
+        3 => ConscriptionLaw::ServiceByReq,
+        _ => ConscriptionLaw::Limited,
+    }
+}
+fn eco_to_u8(v: EconomyLaw) -> u8 {
+    match v {
+        EconomyLaw::Civilian => 0,
+        EconomyLaw::EarlyMob => 1,
+        EconomyLaw::PartialMob => 2,
+        EconomyLaw::WarEconomy => 3,
+    }
+}
+fn eco_from_u8(v: u8) -> EconomyLaw {
+    match v {
+        1 => EconomyLaw::EarlyMob,
+        2 => EconomyLaw::PartialMob,
+        3 => EconomyLaw::WarEconomy,
+        _ => EconomyLaw::Civilian,
+    }
+}
+fn trd_to_u8(v: TradeLaw) -> u8 {
+    match v {
+        TradeLaw::FreeTrade => 0,
+        TradeLaw::ExportFocus => 1,
+        TradeLaw::LimitedExports => 2,
+        TradeLaw::ClosedEconomy => 3,
+    }
+}
+fn trd_from_u8(v: u8) -> TradeLaw {
+    match v {
+        0 => TradeLaw::FreeTrade,
+        2 => TradeLaw::LimitedExports,
+        3 => TradeLaw::ClosedEconomy,
+        _ => TradeLaw::ExportFocus,
+    }
+}
+
+impl Sim {
+    /// Обновляет только флаги `coastal`, не перезаписывая загруженные верфи и флоты.
+    pub fn apply_coastal_flags_only(&mut self, grid: &[Option<usize>]) {
+        let flags = compute_coastal_provinces(&self.provinces, grid);
+        for (i, is_c) in flags.into_iter().enumerate() {
+            if i < self.provinces.len() {
+                self.provinces[i].coastal = is_c;
+            }
+        }
+    }
+
+    pub fn save_to_slot(&self, slot_id: &str) -> Result<std::path::PathBuf, String> {
+        use std::fmt::Write;
+        let dir = resolve_save_dir().ok_or_else(|| "Нет доступной папки для сохранений".to_string())?;
+        let path = dir.join(format!("{slot_id}.ifs"));
+
+        let pid = self.player_id.min(self.countries.len().saturating_sub(1));
+        let tag = self.countries.get(pid).map(|c| c.tag).unwrap_or("???");
+        let cname = self.countries.get(pid).map(|c| c.name).unwrap_or("Неизвестно");
+        let owner_provs = self.provinces.iter().filter(|p| p.owner == pid).count();
+        let owner_divs = self.divisions.iter().filter(|d| d.owner == pid).count();
+        let ts = ifs_now_secs();
+
+        let mut s = String::with_capacity(260_000);
+        let _ = writeln!(s, "IFS1");
+        let _ = writeln!(
+            s,
+            "META|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            ifs_escape(tag),
+            ifs_escape(cname),
+            self.year,
+            self.month,
+            self.day,
+            self.hour,
+            pid,
+            self.provinces.len(),
+            self.divisions.len(),
+            owner_provs,
+            owner_divs,
+            ts
+        );
+        let _ = writeln!(
+            s,
+            "TIME|{}|{}|{}|{}|{}|{}|{}",
+            self.year,
+            self.month,
+            self.day,
+            self.hour,
+            pid,
+            self.next_cmd_id,
+            self.next_notice_id
+        );
+
+        for (cid, c) in self.countries.iter().enumerate() {
+            let _ = writeln!(
+                s,
+                "C|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                cid,
+                ifs_f32(c.manpower),
+                ifs_f32(c.pp),
+                ifs_f32(c.stability),
+                ifs_f32(c.war_support),
+                ifs_f32(c.army_xp),
+                ifs_f32(c.rifles),
+                ifs_f32(c.artillery),
+                ifs_f32(c.support),
+                ifs_f32(c.planes),
+                c.line_rifles,
+                c.line_artillery,
+                c.line_support,
+                c.line_planes,
+                ifs_f32(c.eff_rifles),
+                ifs_f32(c.eff_artillery),
+                ifs_f32(c.eff_support),
+                ifs_f32(c.eff_planes),
+                occ_to_u8(c.occupation_law),
+                con_to_u8(c.conscription_law),
+                eco_to_u8(c.economy_law),
+                trd_to_u8(c.trade_law),
+            );
+            for b in &c.build_queue {
+                let _ = writeln!(
+                    s,
+                    "BQ|{}|{}|{}|{}|{}|{}",
+                    cid,
+                    b.province,
+                    bk_to_u8(b.kind),
+                    b.count,
+                    ifs_f32(b.progress),
+                    ifs_f32(b.cost),
+                );
+            }
+            let _ = writeln!(s, "DTC|{cid}");
+            for t in &c.templates {
+                let g = t
+                    .grid
+                    .iter()
+                    .map(|o| match o {
+                        Some(b) => bat_to_u8(*b).to_string(),
+                        None => "-".to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let sp = t
+                    .support
+                    .iter()
+                    .map(|o| match o {
+                        Some(k) => sup_to_u8(*k).to_string(),
+                        None => "-".to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let _ = writeln!(s, "DT|{}|{}|{}|{}", cid, ifs_escape(&t.name), g, sp);
+            }
+            let _ = writeln!(s, "STC|{cid}");
+            for st in &c.ship_templates {
+                let _ = writeln!(
+                    s,
+                    "ST|{}|{}|{}|{}|{}|{}|{}|{}",
+                    cid,
+                    ifs_escape(&st.name),
+                    sk_to_u8(st.hull),
+                    sg_to_u8(st.gun),
+                    sa_to_u8(st.aux),
+                    sar_to_u8(st.armor),
+                    se_to_u8(st.engine),
+                    ssp_to_u8(st.spec),
+                );
+            }
+            let _ = writeln!(s, "ATC|{cid}");
+            for at in &c.air_templates {
+                let _ = writeln!(
+                    s,
+                    "AT|{}|{}|{}|{}|{}|{}",
+                    cid,
+                    ifs_escape(&at.name),
+                    af_to_u8(at.frame),
+                    aw_to_u8(at.weapon),
+                    ae_to_u8(at.engine),
+                    ad_to_u8(at.defense),
+                );
+            }
+            for tq in &c.train_queue {
+                let _ = writeln!(
+                    s,
+                    "TQ|{}|{}|{}|{}|{}|{}",
+                    cid,
+                    tq.template_idx,
+                    tq.deploy_province,
+                    tq.count,
+                    ifs_f32(tq.progress),
+                    if tq.equipped { 1 } else { 0 },
+                );
+            }
+            for nq in &c.naval_queue {
+                let _ = writeln!(
+                    s,
+                    "NQ|{}|{}|{}|{}|{}|{}",
+                    cid,
+                    sk_to_u8(nq.kind),
+                    nq.template_idx,
+                    nq.count,
+                    ifs_f32(nq.progress),
+                    ifs_f32(nq.cost),
+                );
+            }
+        }
+
+        for (id, p) in self.provinces.iter().enumerate() {
+            let _ = writeln!(
+                s,
+                "P|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                id,
+                p.owner,
+                p.civ_factories,
+                p.mil_factories,
+                p.dockyards,
+                p.airbase,
+                p.max_slots,
+                p.bonus_slots,
+                p.infrastructure,
+                p.forts,
+                if p.supplied { 1 } else { 0 },
+                ifs_f32(p.resistance),
+                ifs_f32(p.compliance),
+                ifs_f32(p.garrison_fill),
+                ifs_join_usize(&p.cores),
+            );
+        }
+
+        for d in &self.divisions {
+            let mt = d.moving_to.map(|v| v as isize).unwrap_or(-1);
+            let aid = d.army_id.map(|v| v as isize).unwrap_or(-1);
+            let _ = writeln!(
+                s,
+                "D|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                d.owner,
+                d.template_idx,
+                d.province,
+                ifs_f32(d.hp),
+                ifs_f32(d.org),
+                ifs_f32(d.entrench),
+                if d.supplied { 1 } else { 0 },
+                mt,
+                ifs_f32(d.move_progress),
+                aid,
+                ifs_join_usize(&d.move_path),
+            );
+        }
+
+        for fm in &self.marshals {
+            let en = fm.frontline_enemy.map(|v| v as isize).unwrap_or(-1);
+            let anc = match fm.frontline_anchor {
+                Some((ax, ay)) => format!("{},{}", ifs_f32(ax), ifs_f32(ay)),
+                None => "-".to_string(),
+            };
+            let _ = writeln!(
+                s,
+                "FM|{}|{}|{}|{},{},{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                fm.id,
+                fm.owner,
+                ifs_escape(&fm.name),
+                fm.color[0],
+                fm.color[1],
+                fm.color[2],
+                fm.skill,
+                ifs_f32(fm.attack_bonus),
+                ifs_f32(fm.defense_bonus),
+                en,
+                anc,
+                if fm.execute_plan { 1 } else { 0 },
+                if fm.collapsed { 1 } else { 0 },
+                ifs_join_usize(&fm.frontline_provinces),
+            );
+        }
+
+        for ar in &self.armies {
+            let mid = ar.marshal_id.map(|v| v as isize).unwrap_or(-1);
+            let en = ar.frontline_enemy.map(|v| v as isize).unwrap_or(-1);
+            let anc = match ar.frontline_anchor {
+                Some((ax, ay)) => format!("{},{}", ifs_f32(ax), ifs_f32(ay)),
+                None => "-".to_string(),
+            };
+            let _ = writeln!(
+                s,
+                "AR|{}|{}|{}|{},{},{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                ar.id,
+                ar.owner,
+                ifs_escape(&ar.general_name),
+                ar.color[0],
+                ar.color[1],
+                ar.color[2],
+                ar.skill,
+                ifs_f32(ar.attack_bonus),
+                ifs_f32(ar.defense_bonus),
+                mid,
+                en,
+                anc,
+                if ar.execute_plan { 1 } else { 0 },
+                ifs_join_usize(&ar.frontline_provinces),
+            );
+        }
+
+        for fl in &self.fleets {
+            let _ = writeln!(
+                s,
+                "FL|{}|{}|{}|{}|{}|{}",
+                fl.owner,
+                fl.port_province,
+                fl.destroyers,
+                fl.cruisers,
+                fl.battleships,
+                if fl.patrol_active { 1 } else { 0 },
+            );
+        }
+
+        for aw in &self.air_wings {
+            let _ = writeln!(
+                s,
+                "AW|{}|{}|{}|{}",
+                aw.owner,
+                aw.province,
+                am_to_u8(aw.mission),
+                aw.template_idx,
+            );
+        }
+
+        let _ = writeln!(s, "CLEAR_DIPLO");
+        for &(a, b) in &self.wars {
+            let _ = writeln!(s, "WAR|{a}|{b}");
+        }
+        for al in &self.alliances {
+            let _ = writeln!(
+                s,
+                "AL|{}|{}|{},{},{}|{}",
+                ifs_escape(&al.name),
+                al.leader,
+                al.color[0],
+                al.color[1],
+                al.color[2],
+                ifs_join_usize(&al.members),
+            );
+        }
+        for &(a, b) in &self.non_aggression {
+            let _ = writeln!(s, "NAP|{a}|{b}");
+        }
+        for &(a, b) in &self.guarantees {
+            let _ = writeln!(s, "GUA|{a}|{b}");
+        }
+        for &(a, b, r) in &self.relations {
+            let _ = writeln!(s, "REL|{a}|{b}|{r}");
+        }
+        for &(a, b) in &self.improving_relations {
+            let _ = writeln!(s, "IMP|{a}|{b}");
+        }
+        for j in &self.justifications {
+            let _ = writeln!(s, "JUS|{}|{}|{}|{}", j.actor, j.target, j.days_done, j.days_total);
+        }
+        for &(a, t, dl) in &self.war_goals {
+            let _ = writeln!(s, "WG|{a}|{t}|{dl}");
+        }
+        for &(a, b, sc) in &self.war_scores {
+            let _ = writeln!(s, "WS|{a}|{b}|{}", ifs_f32(sc));
+        }
+        for &(op, orig, occ) in &self.war_occupations {
+            let _ = writeln!(s, "WO|{op}|{orig}|{occ}");
+        }
+
+        if let Some(ref pc) = self.peace_conf {
+            let claims = if pc.claims.is_empty() {
+                "-".to_string()
+            } else {
+                pc.claims
+                    .iter()
+                    .map(|(p, r)| format!("{p}:{r}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            };
+            let _ = writeln!(
+                s,
+                "PC|{}|{}|{}|{}|{}|{}|{}|{}",
+                pc.winner,
+                pc.loser,
+                ifs_f32(pc.points_total),
+                pc.recipient,
+                if pc.auto_capitulated { 1 } else { 0 },
+                pc.scroll,
+                ifs_join_usize(&pc.allies),
+                claims,
+            );
+        }
+
+        let ev_bits: String = self
+            .events
+            .iter()
+            .map(|(_, fired)| if *fired { '1' } else { '0' })
+            .collect();
+        let _ = writeln!(s, "EV|{ev_bits}");
+
+        let _ = writeln!(s, "CLEAR_LOGS");
+        let start_log = self.logs.len().saturating_sub(40);
+        for lg in &self.logs[start_log..] {
+            let _ = writeln!(s, "LOG|{}", ifs_escape(lg));
+        }
+
+        let _ = writeln!(s, "END");
+        atomic_write_text(&path, &s)?;
+        Ok(path)
+    }
+
+    pub fn load_from_slot(slot_id: &str, prov_grid: &[Option<usize>]) -> Result<Sim, String> {
+        let filename = format!("{slot_id}.ifs");
+        let path = find_existing_file(&filename)
+            .ok_or_else(|| "Файл сохранения не найден".to_string())?;
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("Ошибка чтения сохранения: {e}"))?;
+
+        let mut lines = text.lines();
+        let magic = lines.next().unwrap_or("").trim();
+        if magic != "IFS1" {
+            return Err("Неподдерживаемый формат файла".to_string());
+        }
+
+        let mut sim = Sim::new();
+        let num_c = sim.countries.len();
+        let num_p = sim.provinces.len();
+        sim.divisions.clear();
+        sim.armies.clear();
+        sim.marshals.clear();
+        sim.fleets.clear();
+        sim.air_wings.clear();
+        sim.diplo_notices.clear();
+        sim.peace_conf = None;
+        for c in &mut sim.countries {
+            c.build_queue.clear();
+            c.train_queue.clear();
+            c.naval_queue.clear();
+        }
+
+        let mut saw_end = false;
+        let parse_rgb = |s: &str| -> [u8; 3] {
+            let mut it = s.split(',');
+            [
+                it.next().map(|v| ifs_parse_u8(v, 180)).unwrap_or(180),
+                it.next().map(|v| ifs_parse_u8(v, 180)).unwrap_or(180),
+                it.next().map(|v| ifs_parse_u8(v, 180)).unwrap_or(180),
+            ]
+        };
+        let parse_anchor = |s: &str| -> Option<(f32, f32)> {
+            if s.is_empty() || s == "-" {
+                return None;
+            }
+            let mut it = s.split(',');
+            let ax = it.next()?.parse::<f32>().ok()?;
+            let ay = it.next()?.parse::<f32>().ok()?;
+            if ax.is_finite() && ay.is_finite() {
+                Some((ax, ay))
+            } else {
+                None
+            }
+        };
+
+        for raw in lines {
+            let line = raw.trim_end_matches('\r');
+            if line.is_empty() {
+                continue;
+            }
+            let p: Vec<&str> = line.split('|').collect();
+            match p[0] {
+                "META" => {
+                    if p.len() >= 9 {
+                        let pc = ifs_parse_usize(p[8], 0);
+                        if pc > 0 && pc != num_p {
+                            return Err(format!("Сохранение от другой версии карты ({pc} vs {num_p} пров.)"));
+                        }
+                    }
+                }
+                "TIME" => {
+                    if p.len() >= 8 {
+                        sim.year = ifs_parse_i32(p[1], 1910);
+                        sim.month = ifs_parse_u32(p[2], 1).clamp(1, 12);
+                        sim.day = ifs_parse_u32(p[3], 1).clamp(1, 31);
+                        sim.hour = ifs_parse_u32(p[4], 0).min(23);
+                        sim.player_id = ifs_parse_usize(p[5], 0).min(num_c.saturating_sub(1));
+                        sim.next_cmd_id = ifs_parse_u32(p[6], 1).max(1);
+                        sim.next_notice_id = ifs_parse_u32(p[7], 1).max(1);
+                    }
+                }
+                "C" => {
+                    if p.len() >= 23 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            let c = &mut sim.countries[cid];
+                            c.manpower = ifs_parse_f32(p[2], c.manpower);
+                            c.pp = ifs_parse_f32(p[3], c.pp);
+                            c.stability = ifs_parse_f32(p[4], c.stability).clamp(0.0, 100.0);
+                            c.war_support = ifs_parse_f32(p[5], c.war_support).clamp(0.0, 100.0);
+                            c.army_xp = ifs_parse_f32(p[6], c.army_xp).clamp(0.0, 500.0);
+                            c.rifles = ifs_parse_f32(p[7], c.rifles);
+                            c.artillery = ifs_parse_f32(p[8], c.artillery);
+                            c.support = ifs_parse_f32(p[9], c.support);
+                            c.planes = ifs_parse_f32(p[10], c.planes);
+                            c.line_rifles = ifs_parse_u32(p[11], 0);
+                            c.line_artillery = ifs_parse_u32(p[12], 0);
+                            c.line_support = ifs_parse_u32(p[13], 0);
+                            c.line_planes = ifs_parse_u32(p[14], 0);
+                            c.eff_rifles = ifs_parse_f32(p[15], 0.5).clamp(0.0, 1.0);
+                            c.eff_artillery = ifs_parse_f32(p[16], 0.5).clamp(0.0, 1.0);
+                            c.eff_support = ifs_parse_f32(p[17], 0.5).clamp(0.0, 1.0);
+                            c.eff_planes = ifs_parse_f32(p[18], 0.5).clamp(0.0, 1.0);
+                            c.occupation_law = occ_from_u8(ifs_parse_u8(p[19], 1));
+                            c.conscription_law = con_from_u8(ifs_parse_u8(p[20], 1));
+                            c.economy_law = eco_from_u8(ifs_parse_u8(p[21], 0));
+                            c.trade_law = trd_from_u8(ifs_parse_u8(p[22], 1));
+                        }
+                    }
+                }
+                "BQ" => {
+                    if p.len() >= 7 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        let prov = ifs_parse_usize(p[2], num_p);
+                        if cid < num_c && prov < num_p {
+                            sim.countries[cid].build_queue.push(BuildOrder {
+                                province: prov,
+                                kind: bk_from_u8(ifs_parse_u8(p[3], 0)),
+                                count: ifs_parse_u32(p[4], 1),
+                                progress: ifs_parse_f32(p[5], 0.0),
+                                cost: ifs_parse_f32(p[6], 100.0).max(1.0),
+                            });
+                        }
+                    }
+                }
+                "DTC" => {
+                    if p.len() >= 2 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].templates.clear();
+                        }
+                    }
+                }
+                "DT" => {
+                    if p.len() >= 5 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            let name = ifs_unescape(p[2]);
+                            let mut grid = [None; 16];
+                            for (gi, tok) in p[3].split(',').take(16).enumerate() {
+                                if tok != "-" && !tok.is_empty() {
+                                    if let Ok(v) = tok.parse::<u8>() {
+                                        grid[gi] = Some(bat_from_u8(v));
+                                    }
+                                }
+                            }
+                            let mut support = [None; 4];
+                            for (si, tok) in p[4].split(',').take(4).enumerate() {
+                                if tok != "-" && !tok.is_empty() {
+                                    if let Ok(v) = tok.parse::<u8>() {
+                                        support[si] = Some(sup_from_u8(v));
+                                    }
+                                }
+                            }
+                            sim.countries[cid]
+                                .templates
+                                .push(DivisionTemplate::new_with_layout(&name, grid, support));
+                        }
+                    }
+                }
+                "STC" => {
+                    if p.len() >= 2 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].ship_templates.clear();
+                        }
+                    }
+                }
+                "ST" => {
+                    if p.len() >= 9 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].ship_templates.push(ShipTemplate::new(
+                                &ifs_unescape(p[2]),
+                                sk_from_u8(ifs_parse_u8(p[3], 0)),
+                                sg_from_u8(ifs_parse_u8(p[4], 0)),
+                                sa_from_u8(ifs_parse_u8(p[5], 0)),
+                                sar_from_u8(ifs_parse_u8(p[6], 0)),
+                                se_from_u8(ifs_parse_u8(p[7], 0)),
+                                ssp_from_u8(ifs_parse_u8(p[8], 0)),
+                            ));
+                        }
+                    }
+                }
+                "ATC" => {
+                    if p.len() >= 2 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].air_templates.clear();
+                        }
+                    }
+                }
+                "AT" => {
+                    if p.len() >= 7 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].air_templates.push(AirTemplate::new(
+                                &ifs_unescape(p[2]),
+                                af_from_u8(ifs_parse_u8(p[3], 0)),
+                                aw_from_u8(ifs_parse_u8(p[4], 0)),
+                                ae_from_u8(ifs_parse_u8(p[5], 0)),
+                                ad_from_u8(ifs_parse_u8(p[6], 0)),
+                            ));
+                        }
+                    }
+                }
+                "TQ" => {
+                    if p.len() >= 7 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        let dp = ifs_parse_usize(p[3], num_p);
+                        if cid < num_c && dp < num_p {
+                            sim.countries[cid].train_queue.push(TrainingOrder {
+                                template_idx: ifs_parse_usize(p[2], 0),
+                                deploy_province: dp,
+                                count: ifs_parse_u32(p[4], 1),
+                                progress: ifs_parse_f32(p[5], 0.0),
+                                equipped: ifs_parse_bool(p[6]),
+                            });
+                        }
+                    }
+                }
+                "NQ" => {
+                    if p.len() >= 7 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].naval_queue.push(NavalOrder {
+                                kind: sk_from_u8(ifs_parse_u8(p[2], 0)),
+                                template_idx: ifs_parse_usize(p[3], 0),
+                                count: ifs_parse_u32(p[4], 1),
+                                progress: ifs_parse_f32(p[5], 0.0),
+                                cost: ifs_parse_f32(p[6], 1000.0).max(1.0),
+                            });
+                        }
+                    }
+                }
+                "P" => {
+                    if p.len() >= 16 {
+                        let pid = ifs_parse_usize(p[1], num_p);
+                        if pid < num_p {
+                            let own = ifs_parse_usize(p[2], 0).min(num_c.saturating_sub(1));
+                            let pr = &mut sim.provinces[pid];
+                            pr.owner = own;
+                            pr.civ_factories = ifs_parse_u32(p[3], 0);
+                            pr.mil_factories = ifs_parse_u32(p[4], 0);
+                            pr.dockyards = ifs_parse_u32(p[5], 0);
+                            pr.airbase = ifs_parse_u8(p[6], 0).min(5);
+                            pr.max_slots = ifs_parse_u32(p[7], 2);
+                            pr.bonus_slots = ifs_parse_u32(p[8], 0);
+                            pr.infrastructure = ifs_parse_u8(p[9], 1).clamp(1, 5);
+                            pr.forts = ifs_parse_u8(p[10], 0).min(5);
+                            pr.supplied = ifs_parse_bool(p[11]);
+                            pr.resistance = ifs_parse_f32(p[12], 0.0).clamp(0.0, 100.0);
+                            pr.compliance = ifs_parse_f32(p[13], 100.0).clamp(0.0, 100.0);
+                            pr.garrison_fill = ifs_parse_f32(p[14], 1.0).clamp(0.0, 1.0);
+                            let cores: Vec<usize> = ifs_parse_usize_list(p[15])
+                                .into_iter()
+                                .filter(|&c| c < num_c)
+                                .collect();
+                            pr.cores = if cores.is_empty() { vec![own] } else { cores };
+                        }
+                    }
+                }
+                "D" => {
+                    if p.len() >= 12 {
+                        let own = ifs_parse_usize(p[1], num_c);
+                        let prov = ifs_parse_usize(p[3], num_p);
+                        if own < num_c && prov < num_p {
+                            let mt_raw = p[8].parse::<isize>().unwrap_or(-1);
+                            let mt = if mt_raw >= 0 && (mt_raw as usize) < num_p {
+                                Some(mt_raw as usize)
+                            } else {
+                                None
+                            };
+                            let aid_raw = p[10].parse::<isize>().unwrap_or(-1);
+                            let aid = if aid_raw >= 0 { Some(aid_raw as u32) } else { None };
+                            let mpath: Vec<usize> = ifs_parse_usize_list(p[11])
+                                .into_iter()
+                                .filter(|&x| x < num_p)
+                                .collect();
+                            sim.divisions.push(Division {
+                                owner: own,
+                                template_idx: ifs_parse_usize(p[2], 0),
+                                province: prov,
+                                hp: ifs_parse_f32(p[4], 100.0).clamp(1.0, 100.0),
+                                org: ifs_parse_f32(p[5], 30.0).max(0.0),
+                                entrench: ifs_parse_f32(p[6], 0.0).clamp(0.0, 10.0),
+                                supplied: ifs_parse_bool(p[7]),
+                                moving_to: mt,
+                                move_progress: ifs_parse_f32(p[9], 0.0).max(0.0),
+                                army_id: aid,
+                                move_path: mpath,
+                            });
+                        }
+                    }
+                }
+                "FM" => {
+                    if p.len() >= 13 {
+                        let own = ifs_parse_usize(p[2], num_c);
+                        if own < num_c {
+                            let en_raw = p[8].parse::<isize>().unwrap_or(-1);
+                            let en = if en_raw >= 0 && (en_raw as usize) < num_c {
+                                Some(en_raw as usize)
+                            } else {
+                                None
+                            };
+                            let fprovs = ifs_parse_usize_list(p[12])
+                                .into_iter()
+                                .filter(|&x| x < num_p)
+                                .collect();
+                            sim.marshals.push(FieldMarshal {
+                                id: ifs_parse_u32(p[1], 1),
+                                owner: own,
+                                name: ifs_unescape(p[3]),
+                                color: parse_rgb(p[4]),
+                                skill: ifs_parse_u8(p[5], 1),
+                                attack_bonus: ifs_parse_f32(p[6], 0.0),
+                                defense_bonus: ifs_parse_f32(p[7], 0.0),
+                                frontline_enemy: en,
+                                frontline_anchor: parse_anchor(p[9]),
+                                execute_plan: ifs_parse_bool(p[10]),
+                                collapsed: ifs_parse_bool(p[11]),
+                                frontline_provinces: fprovs,
+                            });
+                        }
+                    }
+                }
+                "AR" => {
+                    if p.len() >= 13 {
+                        let own = ifs_parse_usize(p[2], num_c);
+                        if own < num_c {
+                            let mid_raw = p[8].parse::<isize>().unwrap_or(-1);
+                            let mid = if mid_raw >= 0 { Some(mid_raw as u32) } else { None };
+                            let en_raw = p[9].parse::<isize>().unwrap_or(-1);
+                            let en = if en_raw >= 0 && (en_raw as usize) < num_c {
+                                Some(en_raw as usize)
+                            } else {
+                                None
+                            };
+                            let fprovs = ifs_parse_usize_list(p[12])
+                                .into_iter()
+                                .filter(|&x| x < num_p)
+                                .collect();
+                            sim.armies.push(Army {
+                                id: ifs_parse_u32(p[1], 1),
+                                owner: own,
+                                general_name: ifs_unescape(p[3]),
+                                color: parse_rgb(p[4]),
+                                skill: ifs_parse_u8(p[5], 1),
+                                attack_bonus: ifs_parse_f32(p[6], 0.0),
+                                defense_bonus: ifs_parse_f32(p[7], 0.0),
+                                marshal_id: mid,
+                                frontline_enemy: en,
+                                frontline_anchor: parse_anchor(p[10]),
+                                execute_plan: ifs_parse_bool(p[11]),
+                                frontline_provinces: fprovs,
+                            });
+                        }
+                    }
+                }
+                "FL" => {
+                    if p.len() >= 7 {
+                        let own = ifs_parse_usize(p[1], num_c);
+                        let port = ifs_parse_usize(p[2], num_p);
+                        if own < num_c && port < num_p {
+                            sim.fleets.push(Fleet {
+                                owner: own,
+                                port_province: port,
+                                destroyers: ifs_parse_u32(p[3], 0),
+                                cruisers: ifs_parse_u32(p[4], 0),
+                                battleships: ifs_parse_u32(p[5], 0),
+                                patrol_active: ifs_parse_bool(p[6]),
+                            });
+                        }
+                    }
+                }
+                "AW" => {
+                    if p.len() >= 5 {
+                        let own = ifs_parse_usize(p[1], num_c);
+                        let prov = ifs_parse_usize(p[2], num_p);
+                        if own < num_c && prov < num_p {
+                            sim.air_wings.push(AirWing {
+                                owner: own,
+                                province: prov,
+                                mission: am_from_u8(ifs_parse_u8(p[3], 1)),
+                                template_idx: ifs_parse_usize(p[4], 0),
+                            });
+                        }
+                    }
+                }
+                "CLEAR_DIPLO" => {
+                    sim.wars.clear();
+                    sim.alliances.clear();
+                    sim.non_aggression.clear();
+                    sim.guarantees.clear();
+                    sim.relations.clear();
+                    sim.improving_relations.clear();
+                    sim.justifications.clear();
+                    sim.war_goals.clear();
+                    sim.war_scores.clear();
+                    sim.war_occupations.clear();
+                }
+                "WAR" => {
+                    if p.len() >= 3 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.wars.push((a, b));
+                        }
+                    }
+                }
+                "AL" => {
+                    if p.len() >= 5 {
+                        let leader = ifs_parse_usize(p[2], num_c);
+                        let members: Vec<usize> = ifs_parse_usize_list(p[4])
+                            .into_iter()
+                            .filter(|&x| x < num_c)
+                            .collect();
+                        if leader < num_c && !members.is_empty() {
+                            sim.alliances.push(Alliance {
+                                name: ifs_unescape(p[1]),
+                                leader,
+                                color: parse_rgb(p[3]),
+                                members,
+                            });
+                        }
+                    }
+                }
+                "NAP" => {
+                    if p.len() >= 3 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.non_aggression.push((a, b));
+                        }
+                    }
+                }
+                "GUA" => {
+                    if p.len() >= 3 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.guarantees.push((a, b));
+                        }
+                    }
+                }
+                "REL" => {
+                    if p.len() >= 4 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.relations.push((a, b, ifs_parse_i32(p[3], 0).clamp(-100, 100)));
+                        }
+                    }
+                }
+                "IMP" => {
+                    if p.len() >= 3 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.improving_relations.push((a, b));
+                        }
+                    }
+                }
+                "JUS" => {
+                    if p.len() >= 5 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.justifications.push(WarGoalJustification {
+                                actor: a,
+                                target: b,
+                                days_done: ifs_parse_u32(p[3], 0),
+                                days_total: ifs_parse_u32(p[4], 60).max(1),
+                            });
+                        }
+                    }
+                }
+                "WG" => {
+                    if p.len() >= 4 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.war_goals.push((a, b, ifs_parse_u32(p[3], 30)));
+                        }
+                    }
+                }
+                "WS" => {
+                    if p.len() >= 4 {
+                        let a = ifs_parse_usize(p[1], num_c);
+                        let b = ifs_parse_usize(p[2], num_c);
+                        if a < num_c && b < num_c && a != b {
+                            sim.war_scores.push((a, b, ifs_parse_f32(p[3], 0.0)));
+                        }
+                    }
+                }
+                "WO" => {
+                    if p.len() >= 4 {
+                        let op = ifs_parse_usize(p[1], num_p);
+                        let orig = ifs_parse_usize(p[2], num_c);
+                        let occ = ifs_parse_usize(p[3], num_c);
+                        if op < num_p && orig < num_c && occ < num_c {
+                            sim.war_occupations.push((op, orig, occ));
+                        }
+                    }
+                }
+                "PC" => {
+                    if p.len() >= 9 {
+                        let w = ifs_parse_usize(p[1], num_c);
+                        let l = ifs_parse_usize(p[2], num_c);
+                        let rec = ifs_parse_usize(p[4], w);
+                        if w < num_c && l < num_c {
+                            let allies = ifs_parse_usize_list(p[7])
+                                .into_iter()
+                                .filter(|&x| x < num_c)
+                                .collect();
+                            let mut claims = Vec::new();
+                            if p[8] != "-" && !p[8].is_empty() {
+                                for pair in p[8].split(',') {
+                                    let mut it = pair.split(':');
+                                    if let (Some(ps), Some(rs)) = (it.next(), it.next()) {
+                                        if let (Ok(pv), Ok(rv)) = (ps.parse::<usize>(), rs.parse::<usize>()) {
+                                            if pv < num_p && rv < num_c {
+                                                claims.push((pv, rv));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            sim.peace_conf = Some(PeaceConference {
+                                winner: w,
+                                loser: l,
+                                points_total: ifs_parse_f32(p[3], 0.0),
+                                recipient: if rec < num_c { rec } else { w },
+                                auto_capitulated: ifs_parse_bool(p[5]),
+                                scroll: ifs_parse_usize(p[6], 0),
+                                allies,
+                                claims,
+                            });
+                        }
+                    }
+                }
+                "EV" => {
+                    if p.len() >= 2 {
+                        for (i, ch) in p[1].chars().enumerate() {
+                            if i < sim.events.len() {
+                                sim.events[i].1 = ch == '1';
+                            }
+                        }
+                    }
+                }
+                "CLEAR_LOGS" => {
+                    sim.logs.clear();
+                }
+                "LOG" => {
+                    if p.len() >= 2 {
+                        sim.logs.push(ifs_unescape(p[1]));
+                    }
+                }
+                "END" => {
+                    saw_end = true;
+                }
+                _ => {}
+            }
+        }
+
+        if !saw_end {
+            return Err("Файл сохранения повреждён или обрезан".to_string());
+        }
+
+        for c in &mut sim.countries {
+            if c.templates.is_empty() {
+                c.templates = default_templates();
+            }
+            if c.ship_templates.is_empty() {
+                c.ship_templates = default_ship_templates();
+            }
+            if c.air_templates.is_empty() {
+                c.air_templates = default_air_templates();
+            }
+        }
+        for d in &mut sim.divisions {
+            let max_t = sim.countries[d.owner].templates.len();
+            if d.template_idx >= max_t {
+                d.template_idx = 0;
+            }
+        }
+        for aw in &mut sim.air_wings {
+            let max_t = sim.countries[aw.owner].air_templates.len();
+            if aw.template_idx >= max_t {
+                aw.template_idx = 0;
+            }
+        }
+        for c in &mut sim.countries {
+            let max_t = c.templates.len();
+            for tq in &mut c.train_queue {
+                if tq.template_idx >= max_t {
+                    tq.template_idx = 0;
+                }
+            }
+        }
+
+        sim.apply_coastal_flags_only(prov_grid);
+        sim.recompute_supply();
+        sim.map_dirty = true;
+        Ok(sim)
+    }
+}

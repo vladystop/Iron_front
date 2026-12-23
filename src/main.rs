@@ -13,6 +13,22 @@ enum DesignerBrush {
     Erase,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AppScreen {
+    MainMenu,
+    CountrySelect,
+    InGame,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MenuModal {
+    None,
+    Credits,
+    Settings,
+    LoadSave { can_save: bool },
+    PauseMenu,
+}
+
 #[derive(Clone, Copy)]
 struct PropItem {
     dx: f32,
@@ -418,6 +434,13 @@ fn draw_unit_3d(
 }
 
 struct GameState {
+    screen: AppScreen,
+    menu_modal: MenuModal,
+    modal_return_to_pause: bool,
+    settings: GameSettings,
+    save_slots: Vec<SaveSlotInfo>,
+    save_dir_label: String,
+    toast: Option<(String, f32)>,
     started: bool,
     country_select_modal: bool,
     minor_flag_scroll: usize,
@@ -565,6 +588,230 @@ fn draw_txt(text: &str, x: f32, y: f32, size: f32, color: Color, font: Option<&F
             ..Default::default()
         },
     );
+}
+
+fn draw_txt_centered(text: &str, cx: f32, y: f32, size: f32, color: Color, font: Option<&Font>) {
+    let fsz = size.round().max(8.0) as u16;
+    let m = measure_text(text, font, fsz, 1.0);
+    draw_text_ex(
+        text,
+        cx - m.width * 0.5,
+        y,
+        TextParams {
+            font,
+            font_size: fsz,
+            color,
+            ..Default::default()
+        },
+    );
+}
+
+fn draw_hoi4_frame(x: f32, y: f32, w: f32, h: f32, s: f32) {
+    draw_rectangle(x + 4.0 * s, y + 5.0 * s, w, h, Color::from_rgba(0, 0, 0, 125));
+    draw_rectangle(x, y, w, h, Color::from_rgba(10, 13, 10, 240));
+    draw_rectangle(x + 4.0 * s, y + 4.0 * s, w - 8.0 * s, h - 8.0 * s, Color::from_rgba(17, 21, 17, 232));
+    draw_rectangle_lines(x, y, w, h, 2.0 * s, Color::from_rgba(138, 124, 86, 238));
+    draw_rectangle_lines(x + 3.0 * s, y + 3.0 * s, w - 6.0 * s, h - 6.0 * s, 1.0 * s, Color::from_rgba(62, 68, 56, 220));
+    let rc = Color::from_rgba(162, 140, 88, 235);
+    let rd = Color::from_rgba(52, 44, 28, 240);
+    for (rx, ry) in [
+        (x + 7.5 * s, y + 7.5 * s),
+        (x + w - 7.5 * s, y + 7.5 * s),
+        (x + 7.5 * s, y + h - 7.5 * s),
+        (x + w - 7.5 * s, y + h - 7.5 * s),
+    ] {
+        draw_circle(rx, ry, 2.3 * s, rd);
+        draw_circle(rx - 0.3 * s, ry - 0.3 * s, 1.5 * s, rc);
+    }
+}
+
+fn hoi4_menu_button(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    label: &str,
+    highlight: bool,
+    disabled: bool,
+    s: f32,
+    tap: Option<Vec2>,
+    font: Option<&Font>,
+) -> bool {
+    let clicked = !disabled
+        && tap
+            .map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h)
+            .unwrap_or(false);
+    let (top_c, bot_c, border_c, txt_c) = if disabled {
+        (
+            Color::from_rgba(28, 32, 28, 210),
+            Color::from_rgba(18, 21, 18, 215),
+            Color::from_rgba(62, 66, 58, 180),
+            Color::from_rgba(116, 120, 112, 200),
+        )
+    } else if highlight {
+        (
+            Color::from_rgba(66, 80, 56, 248),
+            Color::from_rgba(36, 46, 32, 248),
+            Color::from_rgba(196, 168, 92, 250),
+            Color::from_rgba(248, 232, 180, 255),
+        )
+    } else {
+        (
+            Color::from_rgba(52, 60, 50, 246),
+            Color::from_rgba(28, 34, 28, 248),
+            Color::from_rgba(118, 112, 86, 232),
+            Color::from_rgba(228, 224, 210, 255),
+        )
+    };
+    draw_rectangle(x, y, w, h, bot_c);
+    draw_rectangle(x + 1.0 * s, y + 1.0 * s, w - 2.0 * s, h * 0.48, top_c);
+    draw_line(
+        x + 2.0 * s,
+        y + 1.5 * s,
+        x + w - 2.0 * s,
+        y + 1.5 * s,
+        1.0 * s,
+        Color::from_rgba(255, 255, 240, if disabled { 16 } else { 42 }),
+    );
+    draw_rectangle_lines(x, y, w, h, 1.3 * s, border_c);
+    draw_txt_centered(label, x + w * 0.5, y + h * 0.65, 13.0 * s, txt_c, font);
+    clicked
+}
+
+fn draw_hoi4_round_icon(
+    cx: f32,
+    cy: f32,
+    r: f32,
+    kind: u8,
+    s: f32,
+    tap: Option<Vec2>,
+) -> bool {
+    let clicked = tap
+        .map(|p| (p.x - cx).powi(2) + (p.y - cy).powi(2) <= (r + 3.0 * s).powi(2))
+        .unwrap_or(false);
+    draw_circle(cx, cy + 1.5 * s, r + 1.0 * s, Color::from_rgba(0, 0, 0, 120));
+    draw_circle(cx, cy, r, Color::from_rgba(148, 120, 64, 242));
+    draw_circle(cx, cy, r - 2.2 * s, Color::from_rgba(46, 40, 26, 248));
+    draw_circle_lines(cx, cy, r - 2.2 * s, 1.0 * s, Color::from_rgba(202, 168, 92, 210));
+    let ic = Color::from_rgba(232, 206, 136, 255);
+    match kind {
+        0 => {
+            draw_rectangle(cx - 5.5 * s, cy - 5.5 * s, 11.0 * s, 11.0 * s, ic);
+            draw_rectangle(cx - 3.2 * s, cy - 5.5 * s, 6.4 * s, 4.0 * s, Color::from_rgba(46, 40, 26, 255));
+            draw_rectangle(cx - 3.6 * s, cy + 0.5 * s, 7.2 * s, 4.0 * s, Color::from_rgba(72, 58, 34, 255));
+        }
+        1 => {
+            for k in 0..6 {
+                let ang = k as f32 * std::f32::consts::TAU / 6.0;
+                draw_circle(cx + ang.cos() * 5.2 * s, cy + ang.sin() * 5.2 * s, 2.0 * s, ic);
+            }
+            draw_circle(cx, cy, 4.6 * s, ic);
+            draw_circle(cx, cy, 2.1 * s, Color::from_rgba(46, 40, 26, 255));
+        }
+        2 => {
+            draw_triangle(
+                vec2(cx, cy - 6.6 * s),
+                vec2(cx - 5.2 * s, cy + 4.4 * s),
+                vec2(cx + 5.2 * s, cy + 4.4 * s),
+                ic,
+            );
+            draw_triangle(
+                vec2(cx, cy + 6.4 * s),
+                vec2(cx - 5.8 * s, cy - 2.0 * s),
+                vec2(cx + 5.8 * s, cy - 2.0 * s),
+                ic,
+            );
+        }
+        _ => {
+            draw_circle_lines(cx, cy, 6.0 * s, 1.4 * s, ic);
+            draw_line(cx - 6.0 * s, cy, cx + 6.0 * s, cy, 1.1 * s, ic);
+            draw_line(cx, cy - 6.0 * s, cx, cy + 6.0 * s, 1.1 * s, ic);
+            draw_circle_lines(cx, cy, 3.0 * s, 1.0 * s, ic);
+        }
+    }
+    clicked
+}
+
+fn draw_iron_front_logo(x: f32, y: f32, s: f32, font: Option<&Font>) {
+    let sh_col = Color::from_rgba(6, 8, 8, 225);
+    let rim_col = Color::from_rgba(198, 200, 194, 248);
+    let main_col = Color::from_rgba(116, 120, 114, 248);
+
+    draw_rectangle(x + 2.0 * s, y + 36.0 * s, 194.0 * s, 6.0 * s, sh_col);
+    draw_rectangle(x + 2.0 * s, y + 35.0 * s, 192.0 * s, 4.0 * s, Color::from_rgba(92, 96, 90, 240));
+    draw_line(x + 2.0 * s, y + 35.0 * s, x + 194.0 * s, y + 35.0 * s, 1.2 * s, rim_col);
+    draw_rectangle(x + 2.0 * s, y + 54.0 * s, 194.0 * s, 5.0 * s, sh_col);
+    draw_rectangle(x + 2.0 * s, y + 53.0 * s, 192.0 * s, 3.5 * s, Color::from_rgba(92, 96, 90, 240));
+    draw_line(x + 2.0 * s, y + 53.0 * s, x + 194.0 * s, y + 53.0 * s, 1.1 * s, rim_col);
+
+    let sz_big = 42.0 * s;
+    for (ox, oy, col) in [(3.0, 3.0, sh_col), (-1.2, -1.2, rim_col), (0.0, 0.0, main_col)] {
+        draw_txt_centered("IRON", x + 98.0 * s + ox * s, y + 31.0 * s + oy * s, sz_big, col, font);
+    }
+    draw_rectangle(x + 68.0 * s, y + 33.0 * s, 60.0 * s, 24.0 * s, Color::from_rgba(18, 22, 18, 245));
+    draw_rectangle_lines(x + 68.0 * s, y + 33.0 * s, 60.0 * s, 24.0 * s, 1.5 * s, Color::from_rgba(186, 158, 92, 245));
+    draw_txt_centered("1910", x + 98.0 * s, y + 50.5 * s, 16.5 * s, GOLD, font);
+
+    for (ox, oy, col) in [(3.0, 3.0, sh_col), (-1.2, -1.2, rim_col), (0.0, 0.0, main_col)] {
+        draw_txt_centered("FRONT", x + 98.0 * s + ox * s, y + 92.0 * s + oy * s, sz_big, col, font);
+    }
+}
+
+fn draw_studio_shield(x: f32, y: f32, s: f32, font: Option<&Font>) {
+    let w = 98.0 * s;
+    let h = 112.0 * s;
+    let cx = x + w * 0.5;
+    let top_y = y + 34.0 * s;
+    let bot_y = y + h;
+
+    draw_rectangle(x + 2.0 * s, y + 2.0 * s, w, 34.0 * s, Color::from_rgba(8, 10, 8, 205));
+    draw_rectangle(x, y, w, 33.0 * s, Color::from_rgba(218, 220, 214, 242));
+    draw_rectangle_lines(x, y, w, 33.0 * s, 1.6 * s, Color::from_rgba(32, 42, 34, 245));
+    draw_txt_centered("IRON", cx, y + 15.5 * s, 15.0 * s, Color::from_rgba(22, 32, 26, 255), font);
+    draw_txt_centered("STUDIO 1910", cx, y + 28.0 * s, 9.6 * s, Color::from_rgba(38, 62, 46, 255), font);
+
+    let sh_h = 44.0 * s;
+    draw_rectangle(x + 6.0 * s, top_y, w - 12.0 * s, sh_h, Color::from_rgba(16, 20, 18, 245));
+    draw_triangle(
+        vec2(x + 6.0 * s, top_y + sh_h),
+        vec2(x + w - 6.0 * s, top_y + sh_h),
+        vec2(cx, bot_y + 2.0 * s),
+        Color::from_rgba(16, 20, 18, 245),
+    );
+    draw_rectangle(x + 9.0 * s, top_y + 2.0 * s, w - 18.0 * s, sh_h - 1.0 * s, Color::from_rgba(206, 212, 206, 245));
+    draw_triangle(
+        vec2(x + 9.0 * s, top_y + sh_h),
+        vec2(x + w - 9.0 * s, top_y + sh_h),
+        vec2(cx, bot_y - 2.0 * s),
+        Color::from_rgba(206, 212, 206, 245),
+    );
+    draw_rectangle(x + 13.0 * s, top_y + 5.0 * s, w - 26.0 * s, sh_h - 4.0 * s, Color::from_rgba(44, 98, 64, 250));
+    draw_triangle(
+        vec2(x + 13.0 * s, top_y + sh_h),
+        vec2(x + w - 13.0 * s, top_y + sh_h),
+        vec2(cx, bot_y - 8.0 * s),
+        Color::from_rgba(44, 98, 64, 250),
+    );
+    let ec_y = top_y + 34.0 * s;
+    draw_circle(cx, ec_y, 18.0 * s, Color::from_rgba(24, 62, 40, 240));
+    draw_circle_lines(cx, ec_y, 16.0 * s, 2.0 * s, Color::from_rgba(220, 224, 216, 245));
+    for k in 0..8 {
+        let ang = k as f32 * std::f32::consts::TAU / 8.0;
+        draw_circle(cx + ang.cos() * 17.5 * s, ec_y + ang.sin() * 17.5 * s, 2.4 * s, Color::from_rgba(220, 224, 216, 245));
+    }
+    draw_triangle(
+        vec2(cx, ec_y - 11.5 * s),
+        vec2(cx - 9.5 * s, ec_y + 7.5 * s),
+        vec2(cx + 9.5 * s, ec_y + 7.5 * s),
+        Color::from_rgba(232, 214, 152, 250),
+    );
+    draw_triangle(
+        vec2(cx, ec_y + 11.0 * s),
+        vec2(cx - 10.5 * s, ec_y - 3.5 * s),
+        vec2(cx + 10.5 * s, ec_y - 3.5 * s),
+        Color::from_rgba(232, 214, 152, 250),
+    );
+    draw_circle(cx, ec_y, 4.2 * s, Color::from_rgba(44, 98, 64, 255));
 }
 
 fn build_kind_color(kind: BuildKind) -> Color {
@@ -1267,9 +1514,19 @@ impl GameState {
         atlas: MapAtlas,
     ) -> Self {
         let prov_stacks = vec![None; sim.provinces.len()];
+        let settings = load_settings();
+        let save_slots = list_save_slots();
+        let save_dir_label = save_dir_display();
         Self {
+            screen: AppScreen::MainMenu,
+            menu_modal: MenuModal::None,
+            modal_return_to_pause: false,
+            settings,
+            save_slots,
+            save_dir_label,
+            toast: None,
             started: false,
-            country_select_modal: true,
+            country_select_modal: false,
             minor_flag_scroll: 0,
             player: 0,
             sim,
@@ -1355,7 +1612,95 @@ impl GameState {
         }
     }
 
+    fn show_toast(&mut self, msg: impl Into<String>) {
+        self.toast = Some((msg.into(), 2.8));
+    }
+
+    fn refresh_save_slots(&mut self) {
+        self.save_slots = list_save_slots();
+    }
+
+    fn save_to_slot(&mut self, slot_id: &str, silent_auto: bool) {
+        self.sim.player_id = self.player;
+        match self.sim.save_to_slot(slot_id) {
+            Ok(_) => {
+                self.refresh_save_slots();
+                if silent_auto {
+                    self.show_toast(format!(
+                        "Автосохранение ({:04}-{:02}-{:02})",
+                        self.sim.year, self.sim.month, self.sim.day
+                    ));
+                } else {
+                    let lbl = SAVE_SLOTS
+                        .iter()
+                        .find(|(id, _)| *id == slot_id)
+                        .map(|(_, l)| *l)
+                        .unwrap_or(slot_id);
+                    self.show_toast(format!("Игра сохранена: {lbl}"));
+                }
+            }
+            Err(e) => {
+                self.show_toast(format!("Ошибка сохранения: {e}"));
+            }
+        }
+    }
+
+    fn load_from_slot(&mut self, slot_id: &str) {
+        match Sim::load_from_slot(slot_id, &self.prov_grid) {
+            Ok(loaded_sim) => {
+                let p = loaded_sim.player_id.min(loaded_sim.countries.len().saturating_sub(1));
+                let tag = loaded_sim.countries[p].tag;
+                let y = loaded_sim.year;
+                let m = loaded_sim.month;
+                let d = loaded_sim.day;
+                self.prov_stacks = vec![None; loaded_sim.provinces.len()];
+                self.sim = loaded_sim;
+                self.player = p;
+                self.screen = AppScreen::InGame;
+                self.menu_modal = MenuModal::None;
+                self.modal_return_to_pause = false;
+                self.started = true;
+                self.country_select_modal = false;
+                self.paused = true;
+                self.hour_accum = 0.0;
+                self.active_tab = 0;
+                self.selected_prov = None;
+                self.order_mode = false;
+                self.frontline_mode = false;
+                self.selected_army = None;
+                self.selected_marshal = None;
+                self.build_brush = None;
+                self.editing_tpl = false;
+                self.rebase_wing_idx = None;
+                self.diplomacy_target = None;
+                self.last_daynight_hour = -1;
+                self.last_build_sig.clear();
+                self.was_peace_conf = self.sim.peace_conf.is_some();
+                self.sim.map_dirty = true;
+                self.center_camera_on_country(p);
+                self.refresh_save_slots();
+                self.show_toast(format!("Загружено: {tag} ({y:04}-{m:02}-{d:02})"));
+            }
+            Err(e) => {
+                self.show_toast(format!("Ошибка загрузки: {e}"));
+            }
+        }
+    }
+
+    fn close_modal_back(&mut self) {
+        if self.modal_return_to_pause && self.screen == AppScreen::InGame {
+            self.menu_modal = MenuModal::PauseMenu;
+            self.modal_return_to_pause = false;
+        } else {
+            self.menu_modal = MenuModal::None;
+            self.modal_return_to_pause = false;
+        }
+    }
+
     fn sync_daynight(&mut self) {
+        if !self.settings.daynight_enabled {
+            return;
+        }
         // На высокой скорости игры обновляем ночную маску реже: она пересчитывается целиком (32 768 пикселей)
         let step = match self.speed {
             1 => 1,
@@ -1373,7 +1718,10 @@ impl GameState {
     }
 
     fn is_over_ui(&self, p: Vec2) -> bool {
-        if !self.started && self.country_select_modal {
+        if self.screen == AppScreen::MainMenu
+            || self.menu_modal != MenuModal::None
+            || (!self.started && self.country_select_modal)
+        {
             return true;
         }
         let sw = screen_width();
@@ -1577,6 +1925,15 @@ impl GameState {
     }
 
     fn update_simulation(&mut self, dt: f32) {
+        if let Some((_, ref mut tl)) = self.toast {
+            *tl -= dt;
+            if *tl <= 0.0 {
+                self.toast = None;
+            }
+        }
+        if self.screen != AppScreen::InGame || self.menu_modal != MenuModal::None {
+            return;
+        }
         self.sim.player_id = self.player;
         self.sim.update_diplo_notices(dt);
         if self.sim.peace_conf.is_some() {
@@ -1603,7 +1960,19 @@ impl GameState {
         let mut steps = 0;
         while self.hour_accum >= 1.0 && steps < 12 {
             self.hour_accum -= 1.0;
+            let prev_month = self.sim.month;
             self.sim.tick_hour(self.player);
+            if self.sim.month != prev_month {
+                let should_auto = match self.settings.autosave_mode {
+                    1 => true,                    // каждый месяц (как в HoI4)
+                    2 => self.sim.month % 3 == 1, // раз в 3 месяца
+                    3 => self.sim.month == 1,     // раз в год
+                    _ => false,
+                };
+                if should_auto {
+                    self.save_to_slot("autosave", true);
+                }
+            }
             steps += 1;
         }
     }
@@ -1621,7 +1990,44 @@ impl GameState {
         self.tap_pos = None;
         self.right_click_pos = None;
 
-        if !(!self.started && self.country_select_modal) {
+        if is_key_pressed(KeyCode::Escape) {
+            match self.screen {
+                AppScreen::MainMenu => {
+                    if self.menu_modal != MenuModal::None {
+                        self.menu_modal = MenuModal::None;
+                        self.modal_return_to_pause = false;
+                    }
+                }
+                AppScreen::CountrySelect => {
+                    if self.menu_modal != MenuModal::None {
+                        self.menu_modal = MenuModal::None;
+                    } else {
+                        self.screen = AppScreen::MainMenu;
+                        self.country_select_modal = false;
+                        self.refresh_save_slots();
+                    }
+                }
+                AppScreen::InGame => {
+                    if self.menu_modal != MenuModal::None {
+                        self.close_modal_back();
+                    } else if self.active_tab != 0 {
+                        self.active_tab = 0;
+                        self.build_brush = None;
+                        self.rebase_wing_idx = None;
+                        self.editing_tpl = false;
+                    } else {
+                        self.refresh_save_slots();
+                        self.menu_modal = MenuModal::PauseMenu;
+                        self.modal_return_to_pause = false;
+                    }
+                }
+            }
+        }
+
+        if self.screen != AppScreen::MainMenu
+            && self.menu_modal == MenuModal::None
+            && !(!self.started && self.country_select_modal)
+        {
             let pan_speed = 320.0 / self.zoom;
             if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) { self.cam_y -= pan_speed * dt; }
             if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) { self.cam_y += pan_speed * dt; }
@@ -1757,8 +2163,16 @@ impl GameState {
             }
         }
 
-        self.zoom = self.zoom.clamp(min_zoom, max_zoom);
-        self.cam_x = self.cam_x.rem_euclid(MAP_W as f32);
+        if self.screen == AppScreen::MainMenu {
+            // Плавный дрейф камеры над Европой, Средиземноморьем и Атлантикой
+            let t = self.anim_time;
+            self.zoom = (min_zoom * 2.15 + 0.14 * (t * 0.08).sin()).clamp(min_zoom, max_zoom);
+            self.cam_x = (MAP_W as f32 * (0.525 + 0.055 * (t * 0.055).sin())).rem_euclid(MAP_W as f32);
+            self.cam_y = MAP_H as f32 * (0.255 + 0.028 * (t * 0.041).cos());
+        } else {
+            self.zoom = self.zoom.clamp(min_zoom, max_zoom);
+            self.cam_x = self.cam_x.rem_euclid(MAP_W as f32);
+        }
         let half_h = (screen_height() * 0.5) / self.zoom;
         if half_h >= MAP_H as f32 * 0.5 {
             self.cam_y = MAP_H as f32 * 0.5;
@@ -1817,12 +2231,14 @@ impl GameState {
                     WHITE,
                 );
             }
-            draw_plane(
-                vec3(ox + half_w, layer_eps * 3.0, half_h),
-                plane_sz,
-                Some(&self.atlas.daynight_tex),
-                WHITE,
-            );
+            if self.settings.daynight_enabled && self.screen != AppScreen::MainMenu {
+                draw_plane(
+                    vec3(ox + half_w, layer_eps * 3.0, half_h),
+                    plane_sz,
+                    Some(&self.atlas.daynight_tex),
+                    WHITE,
+                );
+            }
         }
 
         let prop_grow = ((self.zoom - 2.10) / 1.25).clamp(0.0, 1.0);
@@ -2567,10 +2983,11 @@ impl GameState {
         draw_line(wx, wy + 26.0 * s, wx + win_w, wy + 26.0 * s, 1.4 * s, Color::from_rgba(168, 138, 72, 235));
         draw_rectangle_lines(wx, wy, win_w, win_h, 2.0 * s, Color::from_rgba(168, 138, 72, 245));
 
-        let hdr = "ВЫБОР СТРАНЫ — 1910";
-        let hdr_sz = 15.0 * s;
-        let hdr_w = hdr.chars().count() as f32 * hdr_sz * 0.50;
-        draw_txt(hdr, wx + (win_w - hdr_w) * 0.5, wy + 18.5 * s, hdr_sz, GOLD, font);
+        let mut back_to_main = false;
+        if ui_button(wx + 6.0 * s, wy + 3.0 * s, 82.0 * s, 20.0 * s, "← МЕНЮ", false, s, tap, font) {
+            back_to_main = true;
+        }
+        draw_txt_centered("ВЫБОР СТРАНЫ — 1910", wx + win_w * 0.5, wy + 18.5 * s, 15.0 * s, GOLD, font);
 
         const MAJORS: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
         let pad = 8.0 * s;
@@ -2861,10 +3278,17 @@ impl GameState {
             self.sim.player_id = cid;
             self.center_camera_on_country(cid);
         }
-        if close_to_map {
+        if back_to_main {
+            self.screen = AppScreen::MainMenu;
+            self.country_select_modal = false;
+            self.started = false;
+            self.refresh_save_slots();
+        } else if close_to_map {
             self.country_select_modal = false;
         } else if start_game {
             let target = self.player;
+            self.screen = AppScreen::InGame;
+            self.menu_modal = MenuModal::None;
             self.started = true;
             self.paused = true; // Время стоит на паузе при входе в игру!
             self.hour_accum = 0.0;
@@ -2873,19 +3297,633 @@ impl GameState {
         }
     }
 
+    fn draw_toast(&self) {
+        let Some((ref msg, tl)) = self.toast else {
+            return;
+        };
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let alpha = (tl.min(0.6) / 0.6).clamp(0.0, 1.0);
+        let a_bg = (232.0 * alpha) as u8;
+        let a_fg = (255.0 * alpha) as u8;
+        let fsz = 13.0 * s;
+        let m = measure_text(msg, font, fsz.round().max(8.0) as u16, 1.0);
+        let bw = (m.width + 28.0 * s).min(sw - 32.0 * s);
+        let bh = 30.0 * s;
+        let bx = (sw - bw) * 0.5;
+        let by = if self.screen == AppScreen::MainMenu {
+            sh - 46.0 * s
+        } else {
+            70.0 * s
+        };
+        draw_rectangle(bx, by, bw, bh, Color::from_rgba(16, 20, 16, a_bg));
+        draw_rectangle_lines(bx, by, bw, bh, 1.4 * s, Color::from_rgba(196, 168, 92, a_fg));
+        draw_txt_centered(msg, sw * 0.5, by + bh * 0.66, fsz, Color::from_rgba(248, 232, 180, a_fg), font);
+    }
+
+    fn draw_main_menu(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = if self.menu_modal == MenuModal::None {
+            self.tap_pos
+        } else {
+            None
+        };
+
+        // Тёплая сепийно-оливковая атмосфера поверх живой панорамы карты 1910
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(38, 34, 22, 108));
+        for i in 0..4 {
+            let t = i as f32;
+            let a = (58 - i * 13) as u8;
+            let bh = (22.0 + t * 18.0) * s;
+            let bw = (24.0 + t * 22.0) * s;
+            draw_rectangle(0.0, 0.0, sw, bh, Color::from_rgba(8, 10, 8, a));
+            draw_rectangle(0.0, sh - bh, sw, bh, Color::from_rgba(8, 10, 8, a));
+            draw_rectangle(0.0, 0.0, bw, sh, Color::from_rgba(8, 10, 8, (a as f32 * 0.85) as u8));
+            draw_rectangle(sw - bw, 0.0, bw, sh, Color::from_rgba(8, 10, 8, (a as f32 * 0.85) as u8));
+        }
+
+        draw_iron_front_logo(22.0 * s, 20.0 * s, s, font);
+        draw_studio_shield(sw - 116.0 * s, 16.0 * s, s, font);
+
+        let panel_w = (sw * 0.305).clamp(246.0 * s, 290.0 * s);
+        let panel_h = (sh - 24.0 * s).min(368.0 * s);
+        let px = (sw - panel_w) * 0.5;
+        let py = (sh - panel_h) * 0.5 + 8.0 * s;
+        draw_hoi4_frame(px, py, panel_w, panel_h, s);
+
+        let has_save = self.save_slots.iter().any(|sl| sl.exists);
+        let latest_slot = self
+            .save_slots
+            .iter()
+            .filter(|sl| sl.exists)
+            .max_by_key(|sl| (sl.saved_ts, sl.mtime_secs, sl.year, sl.month, sl.day, sl.hour))
+            .map(|sl| sl.slot_id);
+
+        let bx = px + 12.0 * s;
+        let bw = panel_w - 24.0 * s;
+        let bh = ((panel_h - 134.0 * s) / 7.0).clamp(26.0 * s, 34.0 * s);
+        let gap = 4.0 * s;
+        let mut by = py + 12.0 * s;
+
+        let mut act: u8 = 0;
+        if hoi4_menu_button(bx, by, bw, bh, "Продолжить", has_save, !has_save, s, tap, font) {
+            act = 1;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Одиночная игра", !has_save, false, s, tap, font) {
+            act = 2;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Загрузить игру", false, false, s, tap, font) {
+            act = 3;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Сетевая игра", false, false, s, tap, font) {
+            act = 4;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Настройки", false, false, s, tap, font) {
+            act = 5;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Авторы", false, false, s, tap, font) {
+            act = 6;
+        }
+        by += bh + 20.0 * s;
+        if hoi4_menu_button(bx, by, bw, bh, "Выход", false, false, s, tap, font) {
+            act = 7;
+        }
+
+        let icon_y = by + bh + 24.0 * s;
+        let icon_r = 14.5 * s;
+        let icon_gap = 38.0 * s;
+        let start_ix = px + panel_w * 0.5 - icon_gap * 1.5;
+        for (i, mapped_act) in [3u8, 5u8, 6u8, 2u8].iter().enumerate() {
+            if draw_hoi4_round_icon(start_ix + i as f32 * icon_gap, icon_y, icon_r, i as u8, s, tap) {
+                act = *mapped_act;
+            }
+        }
+
+        draw_txt_centered(
+            "Iron Front v1.1.0 (1209)",
+            px + panel_w * 0.5,
+            py + panel_h - 11.0 * s,
+            10.5 * s,
+            Color::from_rgba(186, 184, 170, 225),
+            font,
+        );
+
+        match act {
+            1 => {
+                if let Some(sid) = latest_slot {
+                    self.load_from_slot(sid);
+                } else {
+                    self.show_toast("Сохранений пока нет");
+                }
+            }
+            2 => {
+                self.screen = AppScreen::CountrySelect;
+                self.country_select_modal = true;
+                self.menu_modal = MenuModal::None;
+                self.started = false;
+            }
+            3 => {
+                self.refresh_save_slots();
+                self.modal_return_to_pause = false;
+                self.menu_modal = MenuModal::LoadSave { can_save: false };
+            }
+            4 => {
+                self.show_toast("Сетевой режим появится в будущих обновлениях");
+            }
+            5 => {
+                self.modal_return_to_pause = false;
+                self.menu_modal = MenuModal::Settings;
+            }
+            6 => {
+                self.modal_return_to_pause = false;
+                self.menu_modal = MenuModal::Credits;
+            }
+            7 => {
+                let _ = save_settings(&self.settings);
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_credits_modal(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 188));
+        let ww = (sw - 36.0 * s).min(600.0 * s);
+        let wh = (sh - 28.0 * s).min(388.0 * s);
+        let wx = (sw - ww) * 0.5;
+        let wy = (sh - wh) * 0.5;
+        draw_hoi4_frame(wx, wy, ww, wh, s);
+
+        draw_rectangle(wx + 4.0 * s, wy + 4.0 * s, ww - 8.0 * s, 28.0 * s, Color::from_rgba(28, 34, 26, 248));
+        draw_line(wx + 4.0 * s, wy + 32.0 * s, wx + ww - 4.0 * s, wy + 32.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+        draw_txt_centered("АВТОРЫ И РАЗРАБОТЧИКИ", wx + ww * 0.5, wy + 23.0 * s, 14.5 * s, GOLD, font);
+
+        let entries: [(&str, &str, Color); 6] = [
+            (
+                "Владислав Долгов",
+                "Автор идеи, геймдизайнер и человек, который просит «ещё больше провинций».",
+                Color::from_rgba(224, 178, 72, 255),
+            ),
+            (
+                "Gemini",
+                "Главный архитектор кода, карт, границ и ночных сборок APK.",
+                Color::from_rgba(92, 178, 246, 255),
+            ),
+            (
+                "Гидроген",
+                "Отдел водородного ускорения и оптимизаций.",
+                Color::from_rgba(116, 224, 232, 255),
+            ),
+            (
+                "Гелиум",
+                "Отвечает за то, чтобы FPS держался на лету и не падал на землю.",
+                Color::from_rgba(162, 228, 128, 255),
+            ),
+            (
+                "Неон",
+                "Неоновая подсветка, интерфейсы и стиль кнопок.",
+                Color::from_rgba(232, 128, 242, 255),
+            ),
+            (
+                "Клод Сонет 5.5 («Сонет»)",
+                "Лирический аудитор багов и поэт borrow checker.",
+                Color::from_rgba(238, 146, 98, 255),
+            ),
+        ];
+
+        let mut cy = wy + 40.0 * s;
+        let row_h = ((wh - 108.0 * s) / 6.0).clamp(36.0 * s, 46.0 * s);
+        for (name, role, col) in &entries {
+            draw_rectangle(wx + 14.0 * s, cy, ww - 28.0 * s, row_h - 4.0 * s, Color::from_rgba(24, 30, 24, 238));
+            draw_rectangle(wx + 14.0 * s, cy, 4.0 * s, row_h - 4.0 * s, *col);
+            draw_rectangle_lines(wx + 14.0 * s, cy, ww - 28.0 * s, row_h - 4.0 * s, 1.0 * s, Color::from_rgba(78, 84, 70, 200));
+            draw_txt(name, wx + 25.0 * s, cy + 15.0 * s, 12.6 * s, *col, font);
+            let max_c = ((ww - 56.0 * s) / (5.8 * s)).floor().clamp(36.0, 92.0) as usize;
+            let role_short = short_name(role, max_c);
+            draw_txt(&role_short, wx + 25.0 * s, cy + 30.0 * s, 10.6 * s, Color::from_rgba(218, 216, 204, 240), font);
+            cy += row_h;
+        }
+
+        draw_txt_centered(
+            "Сделано для Android (Rust + macroquad). Отдельное спасибо GitHub Actions и терпению смартфона.",
+            wx + ww * 0.5,
+            wy + wh - 46.0 * s,
+            10.0 * s,
+            Color::from_rgba(176, 174, 158, 230),
+            font,
+        );
+
+        let close = hoi4_menu_button(
+            wx + ww * 0.5 - 78.0 * s,
+            wy + wh - 36.0 * s,
+            156.0 * s,
+            26.0 * s,
+            "ЗАКРЫТЬ",
+            false,
+            false,
+            s,
+            tap,
+            font,
+        );
+        if close {
+            self.close_modal_back();
+        }
+    }
+
+    fn draw_settings_modal(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 188));
+        let ww = (sw - 40.0 * s).min(520.0 * s);
+        let wh = (sh - 32.0 * s).min(308.0 * s);
+        let wx = (sw - ww) * 0.5;
+        let wy = (sh - wh) * 0.5;
+        draw_hoi4_frame(wx, wy, ww, wh, s);
+
+        draw_rectangle(wx + 4.0 * s, wy + 4.0 * s, ww - 8.0 * s, 28.0 * s, Color::from_rgba(28, 34, 26, 248));
+        draw_line(wx + 4.0 * s, wy + 32.0 * s, wx + ww - 4.0 * s, wy + 32.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+        draw_txt_centered("НАСТРОЙКИ", wx + ww * 0.5, wy + 23.0 * s, 14.5 * s, GOLD, font);
+
+        let mut new_autosave: Option<u8> = None;
+        let mut toggle_dn = false;
+        let mut toggle_eco = false;
+
+        let r1_y = wy + 48.0 * s;
+        draw_txt("Автосохранение:", wx + 18.0 * s, r1_y + 18.0 * s, 12.6 * s, WHITE, font);
+        let opts: [(u8, &str); 4] = [
+            (0, "Выкл"),
+            (1, "Месяц"),
+            (2, "3 мес."),
+            (3, "Год"),
+        ];
+        let bw = ((ww - 36.0 * s) - 18.0 * s) / 4.0;
+        for (i, (mode, lbl)) in opts.iter().enumerate() {
+            let bx = wx + 18.0 * s + i as f32 * (bw + 6.0 * s);
+            if hoi4_menu_button(
+                bx,
+                r1_y + 28.0 * s,
+                bw,
+                28.0 * s,
+                lbl,
+                self.settings.autosave_mode == *mode,
+                false,
+                s,
+                tap,
+                font,
+            ) {
+                new_autosave = Some(*mode);
+            }
+        }
+
+        let r2_y = r1_y + 72.0 * s;
+        draw_txt("Цикл дня и ночи на карте:", wx + 18.0 * s, r2_y + 19.0 * s, 12.6 * s, WHITE, font);
+        if hoi4_menu_button(
+            wx + ww - 134.0 * s,
+            r2_y,
+            116.0 * s,
+            28.0 * s,
+            if self.settings.daynight_enabled { "ВКЛ" } else { "ВЫКЛ" },
+            self.settings.daynight_enabled,
+            false,
+            s,
+            tap,
+            font,
+        ) {
+            toggle_dn = true;
+        }
+
+        let r3_y = r2_y + 42.0 * s;
+        draw_txt("Экономный режим FPS (батарея):", wx + 18.0 * s, r3_y + 19.0 * s, 12.6 * s, WHITE, font);
+        if hoi4_menu_button(
+            wx + ww - 134.0 * s,
+            r3_y,
+            116.0 * s,
+            28.0 * s,
+            if self.settings.eco_fps { "ВКЛ" } else { "ВЫКЛ" },
+            self.settings.eco_fps,
+            false,
+            s,
+            tap,
+            font,
+        ) {
+            toggle_eco = true;
+        }
+
+        let dir_hint = format!("Папка: {}", short_name(&self.save_dir_label, 52));
+        draw_txt(
+            &dir_hint,
+            wx + 18.0 * s,
+            wy + wh - 48.0 * s,
+            10.2 * s,
+            Color::from_rgba(168, 170, 158, 220),
+            font,
+        );
+
+        let close = hoi4_menu_button(
+            wx + ww * 0.5 - 78.0 * s,
+            wy + wh - 36.0 * s,
+            156.0 * s,
+            26.0 * s,
+            "НАЗАД",
+            false,
+            false,
+            s,
+            tap,
+            font,
+        );
+
+        let mut changed = false;
+        if let Some(m) = new_autosave {
+            self.settings.autosave_mode = m;
+            changed = true;
+        }
+        if toggle_dn {
+            self.settings.daynight_enabled = !self.settings.daynight_enabled;
+            changed = true;
+        }
+        if toggle_eco {
+            self.settings.eco_fps = !self.settings.eco_fps;
+            changed = true;
+        }
+        if changed {
+            if let Err(e) = save_settings(&self.settings) {
+                self.show_toast(format!("Настройки (в памяти): {e}"));
+            } else {
+                self.show_toast(format!("Сохранено (автосохр.: {})", self.settings.autosave_label()));
+            }
+        }
+        if close {
+            self.close_modal_back();
+        }
+    }
+
+    fn draw_load_save_modal(&mut self, can_save: bool) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 188));
+        let ww = (sw - 28.0 * s).min(640.0 * s);
+        let wh = (sh - 24.0 * s).min(386.0 * s);
+        let wx = (sw - ww) * 0.5;
+        let wy = (sh - wh) * 0.5;
+        draw_hoi4_frame(wx, wy, ww, wh, s);
+
+        draw_rectangle(wx + 4.0 * s, wy + 4.0 * s, ww - 8.0 * s, 28.0 * s, Color::from_rgba(28, 34, 26, 248));
+        draw_line(wx + 4.0 * s, wy + 32.0 * s, wx + ww - 4.0 * s, wy + 32.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+        let title = if can_save { "СОХРАНЕНИЕ И ЗАГРУЗКА" } else { "ЗАГРУЗИТЬ ИГРУ" };
+        draw_txt_centered(title, wx + ww * 0.5, wy + 23.0 * s, 14.5 * s, GOLD, font);
+
+        let mut do_load: Option<&'static str> = None;
+        let mut do_save: Option<&'static str> = None;
+        let mut do_del: Option<&'static str> = None;
+
+        let card_h = ((wh - 102.0 * s) / 4.0).clamp(52.0 * s, 68.0 * s);
+        let mut cy = wy + 40.0 * s;
+
+        for info in &self.save_slots {
+            draw_rectangle(wx + 12.0 * s, cy, ww - 24.0 * s, card_h - 6.0 * s, Color::from_rgba(24, 30, 24, 240));
+            draw_rectangle_lines(
+                wx + 12.0 * s,
+                cy,
+                ww - 24.0 * s,
+                card_h - 6.0 * s,
+                1.2 * s,
+                if info.exists {
+                    Color::from_rgba(156, 136, 82, 235)
+                } else {
+                    Color::from_rgba(74, 80, 68, 200)
+                },
+            );
+
+            let fx = wx + 20.0 * s;
+            let fy = cy + 9.0 * s;
+            let fw = 52.0 * s;
+            let fh = card_h - 24.0 * s;
+            if info.exists && info.player_id < self.sim.countries.len() {
+                let col = self.sim.countries[info.player_id].color;
+                draw_country_flag_box(fx, fy, fw, fh, col, &info.tag, false, s, font);
+            } else {
+                draw_rectangle(fx, fy, fw, fh, Color::from_rgba(32, 36, 32, 220));
+                draw_rectangle_lines(fx, fy, fw, fh, 1.0 * s, Color::from_rgba(88, 92, 82, 180));
+                draw_txt_centered("—", fx + fw * 0.5, fy + fh * 0.65, 13.0 * s, GRAY, font);
+            }
+
+            let tx = fx + fw + 10.0 * s;
+            draw_txt(info.label, tx, cy + 18.0 * s, 12.2 * s, GOLD, font);
+            if info.exists {
+                let line1 = format!(
+                    "{}  •  {:04}-{:02}-{:02} {:02}:00",
+                    short_name(&info.country_name, 20),
+                    info.year,
+                    info.month,
+                    info.day,
+                    info.hour
+                );
+                let line2 = format!("Рег.: {}   Див.: {}", info.owner_provs, info.owner_divs);
+                draw_txt(&line1, tx, cy + 34.0 * s, 10.8 * s, WHITE, font);
+                draw_txt(&line2, tx, cy + 48.0 * s, 10.2 * s, Color::from_rgba(182, 184, 170, 235), font);
+            } else {
+                draw_txt("Пустой слот", tx, cy + 36.0 * s, 11.2 * s, Color::from_rgba(138, 142, 132, 215), font);
+            }
+
+            let btn_h = 26.0 * s;
+            let btn_y = cy + (card_h - 6.0 * s - btn_h) * 0.5;
+            let mut rx = wx + ww - 20.0 * s;
+
+            if info.exists {
+                rx -= 28.0 * s;
+                if hoi4_menu_button(rx, btn_y, 28.0 * s, btn_h, "✕", false, false, s, tap, font) {
+                    do_del = Some(info.slot_id);
+                }
+                rx -= 6.0 * s;
+                rx -= 88.0 * s;
+                if hoi4_menu_button(rx, btn_y, 88.0 * s, btn_h, "ЗАГРУЗ.", true, false, s, tap, font) {
+                    do_load = Some(info.slot_id);
+                }
+                rx -= 6.0 * s;
+            }
+            if can_save && info.slot_id != "autosave" {
+                rx -= 88.0 * s;
+                if hoi4_menu_button(rx, btn_y, 88.0 * s, btn_h, "СОХР.", false, false, s, tap, font) {
+                    do_save = Some(info.slot_id);
+                }
+            }
+
+            cy += card_h;
+        }
+
+        draw_txt_centered(
+            "Автосохранение срабатывает 1-го числа месяца (настраивается в «Настройках»).",
+            wx + ww * 0.5,
+            wy + wh - 46.0 * s,
+            10.0 * s,
+            Color::from_rgba(176, 174, 158, 225),
+            font,
+        );
+
+        let close = hoi4_menu_button(
+            wx + ww * 0.5 - 78.0 * s,
+            wy + wh - 36.0 * s,
+            156.0 * s,
+            26.0 * s,
+            "НАЗАД",
+            false,
+            false,
+            s,
+            tap,
+            font,
+        );
+
+        if let Some(sid) = do_save {
+            self.save_to_slot(sid, false);
+        } else if let Some(sid) = do_load {
+            self.load_from_slot(sid);
+        } else if let Some(sid) = do_del {
+            match delete_save_slot(sid) {
+                Ok(_) => {
+                    self.refresh_save_slots();
+                    self.show_toast("Сохранение удалено");
+                }
+                Err(e) => self.show_toast(format!("Не удалось удалить: {e}")),
+            }
+        } else if close {
+            self.close_modal_back();
+        }
+    }
+
+    fn draw_pause_menu(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 168));
+        let pw = (sw * 0.30).clamp(242.0 * s, 282.0 * s);
+        let ph = (sh - 28.0 * s).min(352.0 * s);
+        let px = (sw - pw) * 0.5;
+        let py = (sh - ph) * 0.5;
+        draw_hoi4_frame(px, py, pw, ph, s);
+
+        draw_txt_centered("ПАУЗА", px + pw * 0.5, py + 24.0 * s, 15.0 * s, GOLD, font);
+
+        let bx = px + 14.0 * s;
+        let bw = pw - 28.0 * s;
+        let bh = ((ph - 98.0 * s) / 7.0).clamp(26.0 * s, 32.0 * s);
+        let gap = 4.0 * s;
+        let mut by = py + 34.0 * s;
+
+        let mut act: u8 = 0;
+        if hoi4_menu_button(bx, by, bw, bh, "Продолжить", true, false, s, tap, font) { act = 1; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Сохранить игру", false, false, s, tap, font) { act = 2; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Загрузить игру", false, false, s, tap, font) { act = 3; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Настройки", false, false, s, tap, font) { act = 4; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Авторы", false, false, s, tap, font) { act = 5; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "В главное меню", false, false, s, tap, font) { act = 6; }
+        by += bh + 12.0 * s;
+        if hoi4_menu_button(bx, by, bw, bh, "Выход", false, false, s, tap, font) { act = 7; }
+
+        match act {
+            1 => {
+                self.menu_modal = MenuModal::None;
+                self.modal_return_to_pause = false;
+            }
+            2 => {
+                self.refresh_save_slots();
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::LoadSave { can_save: true };
+            }
+            3 => {
+                self.refresh_save_slots();
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::LoadSave { can_save: false };
+            }
+            4 => {
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::Settings;
+            }
+            5 => {
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::Credits;
+            }
+            6 => {
+                self.screen = AppScreen::MainMenu;
+                self.menu_modal = MenuModal::None;
+                self.modal_return_to_pause = false;
+                self.started = false;
+                self.country_select_modal = false;
+                self.paused = true;
+                self.active_tab = 0;
+                self.selected_prov = None;
+                self.build_brush = None;
+                self.order_mode = false;
+                self.frontline_mode = false;
+                self.editing_tpl = false;
+                self.rebase_wing_idx = None;
+                self.diplomacy_target = None;
+                self.refresh_save_slots();
+            }
+            7 => {
+                let _ = save_settings(&self.settings);
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+    }
+
     fn draw_hud_and_actions(&mut self) {
+        if self.screen == AppScreen::MainMenu {
+            self.draw_main_menu();
+            match self.menu_modal {
+                MenuModal::Credits => self.draw_credits_modal(),
+                MenuModal::Settings => self.draw_settings_modal(),
+                MenuModal::LoadSave { can_save } => self.draw_load_save_modal(can_save),
+                _ => {}
+            }
+            self.draw_toast();
+            return;
+        }
         if !self.started && self.country_select_modal {
             self.draw_country_select_modal();
+            self.draw_toast();
             return;
         }
         let sw = screen_width();
         let sh = screen_height();
         let s = ui_scale();
-        let tap = self.tap_pos;
+        let tap = if self.menu_modal == MenuModal::None { self.tap_pos } else { None };
         let font = self.font.as_ref();
         let mut ui_hit = false;
 
-        if self.started {
+        if self.started && self.menu_modal == MenuModal::None {
             if is_key_pressed(KeyCode::Space) { self.paused = !self.paused; }
             if is_key_pressed(KeyCode::Key1) { self.speed = 1; }
             if is_key_pressed(KeyCode::Key2) { self.speed = 2; }
@@ -3093,6 +4131,28 @@ impl GameState {
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
+            }
+            // Кнопка «МЕНЮ» (x = 506..572 — чётко до блока часов sw - 262 даже при ширине 840)
+            if 572.0 * s <= right_guard + 6.0 * s {
+                let mx = 506.0 * s;
+                let mw = 66.0 * s;
+                let clicked = tap
+                    .map(|p| p.x >= mx && p.x <= mx + mw && p.y >= tb_y && p.y <= tb_y + tb_h)
+                    .unwrap_or(false);
+                draw_rectangle(mx, tb_y, mw, tb_h, Color::from_rgba(40, 44, 38, 248));
+                draw_rectangle(mx, tb_y, mw, 2.0 * s, Color::from_rgba(168, 138, 72, 235));
+                draw_rectangle_lines(mx, tb_y, mw, tb_h, 1.1 * s, Color::from_rgba(128, 118, 86, 240));
+                for li in 0..3 {
+                    let ly = tb_y + (8.0 + li as f32 * 5.0) * s;
+                    draw_line(mx + 6.0 * s, ly, mx + 15.0 * s, ly, 1.4 * s, GOLD);
+                }
+                draw_txt("МЕНЮ", mx + 20.0 * s, tb_y + 17.5 * s, 10.8 * s, WHITE, font);
+                if clicked {
+                    self.menu_modal = MenuModal::PauseMenu;
+                    self.modal_return_to_pause = false;
+                    self.save_slots = list_save_slots();
+                    ui_hit = true;
+                }
             }
 
             // ===== КОМПАКТНАЯ НИЖНЯЯ ПАНЕЛЬ КОМАНДОВАНИЯ HoI4 (СВОРАЧИВАЕМЫЕ ФЕЛЬДМАРШАЛЫ) =====
@@ -5218,6 +6278,8 @@ impl GameState {
             }
         } else {
             if ui_button(rx_top + 10.0 * s, 31.0 * s, 237.0 * s, 23.0 * s, "▶ СТАРТ 1910 (ПАУЗА)", true, s, tap, font) {
+                self.screen = AppScreen::InGame;
+                self.menu_modal = MenuModal::None;
                 self.started = true;
                 self.paused = true;
                 self.hour_accum = 0.0;
@@ -5860,7 +6922,7 @@ impl GameState {
             }
         }
 
-        if !ui_hit {
+        if !ui_hit && self.menu_modal == MenuModal::None {
             if let Some(pos) = tap {
                 if !self.is_over_ui(pos) {
                     if let Some(pid) = self.province_at_screen(pos.x, pos.y) {
@@ -5932,6 +6994,15 @@ impl GameState {
                 }
             }
         }
+
+        match self.menu_modal {
+            MenuModal::PauseMenu => self.draw_pause_menu(),
+            MenuModal::Credits => self.draw_credits_modal(),
+            MenuModal::Settings => self.draw_settings_modal(),
+            MenuModal::LoadSave { can_save } => self.draw_load_save_modal(can_save),
+            MenuModal::None => {}
+        }
+        self.draw_toast();
     }
 }
 
@@ -6680,7 +7751,7 @@ async fn main() {
     next_frame().await;
 
     let atlas = MapAtlas::build(&sim.provinces, &sim.countries, &prov_grid);
-    draw_loading_screen(1.0, "Готово! Открытие меню выбора страны...", quote, font.as_ref());
+    draw_loading_screen(1.0, "Готово! Открытие главного меню...", quote, font.as_ref());
     next_frame().await;
 
     let mut game = GameState::from_parts(font, sim, prov_grid, prov_props, atlas);
@@ -6726,9 +7797,17 @@ async fn main() {
         {
             last_interact = now;
         }
-        let target_fps = if now - last_interact < 0.6 {
+        let target_fps = if game.settings.eco_fps {
+            if now - last_interact < 0.6 {
+                40.0
+            } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
+                18.0
+            } else {
+                24.0
+            }
+        } else if now - last_interact < 0.6 {
             60.0
-        } else if game.paused || !game.started {
+        } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
             24.0
         } else {
             30.0
