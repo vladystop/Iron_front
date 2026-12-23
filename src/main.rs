@@ -64,6 +64,245 @@ fn template_visual_kind(tpl: &DivisionTemplate) -> BattalionKind {
     }
 }
 
+// Детализированные, чётко заземлённые 3D-здания и знаковые монументы 1910 года (в стиле HoI4).
+// Все основания уходят на -0.25 ниже рельефа, чтобы ни одно здание не «висело» на склонах гор.
+fn draw_factory_building_3d(x: f32, base_y: f32, z: f32, sc: f32, is_mil: bool, big: bool, hi_detail: bool, anim_t: f32) {
+    let w = (if big { 1.95 } else { 1.48 }) * sc;
+    let h = 0.88 * sc;
+    let d = (if big { 1.26 } else { 1.02 }) * sc;
+    let plinth = 0.28 * sc;
+
+    let wall = if is_mil {
+        Color::from_rgba(98, 108, 92, 255)   // Оливковый камень/бетон военного завода
+    } else {
+        Color::from_rgba(148, 98, 76, 255)   // Тёплый кирпич гражданской фабрики
+    };
+    let roof = if is_mil {
+        Color::from_rgba(62, 68, 72, 255)    // Стальная кровля
+    } else {
+        Color::from_rgba(84, 72, 68, 255)    // Шифер / тёмная черепица
+    };
+    let stack_c = Color::from_rgba(82, 74, 70, 255);
+    let rim_c = Color::from_rgba(44, 42, 42, 255);
+
+    // Основной корпус с заглублённым фундаментом
+    draw_cube(vec3(x, base_y + (h - plinth) * 0.5, z), vec3(w, h + plinth, d), None, wall);
+    // Пилообразная/двухсекционная крыша (разница >= 0.14 sc — без Z-fighting)
+    draw_cube(vec3(x - w * 0.20, base_y + h + 0.14 * sc, z), vec3(w * 0.54, 0.28 * sc, d * 0.90), None, roof);
+    draw_cube(vec3(x + w * 0.18, base_y + h + 0.08 * sc, z + d * 0.06), vec3(w * 0.42, 0.16 * sc, d * 0.78), None, roof);
+
+    // Сужающаяся кирпичная труба
+    let ch_x = x + w * 0.30;
+    let ch_z = z - d * 0.20;
+    let ch_h = (if big { 2.05 } else { 1.72 }) * sc;
+    draw_cylinder(vec3(ch_x, base_y - 0.15 * sc, ch_z), 0.10 * sc, 0.19 * sc, ch_h + 0.15 * sc, None, stack_c);
+    draw_cylinder(vec3(ch_x, base_y + ch_h - 0.08 * sc, ch_z), 0.13 * sc, 0.13 * sc, 0.14 * sc, None, rim_c);
+
+    // Вторая труба у крупных промышленных комплексов
+    if big && hi_detail {
+        let ch2_x = x - w * 0.06;
+        let ch2_z = z - d * 0.28;
+        let ch2_h = 1.65 * sc;
+        draw_cylinder(vec3(ch2_x, base_y - 0.15 * sc, ch2_z), 0.09 * sc, 0.16 * sc, ch2_h + 0.15 * sc, None, stack_c);
+    }
+
+    // Светящееся заводское окно (выступает на 0.07 sc от стены — никакого мерцания!)
+    if hi_detail {
+        let win_c = if is_mil {
+            Color::from_rgba(244, 154, 58, 255)
+        } else {
+            Color::from_rgba(226, 206, 138, 255)
+        };
+        draw_cube(vec3(x - w * 0.18, base_y + h * 0.56, z + d * 0.53), vec3(w * 0.28, 0.24 * sc, 0.08 * sc), None, win_c);
+    }
+
+    // Лёгкий анимированный дымок
+    let n_puffs = if hi_detail { 2 } else { 1 };
+    for k in 0..n_puffs {
+        let phase = (anim_t * 0.65 + x * 0.27 + k as f32 * 0.5).fract();
+        let sy = base_y + ch_h + 0.18 * sc + phase * 1.15 * sc;
+        let sx = ch_x + phase * 0.58 * sc;
+        let alpha = ((1.0 - phase) * 140.0) as u8;
+        let puff = (0.18 + phase * 0.26) * sc;
+        draw_cube(
+            vec3(sx, sy, ch_z),
+            vec3(puff, puff * 0.80, puff),
+            None,
+            Color::from_rgba(208, 212, 218, alpha),
+        );
+    }
+}
+
+fn draw_airbase_3d(x: f32, base_y: f32, z: f32, sc: f32, hi_detail: bool) {
+    let strip_c = Color::from_rgba(62, 68, 76, 255);
+    let mark_c = Color::from_rgba(224, 224, 214, 255);
+    let hangar_w = Color::from_rgba(138, 144, 148, 255);
+    let hangar_r = Color::from_rgba(74, 96, 114, 255);
+
+    // Приподнятая ВПП с толстым основанием (никакого Z-fighting с землёй)
+    draw_cube(vec3(x, base_y + 0.02 * sc, z + 0.26 * sc), vec3(2.25 * sc, 0.26 * sc, 0.62 * sc), None, strip_c);
+    if hi_detail {
+        draw_cube(vec3(x - 0.55 * sc, base_y + 0.18 * sc, z + 0.26 * sc), vec3(0.42 * sc, 0.08 * sc, 0.10 * sc), None, mark_c);
+        draw_cube(vec3(x + 0.55 * sc, base_y + 0.18 * sc, z + 0.26 * sc), vec3(0.42 * sc, 0.08 * sc, 0.10 * sc), None, mark_c);
+    }
+
+    // Ангар
+    let hx = x - 0.42 * sc;
+    let hz = z - 0.46 * sc;
+    draw_cube(vec3(hx, base_y + 0.24 * sc, hz), vec3(1.12 * sc, 0.72 * sc, 0.76 * sc), None, hangar_w);
+    draw_cube(vec3(hx, base_y + 0.68 * sc, hz), vec3(1.16 * sc, 0.22 * sc, 0.62 * sc), None, hangar_r);
+    // Мачта / ветроуказатель
+    let tx = x + 0.78 * sc;
+    draw_line_3d(vec3(tx, base_y - 0.10 * sc, hz), vec3(tx, base_y + 1.25 * sc, hz), Color::from_rgba(196, 200, 204, 255));
+    if hi_detail {
+        draw_cube(vec3(tx + 0.18 * sc, base_y + 1.16 * sc, hz), vec3(0.32 * sc, 0.14 * sc, 0.12 * sc), None, Color::from_rgba(232, 108, 62, 255));
+    }
+}
+
+fn draw_dockyard_3d(x: f32, base_y: f32, z: f32, sc: f32, hi_detail: bool) {
+    let pier_c = Color::from_rgba(128, 128, 126, 255);
+    let shed_c = Color::from_rgba(156, 146, 128, 255);
+    let roof_c = Color::from_rgba(68, 92, 108, 255);
+    let crane_c = Color::from_rgba(194, 152, 68, 255);
+
+    // Бетонный причал (глубокий фундамент)
+    draw_cube(vec3(x, base_y + 0.04 * sc, z), vec3(1.85 * sc, 0.48 * sc, 0.88 * sc), None, pier_c);
+    // Портовый склад
+    draw_cube(vec3(x - 0.46 * sc, base_y + 0.48 * sc, z - 0.04 * sc), vec3(0.84 * sc, 0.56 * sc, 0.62 * sc), None, shed_c);
+    draw_cube(vec3(x - 0.46 * sc, base_y + 0.82 * sc, z - 0.04 * sc), vec3(0.92 * sc, 0.16 * sc, 0.70 * sc), None, roof_c);
+    // Портальный кран
+    let kx = x + 0.54 * sc;
+    draw_cube(vec3(kx, base_y + 0.72 * sc, z), vec3(0.22 * sc, 0.98 * sc, 0.22 * sc), None, crane_c);
+    if hi_detail {
+        draw_line_3d(vec3(kx, base_y + 1.18 * sc, z), vec3(kx + 0.76 * sc, base_y + 1.38 * sc, z + 0.10 * sc), crane_c);
+        draw_line_3d(vec3(kx + 0.76 * sc, base_y + 1.38 * sc, z + 0.10 * sc), vec3(kx + 0.76 * sc, base_y + 0.65 * sc, z + 0.10 * sc), Color::from_rgba(220, 224, 228, 255));
+    }
+}
+
+fn draw_fort_bunker_3d(x: f32, base_y: f32, z: f32, sc: f32, hi_detail: bool) {
+    let base_c = Color::from_rgba(122, 128, 134, 255);
+    let rim_c = Color::from_rgba(162, 168, 174, 255);
+    let turret_c = Color::from_rgba(72, 78, 84, 255);
+
+    draw_cube(vec3(x, base_y + 0.14 * sc, z), vec3(1.38 * sc, 0.78 * sc, 1.38 * sc), None, base_c);
+    draw_cube(vec3(x, base_y + 0.56 * sc, z), vec3(1.08 * sc, 0.18 * sc, 1.08 * sc), None, rim_c);
+    draw_cylinder(vec3(x, base_y + 0.62 * sc, z), 0.28 * sc, 0.36 * sc, 0.26 * sc, None, turret_c);
+    if hi_detail {
+        draw_line_3d(vec3(x, base_y + 0.76 * sc, z), vec3(x + 0.68 * sc, base_y + 0.80 * sc, z - 0.12 * sc), Color::from_rgba(52, 56, 62, 255));
+    }
+}
+
+fn draw_urban_block_3d(x: f32, base_y: f32, z: f32, sc: f32) {
+    let w1 = Color::from_rgba(214, 200, 178, 255);
+    let w2 = Color::from_rgba(196, 186, 170, 255);
+    let r1 = Color::from_rgba(146, 62, 48, 255);
+    let r2 = Color::from_rgba(78, 88, 100, 255);
+
+    draw_cube(vec3(x - 0.44 * sc, base_y + 0.28 * sc, z), vec3(0.76 * sc, 0.92 * sc, 0.68 * sc), None, w1);
+    draw_cube(vec3(x - 0.44 * sc, base_y + 0.82 * sc, z), vec3(0.84 * sc, 0.20 * sc, 0.74 * sc), None, r1);
+    draw_cube(vec3(x + 0.42 * sc, base_y + 0.40 * sc, z + 0.18 * sc), vec3(0.72 * sc, 1.18 * sc, 0.66 * sc), None, w2);
+    draw_cube(vec3(x + 0.42 * sc, base_y + 1.06 * sc, z + 0.18 * sc), vec3(0.80 * sc, 0.20 * sc, 0.72 * sc), None, r2);
+}
+
+fn draw_landmark_3d(pid: usize, x: f32, base_y: f32, z: f32, sc: f32) -> bool {
+    match pid {
+        148 => {
+            // Париж — Эйфелева башня (построена в 1889 г.)
+            let iron = Color::from_rgba(98, 92, 84, 255);
+            let hi = Color::from_rgba(146, 134, 118, 255);
+            let b = 0.78 * sc;
+            let top_y = base_y + 4.30 * sc;
+            for (lx, lz) in [(-b, -b), (b, -b), (-b, b), (b, b)] {
+                draw_line_3d(vec3(x + lx, base_y - 0.22 * sc, z + lz), vec3(x + lx * 0.14, base_y + 3.05 * sc, z + lz * 0.14), iron);
+                draw_line_3d(vec3(x + lx * 0.86, base_y + 0.10 * sc, z + lz * 0.86), vec3(x + lx * 0.48, base_y + 1.38 * sc, z + lz * 0.48), hi);
+            }
+            // Два яруса смотровых площадок + шпиль
+            draw_cube(vec3(x, base_y + 1.32 * sc, z), vec3(0.92 * sc, 0.16 * sc, 0.92 * sc), None, hi);
+            draw_cube(vec3(x, base_y + 2.48 * sc, z), vec3(0.54 * sc, 0.14 * sc, 0.54 * sc), None, iron);
+            draw_line_3d(vec3(x, base_y + 3.02 * sc, z), vec3(x, top_y, z), hi);
+            true
+        }
+        130 => {
+            // Лондон — Биг-Бен
+            let stone = Color::from_rgba(196, 174, 138, 255);
+            let roof = Color::from_rgba(52, 74, 70, 255);
+            let dial = Color::from_rgba(244, 224, 146, 255);
+            draw_cube(vec3(x, base_y + 1.25 * sc, z), vec3(0.76 * sc, 2.90 * sc, 0.76 * sc), None, stone);
+            draw_cube(vec3(x, base_y + 2.28 * sc, z + 0.42 * sc), vec3(0.46 * sc, 0.46 * sc, 0.10 * sc), None, dial);
+            draw_cube(vec3(x, base_y + 2.28 * sc, z - 0.42 * sc), vec3(0.46 * sc, 0.46 * sc, 0.10 * sc), None, dial);
+            draw_cylinder(vec3(x, base_y + 2.68 * sc, z), 0.02 * sc, 0.52 * sc, 1.05 * sc, None, roof);
+            true
+        }
+        231 => {
+            // Москва — Спасская башня Кремля
+            let brick = Color::from_rgba(166, 56, 48, 255);
+            let trim = Color::from_rgba(232, 226, 214, 255);
+            let tent = Color::from_rgba(44, 112, 68, 255);
+            let gold = Color::from_rgba(238, 202, 86, 255);
+            draw_cube(vec3(x, base_y + 0.92 * sc, z), vec3(0.92 * sc, 2.25 * sc, 0.92 * sc), None, brick);
+            draw_cube(vec3(x, base_y + 2.12 * sc, z), vec3(1.04 * sc, 0.22 * sc, 1.04 * sc), None, trim);
+            draw_cube(vec3(x, base_y + 1.48 * sc, z + 0.50 * sc), vec3(0.44 * sc, 0.44 * sc, 0.10 * sc), None, Color::from_rgba(26, 28, 32, 255));
+            draw_cylinder(vec3(x, base_y + 2.22 * sc, z), 0.03 * sc, 0.56 * sc, 1.28 * sc, None, tent);
+            draw_cube(vec3(x, base_y + 3.56 * sc, z), vec3(0.18 * sc, 0.22 * sc, 0.18 * sc), None, gold);
+            true
+        }
+        170 => {
+            // Берлин — Колонна Победы (Siegessäule, 1873)
+            let sand = Color::from_rgba(202, 186, 152, 255);
+            let col_c = Color::from_rgba(148, 134, 108, 255);
+            let gold = Color::from_rgba(236, 198, 78, 255);
+            draw_cube(vec3(x, base_y + 0.36 * sc, z), vec3(1.10 * sc, 1.12 * sc, 1.10 * sc), None, sand);
+            draw_cylinder(vec3(x, base_y + 0.90 * sc, z), 0.24 * sc, 0.30 * sc, 2.10 * sc, None, col_c);
+            draw_cube(vec3(x, base_y + 3.16 * sc, z), vec3(0.32 * sc, 0.50 * sc, 0.32 * sc), None, gold);
+            true
+        }
+        179 => {
+            // Рим — Собор Святого Петра
+            let stone = Color::from_rgba(222, 210, 186, 255);
+            let dome = Color::from_rgba(156, 162, 168, 255);
+            let gold = Color::from_rgba(236, 200, 88, 255);
+            draw_cube(vec3(x, base_y + 0.32 * sc, z), vec3(1.65 * sc, 1.00 * sc, 1.35 * sc), None, stone);
+            draw_cylinder(vec3(x, base_y + 0.80 * sc, z), 0.56 * sc, 0.62 * sc, 0.62 * sc, None, stone);
+            draw_cylinder(vec3(x, base_y + 1.40 * sc, z), 0.24 * sc, 0.60 * sc, 0.72 * sc, None, dome);
+            draw_cylinder(vec3(x, base_y + 2.10 * sc, z), 0.03 * sc, 0.14 * sc, 0.48 * sc, None, gold);
+            true
+        }
+        207 => {
+            // Константинополь — Святая София
+            let ochre = Color::from_rgba(216, 178, 134, 255);
+            let dome = Color::from_rgba(132, 138, 146, 255);
+            let min_c = Color::from_rgba(236, 228, 214, 255);
+            draw_cube(vec3(x, base_y + 0.38 * sc, z), vec3(1.50 * sc, 1.10 * sc, 1.38 * sc), None, ochre);
+            draw_cylinder(vec3(x, base_y + 0.90 * sc, z), 0.24 * sc, 0.66 * sc, 0.58 * sc, None, dome);
+            for (mx, mz) in [(-0.82 * sc, -0.74 * sc), (0.82 * sc, -0.74 * sc), (-0.82 * sc, 0.74 * sc), (0.82 * sc, 0.74 * sc)] {
+                draw_cylinder(vec3(x + mx, base_y - 0.18 * sc, z + mz), 0.06 * sc, 0.10 * sc, 2.35 * sc, None, min_c);
+                draw_cylinder(vec3(x + mx, base_y + 2.15 * sc, z + mz), 0.01 * sc, 0.08 * sc, 0.36 * sc, None, dome);
+            }
+            true
+        }
+        53 => {
+            // Нью-Йорк — Статуя Свободы
+            let ped = Color::from_rgba(166, 158, 142, 255);
+            let copper = Color::from_rgba(92, 168, 144, 255);
+            let flame = Color::from_rgba(252, 204, 88, 255);
+            draw_cube(vec3(x, base_y + 0.45 * sc, z), vec3(0.92 * sc, 1.30 * sc, 0.92 * sc), None, ped);
+            draw_cylinder(vec3(x, base_y + 1.10 * sc, z), 0.18 * sc, 0.30 * sc, 1.55 * sc, None, copper);
+            draw_line_3d(vec3(x + 0.14 * sc, base_y + 2.25 * sc, z), vec3(x + 0.38 * sc, base_y + 3.05 * sc, z), copper);
+            draw_cube(vec3(x + 0.40 * sc, base_y + 3.16 * sc, z), vec3(0.18 * sc, 0.24 * sc, 0.18 * sc), None, flame);
+            true
+        }
+        262 => {
+            // Нижний Египет / Гиза — Великие пирамиды
+            let s1 = Color::from_rgba(218, 186, 128, 255);
+            let s2 = Color::from_rgba(196, 164, 108, 255);
+            draw_cylinder(vec3(x - 0.55 * sc, base_y - 0.20 * sc, z + 0.20 * sc), 0.02 * sc, 0.98 * sc, 1.65 * sc, None, s1);
+            draw_cylinder(vec3(x + 0.68 * sc, base_y - 0.20 * sc, z - 0.26 * sc), 0.02 * sc, 0.72 * sc, 1.25 * sc, None, s2);
+            true
+        }
+        _ => false,
+    }
+}
+
 fn draw_ship_3d(x: f32, base_y: f32, z: f32, sc: f32, color: [u8; 3]) {
     let hull = Color::from_rgba(74, 84, 96, 255);
     let deck = Color::from_rgba(118, 128, 142, 255);
@@ -2129,8 +2368,8 @@ impl GameState {
         let cam3d = self.camera_3d();
         let use_prov = self.zoom >= 1.32 || (self.started && self.active_tab == 1);
 
-        let vis_w = (screen_width() / self.zoom) * 0.72 + 24.0;
-        let vis_h = (screen_height() / self.zoom) * 0.90 + 24.0;
+        let vis_w = (screen_width() / self.zoom) * 0.88 + 32.0;
+        let vis_h = (screen_height() / self.zoom) * 1.45 + 32.0;
         let wraps = self.wrap_range(vis_w);
 
         // Один непрозрачный проход по 3D-сетке рельефа (без перекрывающихся плоскостей и Z-fighting!)
@@ -2159,7 +2398,75 @@ impl GameState {
         let prop_grow = ((self.zoom - 2.10) / 1.25).clamp(0.0, 1.0);
         let unit_grow = ((self.zoom - 2.25) / 1.15).clamp(0.0, 1.0);
 
-        // 3D-корабли в портах (только после старта игры, на ровной высоте над рельефом)
+        // 3D-здания и знаковые монументы (строго привязаны к реальным объектам провинции и высоте рельефа)
+        let bld_grow = ((self.zoom - 2.05) / 1.15).clamp(0.0, 1.0);
+        if bld_grow > 0.03 {
+            let b_sc = (0.55 + 0.45 * bld_grow) * (3.6 / self.zoom).clamp(0.68, 1.08);
+            let hi_detail = self.zoom >= 3.00;
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                let total_fac = p.civ_factories + p.mil_factories;
+                let is_lm = matches!(pid, 53 | 130 | 148 | 170 | 179 | 207 | 231 | 262);
+                if total_fac == 0 && p.airbase == 0 && p.dockyards == 0 && p.forts == 0 && !is_lm {
+                    continue;
+                }
+                let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
+                if (pz - self.cam_y).abs() > vis_h {
+                    continue;
+                }
+                for wrap in wraps.clone() {
+                    let wx = px + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    if is_lm {
+                        let lx = wx + 0.2;
+                        let lz = pz - 2.9;
+                        let ly = self.atlas.sample_height(lx, lz);
+                        draw_landmark_3d(pid, lx, ly, lz, b_sc * 1.05);
+                    } else if total_fac >= 4 {
+                        let ux = wx - 0.4;
+                        let uz = pz - 2.8;
+                        let uy = self.atlas.sample_height(ux, uz);
+                        draw_urban_block_3d(ux, uy, uz, b_sc * 0.92);
+                    }
+                    if total_fac > 0 {
+                        let fx = wx + 2.4;
+                        let fz = pz - 1.4;
+                        let fy = self.atlas.sample_height(fx, fz);
+                        draw_factory_building_3d(
+                            fx,
+                            fy,
+                            fz,
+                            b_sc * 0.92,
+                            p.mil_factories > p.civ_factories,
+                            total_fac >= 5,
+                            hi_detail,
+                            self.anim_time,
+                        );
+                    }
+                    if p.airbase > 0 {
+                        let ax = wx - 2.6;
+                        let az = pz - 1.7;
+                        let ay = self.atlas.sample_height(ax, az);
+                        draw_airbase_3d(ax, ay, az, b_sc * 0.88, hi_detail);
+                    }
+                    if p.dockyards > 0 {
+                        let dx = wx + 2.8;
+                        let dz = pz + 2.1;
+                        let dy = self.atlas.sample_height(dx, dz);
+                        draw_dockyard_3d(dx, dy, dz, b_sc * 0.90, hi_detail);
+                    }
+                    if p.forts > 0 {
+                        let bx = wx - 2.6;
+                        let bz = pz + 1.9;
+                        let by = self.atlas.sample_height(bx, bz);
+                        draw_fort_bunker_3d(bx, by, bz, b_sc * 0.90, hi_detail);
+                    }
+                }
+            }
+        }
+
+        // 3D-корабли в портах (только после старта игры, слегка сдвинуты от верфи)
         if self.started && prop_grow > 0.05 {
             let p_sc = 0.50 + 0.50 * prop_grow;
             for f in &self.sim.fleets {
@@ -2172,13 +2479,14 @@ impl GameState {
                     continue;
                 }
                 let col = self.sim.countries[f.owner].color;
+                let off = if p.dockyards > 0 { (4.1, 2.8) } else { (2.6, 2.2) };
                 for wrap in wraps.clone() {
                     let wx = px + wrap as f32 * MAP_W as f32;
                     if (wx - self.cam_x).abs() > vis_w {
                         continue;
                     }
-                    let sx = wx + 2.6;
-                    let sz = pz + 2.2;
+                    let sx = wx + off.0;
+                    let sz = pz + off.1;
                     let base_y = self.atlas.sample_height(sx, sz) + 0.05;
                     draw_ship_3d(sx, base_y, sz, p_sc * 0.95, col);
                 }
@@ -3337,7 +3645,7 @@ impl GameState {
         }
 
         draw_txt_centered(
-            "Iron Front v1.2.0 (1215)",
+            "Iron Front v1.2.1 (1215)",
             px + panel_w * 0.5,
             py + panel_h - 11.0 * s,
             10.5 * s,

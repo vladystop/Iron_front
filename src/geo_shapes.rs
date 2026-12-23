@@ -9,10 +9,10 @@ pub const TEX_H: usize = 1440;
 // Компактная сетка полей высот и биомов (720×360, ~1.5 МБ в u8)
 const EW: usize = 720;
 const EH: usize = 360;
-const MESH_CHUNKS_X: usize = 8;
-const MESH_CHUNKS_Z: usize = 4;
-const CHUNK_QUADS_X: usize = 30;
-const CHUNK_QUADS_Z: usize = 30;
+const MESH_CHUNKS_X: usize = 12;
+const MESH_CHUNKS_Z: usize = 8;
+const CHUNK_QUADS_X: usize = 20;
+const CHUNK_QUADS_Z: usize = 15;
 const GRID_X: usize = MESH_CHUNKS_X * CHUNK_QUADS_X; // 240
 const GRID_Z: usize = MESH_CHUNKS_Z * CHUNK_QUADS_Z; // 120
 const MESH_HEIGHT_SCALE: f32 = 5.5;
@@ -1874,6 +1874,71 @@ fn stamp_rivers_into_cache(sea_cache: &mut [u8], hr_grid: &[u16]) {
     }
 }
 
+
+/// Впечатывает железные дороги между промышленными узлами в верхние биты sea_cache (0x40 = насыпь, 0x80 = рельсы/шпалы).
+/// 0 байт лишней памяти и 0 вызовов отрисовки на каждом кадре.
+fn stamp_railroads_into_cache(sea_cache: &mut [u8], hr_grid: &[u16], provinces: &[Province]) {
+    let wf = TEX_W as f32;
+    let hf = TEX_H as f32;
+    for (a, pa) in provinces.iter().enumerate() {
+        let fa = pa.civ_factories + pa.mil_factories;
+        if fa == 0 {
+            continue;
+        }
+        let ax = (pa.lon + 180.0) / 360.0 * wf;
+        let ay = (90.0 - pa.lat) / 180.0 * hf;
+        for &b in &pa.neighbors {
+            if b <= a || b >= provinces.len() {
+                continue;
+            }
+            let pb = &provinces[b];
+            let fb = pb.civ_factories + pb.mil_factories;
+            let connect = (fa >= 2 && fb >= 2) || (fa >= 5 && fb >= 1) || (fa >= 1 && fb >= 5);
+            if !connect {
+                continue;
+            }
+            let bx = (pb.lon + 180.0) / 360.0 * wf;
+            let by = (90.0 - pb.lat) / 180.0 * hf;
+            let mut dx = bx - ax;
+            if dx > wf * 0.5 { dx -= wf; }
+            if dx < -wf * 0.5 { dx += wf; }
+            let dy = by - ay;
+            let dist = (dx * dx + dy * dy).sqrt();
+            // Ограничиваем длину (<= 104 px на текстуре 2880x1440 = ~13°), чтобы не рисовать дороги через океан
+            if dist < 2.0 || dist > 104.0 {
+                continue;
+            }
+            let bend_sign = if ((a.wrapping_mul(31) ^ b.wrapping_mul(17)) & 1) == 0 { 1.0_f32 } else { -1.0_f32 };
+            let bend_amp = (dist * 0.085).clamp(1.2, 5.2) * bend_sign;
+            let nx = -dy / dist;
+            let ny = dx / dist;
+            let steps = (dist * 2.0) as usize + 1;
+
+            for k in 0..=steps {
+                let t = k as f32 / steps.max(1) as f32;
+                let curve = (t * std::f32::consts::PI).sin() * bend_amp;
+                let rx = (ax + dx * t + nx * curve).round().rem_euclid(wf) as usize;
+                let ry = (ay + dy * t + ny * curve).round().clamp(0.0, (TEX_H - 1) as f32) as usize;
+                let c_idx = ry * TEX_W + rx;
+                if hr_grid[c_idx] == LAND_WATER {
+                    continue;
+                }
+                // Тёмная насыпь вокруг оси (0x40)
+                for (ox, oy) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                    let px = (rx as i32 + ox).rem_euclid(TEX_W as i32) as usize;
+                    let py = (ry as i32 + oy).clamp(0, (TEX_H - 1) as i32) as usize;
+                    let idx = py * TEX_W + px;
+                    if hr_grid[idx] != LAND_WATER && (sea_cache[idx] & 0x80) == 0 {
+                        sea_cache[idx] |= 0x40;
+                    }
+                }
+                // Ось пути (0x80)
+                sea_cache[c_idx] = (sea_cache[c_idx] & 0x3F) | 0x80;
+            }
+        }
+    }
+}
+
 #[inline]
 fn sea_color(code: u8) -> Color {
     match code {
@@ -2299,7 +2364,7 @@ fn paint_atlas_rect(
             let v = hr_grid[idx];
             if v == LAND_WATER {
                 if !skip_water {
-                    let sc = sea_color(sea_cache[idx]);
+                    let sc = sea_color(sea_cache[idx] & 0x0F);
                     if write_country {
                         country_img.set_pixel(px as u32, py as u32, sc);
                     }
@@ -2452,8 +2517,10 @@ fn paint_atlas_rect(
                 }
             }
 
-            // Крупные реки из sea_cache (код 6 = берег, код 7 = русло)
-            match sea_cache[idx] {
+            // Крупные реки (коды 6/7) и железные дороги с мостами (биты 0x40 / 0x80) из sea_cache
+            let sc_raw = sea_cache[idx];
+            let sc_base = sc_raw & 0x0F;
+            match sc_base {
                 6 => {
                     r = r * 0.72 + 34.0 * 0.28;
                     g = g * 0.72 + 46.0 * 0.28;
@@ -2465,6 +2532,29 @@ fn paint_atlas_rect(
                     b = b * 0.26 + 152.0 * 0.74;
                 }
                 _ => {}
+            }
+            if (sc_raw & 0x80) != 0 {
+                if sc_base == 7 {
+                    // Стальной железнодорожный мост через реку
+                    r = r * 0.22 + 178.0 * 0.78;
+                    g = g * 0.22 + 184.0 * 0.78;
+                    b = b * 0.22 + 192.0 * 0.78;
+                } else if ((px + py) & 2) == 0 {
+                    // Светлая стальная нить / шпалы
+                    r = r * 0.34 + 174.0 * 0.66;
+                    g = g * 0.34 + 156.0 * 0.66;
+                    b = b * 0.34 + 126.0 * 0.66;
+                } else {
+                    // Тёмные шпалы
+                    r = r * 0.28 + 48.0 * 0.72;
+                    g = g * 0.28 + 40.0 * 0.72;
+                    b = b * 0.28 + 34.0 * 0.72;
+                }
+            } else if (sc_raw & 0x40) != 0 && sc_base != 7 {
+                // Тонкая кромка насыпи
+                r *= 0.68;
+                g *= 0.66;
+                b *= 0.64;
             }
 
             let (c_mult, p_mult, is_prov_edge) =
@@ -2581,6 +2671,7 @@ impl MapAtlas {
         let hr_grid = build_prov_u16_grid(provinces, TEX_W, TEX_H);
         let mut sea_cache = compute_sea_cache_hr(&hr_grid);
         stamp_rivers_into_cache(&mut sea_cache, &hr_grid);
+        stamp_railroads_into_cache(&mut sea_cache, &hr_grid, provinces);
         let relief = build_relief_fields(&hr_grid, provinces);
 
         let mut hr_bboxes = vec![(TEX_W, 0usize, TEX_H, 0usize); provinces.len()];
