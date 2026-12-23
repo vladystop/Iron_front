@@ -2667,6 +2667,12 @@ fn build_terrain_chunks(relief: &ReliefFields, initial_tex: &Texture2D) -> Vec<T
 }
 
 impl MapAtlas {
+    /// Текущий режим текстуры карты; используется для гистерезиса LOD.
+    #[inline]
+    pub fn is_prov_mode(&self) -> bool {
+        self.last_mesh_prov_mode.unwrap_or(false)
+    }
+
     pub fn build(provinces: &[Province], countries: &[Country], _grid: &[Option<usize>]) -> Self {
         let hr_grid = build_prov_u16_grid(provinces, TEX_W, TEX_H);
         let mut sea_cache = compute_sea_cache_hr(&hr_grid);

@@ -2558,7 +2558,11 @@ impl GameState {
         let cam3d = self.camera_3d();
         let (min_zoom, _) = self.zoom_bounds();
         let rel_z = (self.zoom / min_zoom.max(0.1)).max(1.0);
-        let use_prov = rel_z >= 1.35 || (self.started && self.active_tab == 1);
+        // Небольшой гистерезис не даёт режимам карты переключаться туда-сюда
+        // при дрожании zoom около порога (особенно заметно на сенсорном управлении).
+        let was_prov = self.atlas.is_prov_mode();
+        let prov_threshold = if was_prov { 1.30 } else { 1.40 };
+        let use_prov = rel_z >= prov_threshold || (self.started && self.active_tab == 1);
 
         let vis_w = (screen_width() / self.zoom) * 0.88 + 32.0;
         let vis_h = (screen_height() / self.zoom) * 1.45 + 32.0;
@@ -3376,6 +3380,14 @@ impl GameState {
             let fsz = (8.8 + (rel_z - 1.85) * 0.65).clamp(8.8, 12.2) * s;
             let w_scale = fsz * 0.10;
             self.placed_labels.clear();
+
+            // Пространственная сетка для проверки пересечений подписей.
+            // Раньше каждая новая подпись сравнивалась со ВСЕМИ уже размещёнными
+            // (O(n²)); теперь проверяем только подписи в соседних ячейках экрана.
+            const LABEL_CELL: f32 = 64.0;
+            let mut label_grid: std::collections::HashMap<(i32, i32), Vec<usize>> =
+                std::collections::HashMap::with_capacity(128);
+
             for (pid, p) in self.sim.provinces.iter().enumerate() {
                 let fac = p.civ_factories + p.mil_factories;
                 if fac < min_fac {
@@ -3401,13 +3413,41 @@ impl GameState {
                     let y_off = if self.started && self.prov_stacks[pid].is_some() { -18.0 * s } else { -8.0 * s };
                     let lx = pos.x - lw * 0.5;
                     let ly = pos.y + y_off - lh;
-                    let overlaps = self.placed_labels.iter().any(|&(ax, ay, aw, ah)| {
-                        lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay
-                    });
+                    let gx0 = (lx / LABEL_CELL).floor() as i32;
+                    let gx1 = ((lx + lw) / LABEL_CELL).floor() as i32;
+                    let gy0 = (ly / LABEL_CELL).floor() as i32;
+                    let gy1 = ((ly + lh) / LABEL_CELL).floor() as i32;
+
+                    let mut overlaps = false;
+                    let mut checked = Vec::with_capacity(8);
+                    'cells: for gy in gy0..=gy1 {
+                        for gx in gx0..=gx1 {
+                            if let Some(indices) = label_grid.get(&(gx, gy)) {
+                                for &idx in indices {
+                                    if checked.contains(&idx) {
+                                        continue;
+                                    }
+                                    checked.push(idx);
+                                    let (ax, ay, aw, ah) = self.placed_labels[idx];
+                                    if lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay {
+                                        overlaps = true;
+                                        break 'cells;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if overlaps {
                         continue;
                     }
+
+                    let label_idx = self.placed_labels.len();
                     self.placed_labels.push((lx, ly, lw, lh));
+                    for gy in gy0..=gy1 {
+                        for gx in gx0..=gx1 {
+                            label_grid.entry((gx, gy)).or_default().push(label_idx);
+                        }
+                    }
                     draw_circle(pos.x, pos.y + y_off + 2.0 * s, if fac >= 6 { 2.8 * s } else { 2.1 * s }, Color::from_rgba(238, 224, 178, 235));
                     if draw_shadow {
                         draw_txt(lbl, lx + 4.5 * s, ly + lh - 2.2 * s, fsz, Color::from_rgba(16, 18, 16, 220), font);
