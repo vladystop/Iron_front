@@ -5081,6 +5081,11 @@ impl Sim {
                 {
                     continue;
                 }
+                // Дивизия с организацией <= 5 не может двигаться (движение сбрасывается каждый час),
+                // поэтому приказы ей только вызывали «дёрганье» туда-сюда. Пусть отдыхает на месте.
+                if self.divisions[di].org <= 5.5 {
+                    continue;
+                }
                 let cur_p = self.divisions[di].province;
 
                 if !is_border[cur_p] {
@@ -5118,7 +5123,10 @@ impl Sim {
                     }
                 }
 
-                if border_load[cur_p] >= 2 {
+                // Не перекидываем дивизии между участками фронта, пока идёт наступление или они ещё не отдохнули:
+                // иначе стек постоянно «мигает» между соседними провинциями.
+                let balancing_ok = !(army.execute_plan && at_war) && self.divisions[di].org >= 16.0;
+                if balancing_ok && border_load[cur_p] >= 2 {
                     let mut best_nb: Option<(usize, u32)> = None;
                     for &nb in &self.provinces[cur_p].neighbors {
                         if is_border[nb] && border_load[nb] + 1 < border_load[cur_p] {
@@ -5473,11 +5481,23 @@ impl Sim {
                 } else if org_dmg[i] > 0.0 {
                     let cur = self.divisions[i].province;
                     let own = self.divisions[i].owner;
-                    let retreat = self.provinces[cur]
+                    let friendly: Vec<usize> = self.provinces[cur]
                         .neighbors
                         .iter()
                         .copied()
-                        .find(|&nb| self.provinces[nb].owner == own);
+                        .filter(|&nb| self.provinces[nb].owner == own)
+                        .collect();
+                    // Предпочитаем провинцию, не граничащую с врагом (иначе дивизия отступает прямо под удар и «прыгает» туда-обратно)
+                    let retreat = friendly
+                        .iter()
+                        .copied()
+                        .find(|&nb| {
+                            !self.provinces[nb]
+                                .neighbors
+                                .iter()
+                                .any(|&x| self.is_at_war(own, self.provinces[x].owner))
+                        })
+                        .or_else(|| friendly.first().copied());
                     if let Some(rp) = retreat {
                         self.divisions[i].province = rp;
                         self.divisions[i].entrench = 0.0;

@@ -2725,6 +2725,13 @@ impl GameState {
             }
 
             let mut shown_enemy_border = vec![false; self.sim.provinces.len()];
+            // Один проход по дивизиям: сколько «своих» дивизий владельца стоит в каждой провинции
+            let mut owner_div_cnt = vec![0u32; self.sim.provinces.len()];
+            for d in &self.sim.divisions {
+                if d.province < owner_div_cnt.len() && d.owner == self.sim.provinces[d.province].owner {
+                    owner_div_cnt[d.province] += 1;
+                }
+            }
             let bs = s * (self.zoom / 2.3).clamp(0.65, 1.02);
             for (pid, p) in self.sim.provinces.iter().enumerate() {
                 if !player_border_provs[pid] {
@@ -2735,17 +2742,11 @@ impl GameState {
                     if n_own == self.player || shown_enemy_border[nb] {
                         continue;
                     }
-                    let en_divs: Vec<&Division> = self
-                        .sim
-                        .divisions
-                        .iter()
-                        .filter(|ed| ed.province == nb && ed.owner == n_own)
-                        .collect();
-                    if en_divs.is_empty() {
+                    let cnt = owner_div_cnt[nb] as usize;
+                    if cnt == 0 {
                         continue;
                     }
                     shown_enemy_border[nb] = true;
-                    let cnt = en_divs.len();
                     let at_war = self.sim.is_at_war(self.player, n_own);
                     let tag = self.sim.countries[n_own].tag;
                     let col = self.sim.countries[n_own].color;
@@ -7757,6 +7758,7 @@ async fn main() {
     let mut game = GameState::from_parts(font, sim, prov_grid, prov_props, atlas);
 
     let mut last_interact = macroquad::miniquad::date::now();
+    let mut last_map_refresh = 0.0_f64;
 
     loop {
         let frame_start = macroquad::miniquad::date::now();
@@ -7765,7 +7767,11 @@ async fn main() {
         game.handle_input(dt);
         game.update_simulation(dt);
 
-        if game.sim.map_dirty || game.show_alliances_drawer != game.last_alliances_mode {
+        // Перерисовка карты (загрузка двух текстур 2880x1440 на GPU) не чаще раза в 0,5 с: при быстрой войне захваты идут пачками
+        if game.show_alliances_drawer != game.last_alliances_mode
+            || (game.sim.map_dirty && frame_start - last_map_refresh >= 0.5)
+        {
+            last_map_refresh = frame_start;
             game.atlas.refresh_mode(
                 &game.sim.provinces,
                 &game.sim.countries,

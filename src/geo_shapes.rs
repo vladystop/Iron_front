@@ -6,8 +6,8 @@ pub const MAP_H: usize = 720;
 // Высокое разрешение атласа карты (в 4 раза больше пикселей при тех же мировых координатах MAP_W x MAP_H!)
 pub const TEX_W: usize = 2880;
 pub const TEX_H: usize = 1440;
-pub const DAYNIGHT_W: usize = 512;
-pub const DAYNIGHT_H: usize = 256;
+pub const DAYNIGHT_W: usize = 256;
+pub const DAYNIGHT_H: usize = 128;
 
 const LAND_WATER: u16 = 0xFFFF;
 const NO_OWNER: u8 = 255;
@@ -1797,17 +1797,24 @@ impl MapAtlas {
         let sin_d = decl.sin();
         let cos_d = decl.cos();
         let sun_lon_deg = (12.0 - hour_utc) * 15.0;
+        let (sin_sun, cos_sun) = sun_lon_deg.to_radians().sin_cos();
+
+        // cos(lon - sun) = cos(lon)·cos(sun) + sin(lon)·sin(sun): тригонометрию считаем один раз на столбец, а не на каждый пиксель
+        let mut col_cos_ha = [0.0_f32; DAYNIGHT_W];
+        for (px, slot) in col_cos_ha.iter_mut().enumerate() {
+            let lon = ((px as f32 + 0.5) / DAYNIGHT_W as f32 * 360.0 - 180.0).to_radians();
+            let (sl, cl) = lon.sin_cos();
+            *slot = cl * cos_sun + sl * sin_sun;
+        }
 
         for py in 0..DAYNIGHT_H {
             let lat_deg = 90.0 - (py as f32 + 0.5) / DAYNIGHT_H as f32 * 180.0;
-            let lat = lat_deg.to_radians();
-            let sin_lat = lat.sin();
-            let cos_lat = lat.cos();
+            let (sin_lat, cos_lat) = lat_deg.to_radians().sin_cos();
+            let a = sin_lat * sin_d;
+            let b = cos_lat * cos_d;
 
             for px in 0..DAYNIGHT_W {
-                let lon_deg = (px as f32 + 0.5) / DAYNIGHT_W as f32 * 360.0 - 180.0;
-                let ha = (lon_deg - sun_lon_deg).to_radians();
-                let elev = sin_lat * sin_d + cos_lat * cos_d * ha.cos();
+                let elev = a + b * col_cos_ha[px];
 
                 let t = ((0.12 - elev) / 0.34).clamp(0.0, 1.0);
                 let night = t * t * (3.0 - 2.0 * t);
