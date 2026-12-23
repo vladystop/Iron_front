@@ -30,15 +30,6 @@ enum MenuModal {
 }
 
 #[derive(Clone, Copy)]
-struct PropItem {
-    dx: f32,
-    dz: f32,
-    scale: f32,
-    kind: u8,    // 0 = домик, 1 = ель, 2 = лиственное/джунгли, 3 = гора
-    variant: u8, // оттенок крыши / кроны
-}
-
-#[derive(Clone, Copy)]
 struct ProvDivStack {
     owner: usize,
     count: u32,
@@ -46,114 +37,6 @@ struct ProvDivStack {
     hp_sum: f32,
     vk: BattalionKind,
     army_color: Option<[u8; 3]>,
-}
-
-fn prop_hash(mut x: u32) -> u32 {
-    x ^= x >> 16;
-    x = x.wrapping_mul(0x7feb_352d);
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x846c_a68b);
-    x ^= x >> 16;
-    x
-}
-
-fn prop_rand_f32(seed: u32) -> f32 {
-    (prop_hash(seed) & 0xffff) as f32 / 65535.0
-}
-
-fn is_inland_prop_spot(grid: &[Option<usize>], pid: usize, cx: f32, cz: f32, pad: f32) -> bool {
-    let gx = cx.rem_euclid(MAP_W as f32) as usize;
-    let gy = cz.clamp(0.0, (MAP_H - 1) as f32) as usize;
-    if grid[gy * MAP_W + gx.min(MAP_W - 1)] != Some(pid) {
-        return false;
-    }
-    if pad > 0.01 {
-        for (ox, oy) in [(pad, 0.0), (-pad, 0.0), (0.0, pad), (0.0, -pad)] {
-            let nx = (cx + ox).rem_euclid(MAP_W as f32) as usize;
-            let ny = (cz + oy).clamp(0.0, (MAP_H - 1) as f32) as usize;
-            if grid[ny * MAP_W + nx.min(MAP_W - 1)].is_none() {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<PropItem>> {
-    let mut all = Vec::with_capacity(provinces.len());
-    for (pid, p) in provinces.iter().enumerate() {
-        let (cx, cz) = lonlat_to_pixel(p.lon, p.lat);
-        let mut items = Vec::new();
-        let slots = p.total_slots();
-
-        // Городские кварталы вокруг центра провинции (сельские 0-заводные держим лёгкими ради FPS)
-        let house_target = if p.civ_factories + p.mil_factories == 0 {
-            1
-        } else {
-            match slots {
-                10.. => 5,
-                6..=9 => 4,
-                3..=5 => 3,
-                _ => 2,
-            }
-        };
-        let mut seed = (pid as u32).wrapping_mul(977).wrapping_add(13);
-        let mut placed_h = 0usize;
-        for attempt in 0..24 {
-            if placed_h >= house_target {
-                break;
-            }
-            seed = seed.wrapping_add(31 + attempt * 7);
-            let ang = prop_rand_f32(seed) * std::f32::consts::TAU;
-            let rad = if p.terrain == 2 {
-                2.0 + prop_rand_f32(seed + 1) * 3.0
-            } else {
-                1.2 + prop_rand_f32(seed + 1) * 3.4
-            };
-            let dx = ang.cos() * rad;
-            let dz = ang.sin() * rad;
-            let pad = if attempt < 14 { 1.0 } else { 0.0 };
-            if is_inland_prop_spot(grid, pid, cx + dx, cz + dz, pad) {
-                let sc = 0.78 + prop_rand_f32(seed + 2) * 0.48;
-                let var = (prop_hash(seed + 3) % 4) as u8;
-                items.push(PropItem { dx, dz, scale: sc, kind: 0, variant: var });
-                placed_h += 1;
-            }
-        }
-
-        // Природные объекты: леса (1), горы (2), джунгли (4), редкие рощи на равнинах (0)
-        let (nat_kind, nat_target) = match p.terrain {
-            1 => (1u8, 4usize), // Леса (хвойные рощи)
-            2 => (3u8, 4usize), // Горы (альпийские хребты)
-            4 => (2u8, 4usize), // Джунгли (густые лиственные группы)
-            0 => (2u8, 2usize), // Равнины (редкие рощи)
-            _ => (1u8, 0usize), // Пустыня
-        };
-        let mut placed_n = 0usize;
-        for attempt in 0..28 {
-            if placed_n >= nat_target {
-                break;
-            }
-            seed = seed.wrapping_add(53 + attempt * 11);
-            let ang = prop_rand_f32(seed) * std::f32::consts::TAU;
-            let rad = if nat_kind == 3 {
-                3.8 + prop_rand_f32(seed + 1) * 7.0
-            } else {
-                2.8 + prop_rand_f32(seed + 1) * 7.6
-            };
-            let dx = ang.cos() * rad;
-            let dz = ang.sin() * rad;
-            let pad = if attempt < 16 { 1.1 } else { 0.0 };
-            if is_inland_prop_spot(grid, pid, cx + dx, cz + dz, pad) {
-                let sc = 0.80 + prop_rand_f32(seed + 2) * 0.62;
-                let var = (prop_hash(seed + 3) % 3) as u8;
-                items.push(PropItem { dx, dz, scale: sc, kind: nat_kind, variant: var });
-                placed_n += 1;
-            }
-        }
-        all.push(items);
-    }
-    all
 }
 
 fn template_visual_kind(tpl: &DivisionTemplate) -> BattalionKind {
@@ -181,323 +64,18 @@ fn template_visual_kind(tpl: &DivisionTemplate) -> BattalionKind {
     }
 }
 
-// Детализированные, но лёгкие для Android 3D-модели (draw_cube + конусы draw_cylinder с LOD по зуму)
-fn draw_house_3d(x: f32, z: f32, sc: f32, variant: u8, detail_hi: bool) {
-    let w = (0.86 + (variant == 2) as u8 as f32 * 0.16) * sc;
-    let h = (0.68 + (variant % 2) as f32 * 0.30 + (variant == 3) as u8 as f32 * 0.24) * sc;
-    let d = (0.76 + (variant == 0) as u8 as f32 * 0.10) * sc;
-
-    let wall_col = match variant {
-        0 => Color::from_rgba(226, 214, 190, 255), // Тёплый камень
-        1 => Color::from_rgba(206, 188, 162, 255), // Охра / штукатурка
-        2 => Color::from_rgba(196, 200, 206, 255), // Светлый гранит
-        _ => Color::from_rgba(218, 202, 180, 255), // Ратуша / собор
-    };
-    let wall_shade = Color::from_rgba(
-        (wall_col.r * 255.0 * 0.78) as u8,
-        (wall_col.g * 255.0 * 0.78) as u8,
-        (wall_col.b * 255.0 * 0.78) as u8,
-        255,
-    );
-    let roof_col = match variant {
-        0 => Color::from_rgba(156, 56, 44, 255),   // Терракотовая черепица
-        1 => Color::from_rgba(78, 88, 104, 255),   // Сланцевая крыша
-        2 => Color::from_rgba(128, 72, 46, 255),   // Бурая кровля
-        _ => Color::from_rgba(62, 92, 84, 255),    // Патинированная медь
-    };
-    let roof_hi = Color::from_rgba(
-        ((roof_col.r * 255.0) + 22.0).min(255.0) as u8,
-        ((roof_col.g * 255.0) + 20.0).min(255.0) as u8,
-        ((roof_col.b * 255.0) + 18.0).min(255.0) as u8,
-        255,
-    );
-
-    // Лёгкая контактная тень / мостовая под домом
-    if detail_hi {
-        draw_cube(
-            vec3(x + 0.06 * sc, 0.025 * sc, z + 0.06 * sc),
-            vec3(w * 1.28, 0.04 * sc, d * 1.28),
-            None,
-            Color::from_rgba(24, 22, 20, 88),
-        );
-    }
-
-    // Основной корпус
-    draw_cube(vec3(x, h * 0.5, z), vec3(w, h, d), None, wall_col);
-
-    // Тёмный карниз по краю кровли
-    draw_cube(
-        vec3(x, h + 0.04 * sc, z),
-        vec3(w * 1.09, 0.08 * sc, d * 1.09),
-        None,
-        Color::from_rgba(62, 54, 48, 255),
-    );
-
-    if variant == 3 {
-        // Башенка / ратуша с острым шпилем
-        draw_cylinder(vec3(x, h + 0.08 * sc, z), 0.02 * sc, w * 0.54, 0.54 * sc, None, roof_col);
-        if detail_hi {
-            draw_cube(
-                vec3(x, h + 0.64 * sc, z),
-                vec3(0.08 * sc, 0.16 * sc, 0.08 * sc),
-                None,
-                Color::from_rgba(222, 192, 92, 255),
-            );
-        }
-    } else {
-        // Ступенчатая скатная крыша (двухъярусный конёк без лишних полигонов)
-        draw_cube(
-            vec3(x, h + 0.16 * sc, z),
-            vec3(w * 0.96, 0.18 * sc, d * 0.84),
-            None,
-            roof_col,
-        );
-        draw_cube(
-            vec3(x, h + 0.30 * sc, z),
-            vec3(w * 0.84, 0.14 * sc, d * 0.44),
-            None,
-            roof_hi,
-        );
-        if detail_hi && (variant == 0 || variant == 2) {
-            // Дымоход + боковая пристройка
-            draw_cube(
-                vec3(x + w * 0.24, h + 0.40 * sc, z - d * 0.10),
-                vec3(0.12 * sc, 0.22 * sc, 0.12 * sc),
-                None,
-                Color::from_rgba(128, 76, 62, 255),
-            );
-            let aw = w * 0.56;
-            let ah = h * 0.68;
-            let ad = d * 0.66;
-            let ax = x - w * 0.58;
-            draw_cube(vec3(ax, ah * 0.5, z + 0.08 * sc), vec3(aw, ah, ad), None, wall_shade);
-            draw_cube(
-                vec3(ax, ah + 0.09 * sc, z + 0.08 * sc),
-                vec3(aw * 1.08, 0.16 * sc, ad * 0.92),
-                None,
-                roof_col,
-            );
-        }
-    }
-
-    // Оконный пояс на фасаде при сильном приближении
-    if detail_hi {
-        let win_col = Color::from_rgba(52, 62, 74, 225);
-        draw_cube(
-            vec3(x - w * 0.20, h * 0.58, z + d * 0.505),
-            vec3(w * 0.18, h * 0.22, 0.03 * sc),
-            None,
-            win_col,
-        );
-        draw_cube(
-            vec3(x + w * 0.20, h * 0.58, z + d * 0.505),
-            vec3(w * 0.18, h * 0.22, 0.03 * sc),
-            None,
-            win_col,
-        );
-    }
-}
-
-fn draw_factory_3d(x: f32, z: f32, sc: f32, anim_t: f32) {
-    let w = 1.42 * sc;
-    let h = 0.84 * sc;
-    let d = 0.98 * sc;
-    draw_cube(
-        vec3(x, h * 0.5, z),
-        vec3(w, h, d),
-        None,
-        Color::from_rgba(136, 98, 82, 255),
-    );
-    draw_cube(
-        vec3(x - w * 0.16, h + 0.14 * sc, z),
-        vec3(w * 0.58, 0.24 * sc, d * 0.86),
-        None,
-        Color::from_rgba(74, 78, 86, 255),
-    );
-    let ch_x = x + w * 0.30;
-    let ch_z = z - d * 0.20;
-    let ch_h = 1.72 * sc;
-    draw_cylinder(
-        vec3(ch_x, 0.0, ch_z),
-        0.10 * sc,
-        0.18 * sc,
-        ch_h,
-        None,
-        Color::from_rgba(82, 74, 70, 255),
-    );
-    draw_cylinder(
-        vec3(ch_x, ch_h - 0.10 * sc, ch_z),
-        0.12 * sc,
-        0.12 * sc,
-        0.12 * sc,
-        None,
-        Color::from_rgba(48, 46, 46, 255),
-    );
-    for k in 0..2 {
-        let phase = (anim_t * 0.78 + x * 0.3 + k as f32 * 0.5).fract();
-        let sy = ch_h + 0.14 * sc + phase * 1.25 * sc;
-        let sx = ch_x + phase * 0.56 * sc;
-        let alpha = ((1.0 - phase) * 145.0) as u8;
-        let puff = (0.18 + phase * 0.28) * sc;
-        draw_cube(
-            vec3(sx, sy, ch_z),
-            vec3(puff, puff * 0.85, puff),
-            None,
-            Color::from_rgba(196, 202, 210, alpha),
-        );
-    }
-}
-
-fn draw_tree_3d(x: f32, z: f32, sc: f32, is_pine: bool, variant: u8, detail_hi: bool) {
-    if detail_hi {
-        draw_cube(
-            vec3(x + 0.08 * sc, 0.02 * sc, z + 0.08 * sc),
-            vec3(0.92 * sc, 0.03 * sc, 0.92 * sc),
-            None,
-            Color::from_rgba(14, 24, 14, 72),
-        );
-    }
-    let trunk_h = 0.42 * sc;
-    draw_cube(
-        vec3(x, trunk_h * 0.5, z),
-        vec3(0.14 * sc, trunk_h, 0.14 * sc),
-        None,
-        Color::from_rgba(88, 58, 36, 255),
-    );
-    if is_pine {
-        let (c_bot, c_mid, c_top) = match variant {
-            0 => (
-                Color::from_rgba(22, 64, 34, 255),
-                Color::from_rgba(34, 88, 44, 255),
-                Color::from_rgba(52, 118, 60, 255),
-            ),
-            1 => (
-                Color::from_rgba(18, 54, 30, 255),
-                Color::from_rgba(28, 76, 40, 255),
-                Color::from_rgba(44, 104, 54, 255),
-            ),
-            _ => (
-                Color::from_rgba(26, 72, 38, 255),
-                Color::from_rgba(38, 96, 48, 255),
-                Color::from_rgba(58, 128, 64, 255),
-            ),
-        };
-        draw_cylinder(vec3(x, trunk_h * 0.72, z), 0.06 * sc, 0.48 * sc, 0.68 * sc, None, c_bot);
-        draw_cylinder(vec3(x, trunk_h * 0.72 + 0.42 * sc, z), 0.02 * sc, 0.34 * sc, 0.64 * sc, None, c_mid);
-        if detail_hi {
-            draw_cylinder(vec3(x, trunk_h * 0.72 + 0.80 * sc, z), 0.015 * sc, 0.21 * sc, 0.46 * sc, None, c_top);
-            let nx = x + 0.42 * sc;
-            let nz = z - 0.28 * sc;
-            draw_cube(vec3(nx, 0.16 * sc, nz), vec3(0.10 * sc, 0.32 * sc, 0.10 * sc), None, Color::from_rgba(78, 52, 32, 255));
-            draw_cylinder(vec3(nx, 0.26 * sc, nz), 0.02 * sc, 0.34 * sc, 0.66 * sc, None, c_bot);
-            draw_cylinder(vec3(nx, 0.62 * sc, nz), 0.015 * sc, 0.22 * sc, 0.46 * sc, None, c_mid);
-        }
-    } else {
-        let (l_dark, l_mid, l_hi) = match variant {
-            0 => (
-                Color::from_rgba(28, 86, 38, 255),
-                Color::from_rgba(44, 118, 50, 255),
-                Color::from_rgba(64, 144, 64, 255),
-            ),
-            1 => (
-                Color::from_rgba(36, 98, 40, 255),
-                Color::from_rgba(56, 134, 54, 255),
-                Color::from_rgba(78, 156, 68, 255),
-            ),
-            _ => (
-                Color::from_rgba(22, 74, 34, 255),
-                Color::from_rgba(36, 104, 46, 255),
-                Color::from_rgba(54, 128, 58, 255),
-            ),
-        };
-        draw_cylinder(vec3(x, trunk_h * 0.78, z), 0.44 * sc, 0.30 * sc, 0.34 * sc, None, l_dark);
-        draw_cylinder(vec3(x, trunk_h * 0.78 + 0.30 * sc, z), 0.24 * sc, 0.42 * sc, 0.36 * sc, None, l_mid);
-        if detail_hi {
-            draw_cylinder(vec3(x - 0.04 * sc, trunk_h * 0.78 + 0.56 * sc, z - 0.04 * sc), 0.06 * sc, 0.24 * sc, 0.18 * sc, None, l_hi);
-            draw_cylinder(vec3(x + 0.38 * sc, 0.05 * sc, z + 0.26 * sc), 0.14 * sc, 0.28 * sc, 0.38 * sc, None, l_dark);
-        }
-    }
-}
-
-fn draw_mountain_3d(x: f32, z: f32, sc: f32, variant: u8, show_ridges: bool, detail_hi: bool) {
-    let h = (1.32 + variant as f32 * 0.26) * sc;
-    let r = (0.98 + variant as f32 * 0.16) * sc;
-    let (rock_main, rock_shade, rock_warm) = match variant {
-        0 => (
-            Color::from_rgba(108, 100, 92, 255),
-            Color::from_rgba(78, 74, 72, 255),
-            Color::from_rgba(126, 114, 100, 255),
-        ),
-        1 => (
-            Color::from_rgba(94, 90, 88, 255),
-            Color::from_rgba(68, 66, 68, 255),
-            Color::from_rgba(112, 104, 96, 255),
-        ),
-        _ => (
-            Color::from_rgba(122, 112, 98, 255),
-            Color::from_rgba(88, 82, 76, 255),
-            Color::from_rgba(140, 126, 108, 255),
-        ),
-    };
-    let snow = Color::from_rgba(236, 242, 250, 255);
-    let snow_sh = Color::from_rgba(206, 218, 232, 255);
-
-    if detail_hi {
-        draw_cube(
-            vec3(x + 0.12 * sc, 0.025 * sc, z + 0.14 * sc),
-            vec3(r * 2.1, 0.04 * sc, r * 1.9),
-            None,
-            Color::from_rgba(24, 22, 20, 68),
-        );
-    }
-
-    draw_cylinder(vec3(x, 0.0, z), 0.04 * sc, r, h, None, rock_main);
-    draw_cylinder(vec3(x, h * 0.62, z), 0.02 * sc, r * 0.40, h * 0.40, None, snow);
-
-    if show_ridges {
-        let sx = x + r * 0.46;
-        let sz = z + r * 0.24;
-        let sh = h * 0.72;
-        let sr = r * 0.70;
-        draw_cylinder(vec3(sx, 0.0, sz), 0.03 * sc, sr, sh, None, rock_shade);
-        if variant != 1 {
-            draw_cylinder(vec3(sx, sh * 0.68, sz), 0.015 * sc, sr * 0.34, sh * 0.34, None, snow_sh);
-        }
-    }
-
-    if detail_hi {
-        let fx = x - r * 0.50;
-        let fz = z - r * 0.22;
-        let fh = h * 0.56;
-        let fr = r * 0.58;
-        draw_cylinder(vec3(fx, 0.0, fz), 0.03 * sc, fr, fh, None, rock_warm);
-        if variant == 2 {
-            draw_cylinder(vec3(fx, fh * 0.70, fz), 0.015 * sc, fr * 0.30, fh * 0.30, None, snow);
-        }
-    }
-}
-
-fn draw_fort_3d(x: f32, z: f32, sc: f32) {
-    let base = Color::from_rgba(114, 122, 134, 255);
-    let rim = Color::from_rgba(154, 162, 174, 255);
-    let gun = Color::from_rgba(62, 66, 74, 255);
-    draw_cube(vec3(x, 0.26 * sc, z), vec3(1.18 * sc, 0.52 * sc, 1.18 * sc), None, base);
-    draw_cube(vec3(x, 0.56 * sc, z), vec3(0.96 * sc, 0.14 * sc, 0.96 * sc), None, rim);
-    draw_cylinder(vec3(x, 0.60 * sc, z), 0.28 * sc, 0.34 * sc, 0.24 * sc, None, rim);
-    draw_line_3d(vec3(x, 0.74 * sc, z), vec3(x + 0.58 * sc, 0.78 * sc, z - 0.16 * sc), gun);
-}
-
-fn draw_ship_3d(x: f32, z: f32, sc: f32, color: [u8; 3]) {
+fn draw_ship_3d(x: f32, base_y: f32, z: f32, sc: f32, color: [u8; 3]) {
     let hull = Color::from_rgba(74, 84, 96, 255);
     let deck = Color::from_rgba(118, 128, 142, 255);
     let flag = Color::from_rgba(color[0], color[1], color[2], 255);
-    draw_cube(vec3(x, 0.22 * sc, z), vec3(2.2 * sc, 0.42 * sc, 0.72 * sc), None, hull);
-    draw_cube(vec3(x, 0.56 * sc, z), vec3(0.95 * sc, 0.44 * sc, 0.48 * sc), None, deck);
-    draw_cube(vec3(x + 0.05 * sc, 0.96 * sc, z), vec3(0.32 * sc, 0.22 * sc, 0.08 * sc), None, flag);
+    draw_cube(vec3(x, base_y + 0.22 * sc, z), vec3(2.2 * sc, 0.42 * sc, 0.72 * sc), None, hull);
+    draw_cube(vec3(x, base_y + 0.56 * sc, z), vec3(0.95 * sc, 0.44 * sc, 0.48 * sc), None, deck);
+    draw_cube(vec3(x + 0.05 * sc, base_y + 0.96 * sc, z), vec3(0.32 * sc, 0.22 * sc, 0.08 * sc), None, flag);
 }
 
 fn draw_unit_3d(
     cx: f32,
+    base_y: f32,
     cz: f32,
     yaw: f32,
     sc: f32,
@@ -510,7 +88,7 @@ fn draw_unit_3d(
 ) {
     let (sy, cy) = yaw.sin_cos();
     let pt = |lx: f32, ly: f32, lz: f32| -> Vec3 {
-        vec3(cx + lx * cy + lz * sy, ly, cz - lx * sy + lz * cy)
+        vec3(cx + lx * cy + lz * sy, base_y + ly, cz - lx * sy + lz * cy)
     };
 
     let uniform = Color::from_rgba(color[0], color[1], color[2], 255);
@@ -707,10 +285,9 @@ struct GameState {
     tap_pos: Option<Vec2>,
     right_click_pos: Option<Vec2>,
 
-    // Карта, 3D-декор, буфер дивизий и кэш штриховки стройки
+    // Карта (3D-рельеф без мерцания), буфер дивизий и кэш штриховки стройки
     anim_time: f32,
     prov_grid: Vec<Option<usize>>,
-    prov_props: Vec<Vec<PropItem>>,
     prov_stacks: Vec<Option<ProvDivStack>>,
     atlas: MapAtlas,
     last_build_sig: Vec<(usize, BuildKind)>,
@@ -1602,6 +1179,137 @@ fn draw_country_flag_box(
     );
 }
 
+fn draw_terrain_preview(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    terrain: u8,
+    coastal: bool,
+    supplied: bool,
+    s: f32,
+    font: Option<&Font>,
+) {
+    match terrain {
+        2 => {
+            // Альпийские горы со снежными вершинами
+            draw_rectangle(x, y, w, h, Color::from_rgba(88, 108, 132, 255));
+            draw_rectangle(x, y + h * 0.34, w, h * 0.66, Color::from_rgba(122, 136, 152, 255));
+            // Дальние склоны
+            draw_triangle(vec2(x - 2.0, y + h), vec2(x + w * 0.28, y + h * 0.22), vec2(x + w * 0.62, y + h), Color::from_rgba(78, 84, 92, 255));
+            draw_triangle(vec2(x + w * 0.16, y + h * 0.48), vec2(x + w * 0.28, y + h * 0.22), vec2(x + w * 0.40, y + h * 0.48), Color::from_rgba(232, 238, 246, 255));
+            // Главный пик
+            draw_triangle(vec2(x + w * 0.30, y + h), vec2(x + w * 0.66, y + h * 0.14), vec2(x + w + 2.0, y + h), Color::from_rgba(92, 86, 80, 255));
+            draw_triangle(vec2(x + w * 0.50, y + h * 0.46), vec2(x + w * 0.66, y + h * 0.14), vec2(x + w * 0.80, y + h * 0.46), Color::from_rgba(242, 246, 252, 255));
+            // Тёмное предгорье
+            draw_rectangle(x, y + h * 0.80, w, h * 0.20, Color::from_rgba(44, 62, 42, 255));
+        }
+        1 => {
+            // Хвойный лес
+            draw_rectangle(x, y, w, h, Color::from_rgba(116, 138, 136, 255));
+            draw_rectangle(x, y + h * 0.50, w, h * 0.50, Color::from_rgba(44, 78, 42, 255));
+            draw_rectangle(x, y + h * 0.72, w, h * 0.28, Color::from_rgba(32, 60, 32, 255));
+            for i in 0..6 {
+                let tx = x + w * (0.09 + i as f32 * 0.165);
+                let top_y = y + h * (if i % 2 == 0 { 0.28 } else { 0.38 });
+                let col = if i % 2 == 0 { Color::from_rgba(24, 58, 30, 255) } else { Color::from_rgba(34, 74, 38, 255) };
+                draw_triangle(vec2(tx, top_y), vec2(tx - 9.0 * s, y + h * 0.84), vec2(tx + 9.0 * s, y + h * 0.84), col);
+            }
+        }
+        4 => {
+            // Тропические джунгли с рекой
+            draw_rectangle(x, y, w, h, Color::from_rgba(78, 128, 108, 255));
+            draw_rectangle(x, y + h * 0.44, w, h * 0.56, Color::from_rgba(28, 72, 36, 255));
+            for i in 0..5 {
+                let cx = x + w * (0.12 + i as f32 * 0.20);
+                let cy = y + h * (if i % 2 == 0 { 0.48 } else { 0.56 });
+                draw_circle(cx, cy, 13.0 * s, Color::from_rgba(22, 62, 28, 255));
+                draw_circle(cx - 2.0 * s, cy - 2.0 * s, 9.0 * s, Color::from_rgba(40, 96, 42, 255));
+            }
+            draw_line(x + w * 0.12, y + h * 0.94, x + w * 0.86, y + h * 0.72, 3.0 * s, Color::from_rgba(62, 134, 152, 235));
+        }
+        3 => {
+            // Пустыня и барханы
+            draw_rectangle(x, y, w, h, Color::from_rgba(164, 178, 186, 255));
+            draw_rectangle(x, y + h * 0.28, w, h * 0.24, Color::from_rgba(218, 198, 156, 255));
+            draw_circle(x + w * 0.78, y + h * 0.26, 7.5 * s, Color::from_rgba(248, 234, 178, 240));
+            draw_triangle(vec2(x, y + h), vec2(x + w * 0.34, y + h * 0.48), vec2(x + w * 0.86, y + h), Color::from_rgba(196, 158, 92, 255));
+            draw_triangle(vec2(x + w * 0.32, y + h), vec2(x + w * 0.76, y + h * 0.54), vec2(x + w, y + h), Color::from_rgba(170, 130, 72, 255));
+            draw_rectangle(x, y + h * 0.84, w, h * 0.16, Color::from_rgba(148, 112, 62, 255));
+        }
+        _ => {
+            // Равнины / поля
+            draw_rectangle(x, y, w, h, Color::from_rgba(118, 162, 198, 255));
+            draw_rectangle(x, y + h * 0.38, w, h * 0.16, Color::from_rgba(164, 194, 210, 255));
+            draw_rectangle(x, y + h * 0.50, w, h * 0.50, Color::from_rgba(92, 134, 68, 255));
+            draw_rectangle(x, y + h * 0.68, w, h * 0.32, Color::from_rgba(128, 146, 72, 255));
+            draw_line(x, y + h * 0.90, x + w, y + h * 0.60, 2.2 * s, Color::from_rgba(176, 156, 118, 220));
+        }
+    }
+
+    if coastal {
+        draw_rectangle(x, y + h * 0.84, w, h * 0.16, Color::from_rgba(32, 92, 142, 240));
+        draw_line(x, y + h * 0.84, x + w, y + h * 0.84, 1.0 * s, Color::from_rgba(130, 198, 232, 220));
+    }
+
+    // Плашка названия местности сверху слева
+    draw_rectangle(x + 2.0 * s, y + 2.0 * s, 56.0 * s, 12.5 * s, Color::from_rgba(14, 18, 16, 200));
+    draw_txt(terrain_name(terrain), x + 5.0 * s, y + 11.2 * s, 9.0 * s, WHITE, font);
+
+    // Компактный значок снабжения / котла снизу слева
+    let sup_col = if supplied {
+        Color::from_rgba(88, 216, 108, 245)
+    } else {
+        Color::from_rgba(232, 74, 68, 245)
+    };
+    draw_rectangle(x + 2.0 * s, y + h - 13.0 * s, if supplied { 38.0 * s } else { 44.0 * s }, 11.0 * s, Color::from_rgba(14, 18, 16, 215));
+    draw_circle(x + 7.5 * s, y + h - 7.5 * s, 2.8 * s, sup_col);
+    draw_txt(if supplied { "СНБ" } else { "КОТЁЛ" }, x + 12.5 * s, y + h - 4.0 * s, 8.2 * s, sup_col, font);
+
+    draw_rectangle_lines(x, y, w, h, 1.2 * s, Color::from_rgba(128, 118, 86, 235));
+}
+
+fn draw_lock_icon(cx: f32, cy: f32, sz: f32, col: Color) {
+    draw_circle_lines(cx, cy - sz * 0.14, sz * 0.20, (sz * 0.10).max(1.0), col);
+    draw_rectangle(cx - sz * 0.28, cy - sz * 0.08, sz * 0.56, sz * 0.44, col);
+    draw_circle(cx, cy + sz * 0.12, sz * 0.08, Color::from_rgba(20, 24, 22, 255));
+}
+
+fn draw_fist_icon(cx: f32, cy: f32, sz: f32, col: Color) {
+    draw_rectangle(cx - sz * 0.28, cy - sz * 0.24, sz * 0.56, sz * 0.36, col);
+    draw_rectangle(cx - sz * 0.20, cy + sz * 0.10, sz * 0.40, sz * 0.22, col);
+    draw_line(cx - sz * 0.10, cy - sz * 0.24, cx - sz * 0.10, cy - sz * 0.02, 1.0, Color::from_rgba(20, 22, 20, 220));
+    draw_line(cx + sz * 0.10, cy - sz * 0.24, cx + sz * 0.10, cy - sz * 0.02, 1.0, Color::from_rgba(20, 22, 20, 220));
+}
+
+fn draw_mini_flag_icon(cx: f32, cy: f32, sz: f32, col: Color) {
+    draw_line(cx - sz * 0.26, cy - sz * 0.34, cx - sz * 0.26, cy + sz * 0.36, 1.4, Color::from_rgba(208, 206, 198, 245));
+    draw_rectangle(cx - sz * 0.24, cy - sz * 0.32, sz * 0.56, sz * 0.34, col);
+}
+
+fn draw_anchor_mini_icon(cx: f32, cy: f32, sz: f32, col: Color) {
+    draw_circle_lines(cx, cy - sz * 0.22, sz * 0.11, 1.2, col);
+    draw_line(cx, cy - sz * 0.12, cx, cy + sz * 0.30, 1.5, col);
+    draw_line(cx - sz * 0.22, cy - sz * 0.02, cx + sz * 0.22, cy - sz * 0.02, 1.3, col);
+    draw_line(cx - sz * 0.26, cy + sz * 0.14, cx, cy + sz * 0.32, 1.5, col);
+    draw_line(cx + sz * 0.26, cy + sz * 0.14, cx, cy + sz * 0.32, 1.5, col);
+}
+
+fn draw_shield_mini_icon(cx: f32, cy: f32, sz: f32, col: Color) {
+    draw_rectangle(cx - sz * 0.28, cy - sz * 0.32, sz * 0.56, sz * 0.34, col);
+    draw_triangle(
+        vec2(cx - sz * 0.28, cy + sz * 0.02),
+        vec2(cx + sz * 0.28, cy + sz * 0.02),
+        vec2(cx, cy + sz * 0.36),
+        col,
+    );
+}
+
+fn short_city_label(name: &str) -> &str {
+    let a = name.split(" и ").next().unwrap_or(name);
+    a.split(" (").next().unwrap_or(a)
+}
+
 fn draw_other_countries_silhouette(x: f32, y: f32, w: f32, h: f32) {
     draw_rectangle(x, y, w, h, Color::from_rgba(24, 28, 34, 255));
     draw_rectangle(x + 2.0, y + 2.0, w - 4.0, h - 4.0, Color::from_rgba(38, 42, 48, 255));
@@ -1724,7 +1432,6 @@ impl GameState {
         font: Option<Font>,
         sim: Sim,
         prov_grid: Vec<Option<usize>>,
-        prov_props: Vec<Vec<PropItem>>,
         atlas: MapAtlas,
     ) -> Self {
         let prov_stacks = vec![None; sim.provinces.len()];
@@ -1787,7 +1494,6 @@ impl GameState {
             right_click_pos: None,
             anim_time: 0.0,
             prov_grid,
-            prov_props,
             prov_stacks,
             atlas,
             last_build_sig: Vec::new(),
@@ -1820,8 +1526,13 @@ impl GameState {
             .map(|o| (o.province, o.kind))
             .collect();
         if sig != self.last_build_sig {
-            self.atlas
-                .update_build_overlay(&self.sim.countries[self.player].build_queue, &self.prov_grid);
+            self.atlas.update_build_overlay(
+                &self.sim.countries[self.player].build_queue,
+                &self.sim.provinces,
+                &self.sim.countries,
+                &self.sim.alliances,
+                self.show_alliances_drawer,
+            );
             self.last_build_sig = sig;
         }
     }
@@ -1912,10 +1623,13 @@ impl GameState {
     }
 
     fn sync_daynight(&mut self) {
-        if !self.settings.daynight_enabled {
+        if !self.settings.daynight_enabled || self.screen == AppScreen::MainMenu {
+            if self.last_daynight_hour != -2 {
+                self.atlas.reset_daynight_white();
+                self.last_daynight_hour = -2;
+            }
             return;
         }
-        // На высокой скорости игры обновляем ночную маску реже: она пересчитывается целиком (32 768 пикселей)
         let step = match self.speed {
             1 => 1,
             2 => 2,
@@ -1994,7 +1708,7 @@ impl GameState {
         if p.x >= sw - 54.0 * s && p.y >= 68.0 * s && p.y <= 160.0 * s {
             return true;
         }
-        if self.active_tab == 0 && self.selected_prov.is_some() && p.x <= 340.0 * s && p.y >= sh - 234.0 * s {
+        if self.active_tab == 0 && self.selected_prov.is_some() && p.x <= 360.0 * s && p.y >= sh - 252.0 * s {
             return true;
         }
         // Кнопки и шторки «АЛЬЯНСЫ» и «ХРОНИКА» в правом нижнем углу
@@ -2023,7 +1737,7 @@ impl GameState {
     }
 
     fn commander_bar_rect(&self, sw: f32, s: f32) -> (f32, f32) {
-        let min_x = if self.active_tab == 0 && self.selected_prov.is_some() { 342.0 * s } else { 10.0 * s };
+        let min_x = if self.active_tab == 0 && self.selected_prov.is_some() { 362.0 * s } else { 10.0 * s };
         let max_r = (sw - 252.0 * s).max(min_x + 120.0 * s);
         let max_w = (max_r - min_x).max(114.0 * s);
 
@@ -2120,11 +1834,20 @@ impl GameState {
         if dir.y.abs() < 1e-6 {
             return None;
         }
-        let t = -p_near.y / dir.y;
+        let mut t = -p_near.y / dir.y;
         if t < 0.0 {
             return None;
         }
-        let hit = p_near + dir * t;
+        let mut hit = p_near + dir * t;
+        for _ in 0..3 {
+            let h = self.atlas.sample_height(hit.x, hit.z);
+            let nt = (h - p_near.y) / dir.y;
+            if nt < 0.0 {
+                break;
+            }
+            t = nt;
+            hit = p_near + dir * t;
+        }
         Some(vec2(hit.x, hit.z))
     }
 
@@ -2402,125 +2125,67 @@ impl GameState {
         min_w..=max_w
     }
 
-    fn draw_map_3d(&self) {
+    fn draw_map_3d(&mut self) {
         let cam3d = self.camera_3d();
-        set_camera(&cam3d);
+        let use_prov = self.zoom >= 1.32 || (self.started && self.active_tab == 1);
 
-        let mut detail_alpha = ((self.zoom - 1.25) / 0.85).clamp(0.0, 1.0);
-        if self.started && self.active_tab == 1 {
-            detail_alpha = detail_alpha.max(0.90);
-        }
-        let show_build_hatch = self.started && self.active_tab == 1 && !self.last_build_sig.is_empty();
-        let half_w = MAP_W as f32 * 0.5;
-        let half_h = MAP_H as f32 * 0.5;
-        let plane_sz = vec2(half_w, half_h);
-        let layer_eps = 0.25_f32;
-
-        let vis_w = (screen_width() / self.zoom) * 0.72 + 18.0;
-        let vis_h = (screen_height() / self.zoom) * 0.85 + 18.0;
+        let vis_w = (screen_width() / self.zoom) * 0.72 + 24.0;
+        let vis_h = (screen_height() / self.zoom) * 0.90 + 24.0;
         let wraps = self.wrap_range(vis_w);
 
+        // Один непрозрачный проход по 3D-сетке рельефа (без перекрывающихся плоскостей и Z-fighting!)
         for wrap in wraps.clone() {
             let ox = wrap as f32 * MAP_W as f32;
-            draw_plane(
-                vec3(ox + half_w, 0.0, half_h),
-                plane_sz,
-                Some(&self.atlas.country_tex),
-                WHITE,
+            let shifted_cam = Camera3D {
+                position: vec3(cam3d.position.x - ox, cam3d.position.y, cam3d.position.z),
+                target: vec3(cam3d.target.x - ox, cam3d.target.y, cam3d.target.z),
+                up: vec3(0.0, 1.0, 0.0),
+                projection: Projection::Perspective,
+                ..Default::default()
+            };
+            set_camera(&shifted_cam);
+            self.atlas.draw_terrain_chunks(
+                use_prov,
+                self.cam_x - ox,
+                vis_w,
+                self.cam_y,
+                vis_h,
             );
-            if detail_alpha > 0.01 {
-                let a = (detail_alpha * 255.0).round() as u8;
-                draw_plane(
-                    vec3(ox + half_w, layer_eps, half_h),
-                    plane_sz,
-                    Some(&self.atlas.prov_tex),
-                    Color::from_rgba(255, 255, 255, a),
-                );
-            }
-            if show_build_hatch {
-                draw_plane(
-                    vec3(ox + half_w, layer_eps * 2.0, half_h),
-                    plane_sz,
-                    Some(&self.atlas.build_overlay_tex),
-                    WHITE,
-                );
-            }
-            if self.settings.daynight_enabled && self.screen != AppScreen::MainMenu {
-                draw_plane(
-                    vec3(ox + half_w, layer_eps * 3.0, half_h),
-                    plane_sz,
-                    Some(&self.atlas.daynight_tex),
-                    WHITE,
-                );
-            }
         }
+
+        // Возвращаем базовую камеру для юнитов и флота
+        set_camera(&cam3d);
 
         let prop_grow = ((self.zoom - 2.10) / 1.25).clamp(0.0, 1.0);
         let unit_grow = ((self.zoom - 2.25) / 1.15).clamp(0.0, 1.0);
 
-        // 1. 3D-ландшафт (появляется при приближении, с жёстким отсечением за краем экрана)
-        if prop_grow > 0.02 {
-            let p_sc = 0.45 + 0.55 * prop_grow;
-            let show_trees = self.zoom >= 2.85;
-            let show_ridges = self.zoom >= 2.85;
-            let detail_hi = self.zoom >= 3.80;
-            for (pid, p) in self.sim.provinces.iter().enumerate() {
+        // 3D-корабли в портах (только после старта игры, на ровной высоте над рельефом)
+        if self.started && prop_grow > 0.05 {
+            let p_sc = 0.50 + 0.50 * prop_grow;
+            for f in &self.sim.fleets {
+                if f.total_ships() == 0 {
+                    continue;
+                }
+                let p = &self.sim.provinces[f.port_province];
                 let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
                 if (pz - self.cam_y).abs() > vis_h {
                     continue;
                 }
+                let col = self.sim.countries[f.owner].color;
                 for wrap in wraps.clone() {
                     let wx = px + wrap as f32 * MAP_W as f32;
                     if (wx - self.cam_x).abs() > vis_w {
                         continue;
                     }
-                    for item in &self.prov_props[pid] {
-                        if !show_trees && (item.kind == 1 || item.kind == 2) {
-                            continue;
-                        }
-                        let ix = wx + item.dx;
-                        let iz = pz + item.dz;
-                        let sc = item.scale * p_sc;
-                        match item.kind {
-                            0 => draw_house_3d(ix, iz, sc, item.variant, detail_hi),
-                            1 => draw_tree_3d(ix, iz, sc, true, item.variant, detail_hi),
-                            2 => draw_tree_3d(ix, iz, sc, false, item.variant, detail_hi),
-                            _ => draw_mountain_3d(ix, iz, sc, item.variant, show_ridges, detail_hi),
-                        }
-                    }
-                    if p.civ_factories + p.mil_factories > 0 {
-                        draw_factory_3d(wx + 1.8, pz - 1.3, p_sc * 0.92, self.anim_time);
-                    }
-                    if p.forts > 0 {
-                        draw_fort_3d(wx - 2.0, pz + 1.6, p_sc * 0.88);
-                    }
-                }
-            }
-
-            // 3D-корабли в портах (только после старта игры)
-            if self.started {
-                for f in &self.sim.fleets {
-                    if f.total_ships() == 0 {
-                        continue;
-                    }
-                    let p = &self.sim.provinces[f.port_province];
-                    let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
-                    if (pz - self.cam_y).abs() > vis_h {
-                        continue;
-                    }
-                    let col = self.sim.countries[f.owner].color;
-                    for wrap in wraps.clone() {
-                        let wx = px + wrap as f32 * MAP_W as f32;
-                        if (wx - self.cam_x).abs() > vis_w {
-                            continue;
-                        }
-                        draw_ship_3d(wx + 2.6, pz + 2.2, p_sc * 0.95, col);
-                    }
+                    let sx = wx + 2.6;
+                    let sz = pz + 2.2;
+                    let base_y = self.atlas.sample_height(sx, sz) + 0.05;
+                    draw_ship_3d(sx, base_y, sz, p_sc * 0.95, col);
                 }
             }
         }
 
-        // 2. 3D-дивизии (рисуются ТОЛЬКО после старта игры и на ближнем зуме!)
+        // 3D-дивизии на поверхности рельефа (без проваливания в горы!)
         if self.started && unit_grow > 0.02 {
             let u_sc = (0.82 + 0.38 * unit_grow) * (4.4 / self.zoom).clamp(0.70, 1.30);
 
@@ -2541,9 +2206,13 @@ impl GameState {
                     for fi in 0..fig_cnt {
                         let off_x = (fi as f32 - (fig_cnt as f32 - 1.0) * 0.5) * 1.45 * u_sc;
                         let off_z = if fi == 1 { -0.45 * u_sc } else { 0.35 * u_sc };
+                        let ux = wx + off_x;
+                        let uz = pz + off_z;
+                        let base_y = self.atlas.sample_height(ux, uz) + 0.06;
                         draw_unit_3d(
-                            wx + off_x,
-                            pz + off_z,
+                            ux,
+                            base_y,
+                            uz,
                             0.18,
                             u_sc,
                             st.vk,
@@ -2557,7 +2226,6 @@ impl GameState {
                 }
             }
 
-            // Движущиеся и атакующие дивизии игрока: шагают по маршруту и стреляют!
             for (di, d) in self.sim.divisions.iter().enumerate() {
                 if d.owner != self.player {
                     continue;
@@ -2589,8 +2257,10 @@ impl GameState {
                     if (wx - self.cam_x).abs() > vis_w {
                         continue;
                     }
+                    let base_y = self.atlas.sample_height(wx, mz) + 0.06;
                     draw_unit_3d(
                         wx,
+                        base_y,
                         mz,
                         yaw,
                         u_sc * 1.05,
@@ -2687,8 +2357,8 @@ impl GameState {
                         let x2s = x1 + shortest_dx(x1, x2);
                         for wrap in wraps.clone() {
                             let ox = wrap as f32 * MAP_W as f32;
-                            let Some(s1) = Self::project_3d(&vp, x1 + ox, 0.28, y1) else { continue; };
-                            let Some(s2) = Self::project_3d(&vp, x2s + ox, 0.28, y2) else { continue; };
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, self.atlas.sample_height(x1, y1) + 0.30, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, x2s + ox, self.atlas.sample_height(x2s, y2) + 0.30, y2) else { continue; };
                             if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
                                 continue;
                             }
@@ -2714,8 +2384,8 @@ impl GameState {
                         let arrow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], arrow_a);
                         for wrap in wraps.clone() {
                             let ox = wrap as f32 * MAP_W as f32;
-                            let Some(s1) = Self::project_3d(&vp, x1 + ox, 0.28, y1) else { continue; };
-                            let Some(s2) = Self::project_3d(&vp, exs + ox, 0.28, ey) else { continue; };
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, self.atlas.sample_height(x1, y1) + 0.30, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, exs + ox, self.atlas.sample_height(exs, ey) + 0.30, ey) else { continue; };
                             if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
                                 continue;
                             }
@@ -2741,11 +2411,11 @@ impl GameState {
             let (px, py) = lonlat_to_pixel(self.sim.provinces[sel].lon, self.sim.provinces[sel].lat);
             for wrap in wraps.clone() {
                 let ox = wrap as f32 * MAP_W as f32;
-                let Some(p1) = Self::project_3d(&vp, px + ox, 0.15, py) else { continue; };
+                let Some(p1) = Self::project_3d(&vp, px + ox, self.atlas.sample_height(px, py) + 0.22, py) else { continue; };
                 for &nb in &self.sim.provinces[sel].neighbors {
                     let (nx, ny) = lonlat_to_pixel(self.sim.provinces[nb].lon, self.sim.provinces[nb].lat);
                     let nx_short = px + shortest_dx(px, nx);
-                    let Some(p2) = Self::project_3d(&vp, nx_short + ox, 0.15, ny) else { continue; };
+                    let Some(p2) = Self::project_3d(&vp, nx_short + ox, self.atlas.sample_height(nx_short, ny) + 0.22, ny) else { continue; };
                     if (p1.x < -80.0 && p2.x < -80.0) || (p1.x > sw + 80.0 && p2.x > sw + 80.0) {
                         continue;
                     }
@@ -2793,8 +2463,8 @@ impl GameState {
                         let is_last = hop_i + 1 == total_hops;
                         for wrap in wraps.clone() {
                             let ox = wrap as f32 * MAP_W as f32;
-                            let Some(s1) = Self::project_3d(&vp, x1 + ox, 0.2, y1) else { continue; };
-                            let Some(s2) = Self::project_3d(&vp, x2_short + ox, 0.2, y2) else { continue; };
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, self.atlas.sample_height(x1, y1) + 0.26, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, x2_short + ox, self.atlas.sample_height(x2_short, y2) + 0.26, y2) else { continue; };
                             if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
                                 continue;
                             }
@@ -2875,7 +2545,7 @@ impl GameState {
                 let avg_hp = st.hp_sum / st.count as f32;
                 let is_sel = self.selected_prov == Some(pid);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.15, py) else { continue; };
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py) + 0.20, py) else { continue; };
                     if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 44.0 * s || pos.y > sh + 20.0 {
                         continue;
                     }
@@ -2905,7 +2575,7 @@ impl GameState {
                     .map(template_visual_kind)
                     .unwrap_or(BattalionKind::Infantry);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, mx + wrap as f32 * MAP_W as f32, 0.2, my) else { continue; };
+                    let Some(pos) = Self::project_3d(&vp, mx + wrap as f32 * MAP_W as f32, self.atlas.sample_height(mx, my) + 0.24, my) else { continue; };
                     if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 44.0 * s || pos.y > sh + 20.0 {
                         continue;
                     }
@@ -2971,7 +2641,7 @@ impl GameState {
                     let bw = (38.0 + lbl.chars().count() as f32 * 4.5).max(44.0) * bs;
                     let bh = 15.0 * bs;
                     for wrap in wraps.clone() {
-                        let Some(pos) = Self::project_3d(&vp, nx + wrap as f32 * MAP_W as f32, 0.25, ny) else { continue; };
+                        let Some(pos) = Self::project_3d(&vp, nx + wrap as f32 * MAP_W as f32, self.atlas.sample_height(nx, ny) + 0.28, ny) else { continue; };
                         if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 46.0 * s || pos.y > sh {
                             continue;
                         }
@@ -3008,7 +2678,7 @@ impl GameState {
                 let (px, py) = lonlat_to_pixel(self.sim.provinces[pid].lon, self.sim.provinces[pid].lat);
                 let claimed_opt = pc.claims.iter().find(|&&(cp, _)| cp == pid).map(|&(_, r)| r);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.25, py) else { continue; };
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py) + 0.26, py) else { continue; };
                     if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 60.0 * s || pos.y > sh {
                         continue;
                     }
@@ -3117,7 +2787,7 @@ impl GameState {
                 };
 
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.2, py) else { continue; };
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py) + 0.22, py) else { continue; };
                     if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 44.0 * s || pos.y > sh {
                         continue;
                     }
@@ -3146,7 +2816,7 @@ impl GameState {
                 }
                 let (px, py) = lonlat_to_pixel(self.sim.provinces[f.port_province].lon, self.sim.provinces[f.port_province].lat);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.2, py) else { continue; };
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py) + 0.22, py) else { continue; };
                     if pos.x < -40.0 || pos.x > sw + 40.0 {
                         continue;
                     }
@@ -3170,12 +2840,52 @@ impl GameState {
                 }
                 let (px, py) = lonlat_to_pixel(self.sim.provinces[w.province].lon, self.sim.provinces[w.province].lat);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.2, py - 8.0) else { continue; };
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py - 8.0) + 0.24, py - 8.0) else { continue; };
                     if pos.x < -40.0 || pos.x > sw + 40.0 {
                         continue;
                     }
                     draw_circle_lines(pos.x, pos.y, 18.0 * bs, 1.6 * bs, Color::from_rgba(186, 138, 248, 220));
                     draw_build_icon(BuildKind::Airbase, pos.x, pos.y, 18.0 * bs);
+                }
+            }
+        }
+
+        // Подписи крупных городов (как в HoI4: с защитой от наложения)
+        if self.zoom >= 1.50 && self.active_tab != 1 && self.screen != AppScreen::MainMenu {
+            let min_fac = if self.zoom >= 2.35 { 3 } else { 5 };
+            let fsz = (8.8 + (self.zoom - 1.5) * 0.9).clamp(8.8, 12.2) * s;
+            let fsz_u16 = fsz.round().max(8.0) as u16;
+            let mut placed: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(64);
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                let fac = p.civ_factories + p.mil_factories;
+                if fac < min_fac {
+                    continue;
+                }
+                let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+                let lbl = short_city_label(p.name);
+                let m = measure_text(lbl, font, fsz_u16, 1.0);
+                let lw = m.width + 8.0 * s;
+                let lh = fsz + 3.0 * s;
+                let h_y = self.atlas.sample_height(px, py) + 0.16;
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, h_y, py) else { continue; };
+                    if pos.x < 10.0 || pos.x > sw - 20.0 || pos.y < 68.0 * s || pos.y > sh - 20.0 * s {
+                        continue;
+                    }
+                    let y_off = if self.started && self.prov_stacks[pid].is_some() { -18.0 * s } else { -8.0 * s };
+                    let lx = pos.x - lw * 0.5;
+                    let ly = pos.y + y_off - lh;
+                    let overlaps = placed.iter().any(|&(ax, ay, aw, ah)| {
+                        lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay
+                    });
+                    if overlaps {
+                        continue;
+                    }
+                    placed.push((lx, ly, lw, lh));
+                    draw_circle(pos.x, pos.y + y_off + 2.0 * s, if fac >= 6 { 2.8 * s } else { 2.1 * s }, Color::from_rgba(238, 224, 178, 235));
+                    draw_circle_lines(pos.x, pos.y + y_off + 2.0 * s, if fac >= 6 { 3.3 * s } else { 2.6 * s }, 0.9 * s, Color::from_rgba(18, 20, 18, 220));
+                    draw_txt(lbl, lx + 4.5 * s, ly + lh - 2.2 * s, fsz, Color::from_rgba(16, 18, 16, 220), font);
+                    draw_txt(lbl, lx + 3.5 * s, ly + lh - 3.2 * s, fsz, if fac >= 6 { Color::from_rgba(252, 240, 198, 248) } else { Color::from_rgba(232, 230, 220, 232) }, font);
                 }
             }
         }
@@ -3627,7 +3337,7 @@ impl GameState {
         }
 
         draw_txt_centered(
-            "Iron Front v1.1.1 (1215)",
+            "Iron Front v1.2.0 (1215)",
             px + panel_w * 0.5,
             py + panel_h - 11.0 * s,
             10.5 * s,
@@ -6531,15 +6241,16 @@ impl GameState {
             ui_hit = true;
         }
 
-        // Нижняя левая панель выбранного региона
+        // Нижняя левая панель выбранного региона в стиле Hearts of Iron IV (иконки вместо длинных строк)
         if self.active_tab == 0 && self.sim.peace_conf.is_none() {
             if let Some(pid) = self.selected_prov {
                 let px = 10.0 * s;
-                let py = sh - 228.0 * s;
-                draw_rectangle(px, py, 326.0 * s, 218.0 * s, Color::from_rgba(18, 22, 28, 238));
-                draw_rectangle_lines(px, py, 326.0 * s, 218.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
+                let pw = 346.0 * s;
+                let ph = 238.0 * s;
+                let py = sh - ph - 10.0 * s;
+                draw_hoi4_frame(px, py, pw, ph, s);
 
-                let (p_name, owner, p_terrain, p_civ, p_mil, p_dock, p_air, p_used, p_cap, p_inf, p_fort, p_coastal, p_sup, p_core, p_res, p_comp, p_gfill) = {
+                let (p_name, owner, p_terrain, p_civ, p_mil, p_dock, p_air, p_used, p_cap, p_inf, p_fort, p_coastal, p_sup, p_core, p_res, p_comp, p_gfill, p_cores) = {
                     let p = &self.sim.provinces[pid];
                     (
                         p.name,
@@ -6559,168 +6270,364 @@ impl GameState {
                         p.resistance,
                         p.compliance,
                         p.garrison_fill,
+                        p.cores.clone(),
                     )
                 };
                 let q_fac = self.sim.queued_factory_slots(owner, pid);
+                let q_inf = self.sim.queued_kind_count(owner, pid, BuildKind::Infrastructure) as u32;
+                let q_air = self.sim.queued_kind_count(owner, pid, BuildKind::Airbase) as u32;
+                let q_fort = self.sim.queued_kind_count(owner, pid, BuildKind::Fort) as u32;
                 let free_slots = self.sim.free_building_slots(owner, pid);
                 let divs_here = self.sim.divisions.iter().filter(|d| d.province == pid && d.owner == owner).count();
                 let battle_info = self.sim.province_battle_info(pid);
+                let owner_col = self.sim.countries[owner].color;
+                let owner_tag = self.sim.countries[owner].tag;
 
-                draw_txt(p_name, px + 10.0 * s, py + 20.0 * s, 16.0 * s, GOLD, font);
-                let core_badge = if p_core { "НАЦ." } else { "ОККУП." };
-                draw_txt(
-                    core_badge,
-                    px + 266.0 * s,
-                    py + 20.0 * s,
-                    11.5 * s,
-                    if p_core { Color::from_rgba(120, 235, 145, 255) } else { ORANGE },
-                    font,
-                );
-                let sup_str = if p_sup { "Снабж: ОК" } else { "КОТЁЛ!" };
-                draw_txt(
-                    &format!("{} [{}] | {} | {}", self.sim.countries[owner].name, self.sim.countries[owner].tag, terrain_name(p_terrain), sup_str),
-                    px + 10.0 * s,
-                    py + 37.0 * s,
-                    12.2 * s,
-                    if p_sup { WHITE } else { RED },
-                    font,
-                );
-                if !p_core {
-                    draw_txt(
-                        &format!("Ненац. | Сопр:{:.0}%  Подч:{:.0}%  Гарн:{:.0}%", p_res, p_comp, p_gfill * 100.0),
-                        px + 10.0 * s,
-                        py + 53.0 * s,
-                        11.4 * s,
-                        if p_res >= 40.0 { Color::from_rgba(245, 120, 110, 255) } else { Color::from_rgba(245, 195, 95, 255) },
-                        font,
-                    );
-                } else {
-                    let coast_txt = if p_coastal { "Нац. терр. | Выход к морю: Да (верфи)" } else { "Нац. терр. | Выход к морю: Нет (суша)" };
-                    draw_txt(
-                        coast_txt,
-                        px + 10.0 * s,
-                        py + 53.0 * s,
-                        11.3 * s,
-                        if p_coastal { Color::from_rgba(80, 225, 210, 255) } else { Color::from_rgba(135, 215, 155, 255) },
-                        font,
-                    );
+                // Шапка карточки
+                draw_rectangle(px + 3.0 * s, py + 3.0 * s, pw - 6.0 * s, 25.0 * s, Color::from_rgba(26, 32, 26, 250));
+                draw_line(px + 3.0 * s, py + 28.0 * s, px + pw - 3.0 * s, py + 28.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+                draw_txt(&short_name(p_name, 26), px + 10.0 * s, py + 20.5 * s, 13.5 * s, GOLD, font);
+                let badge_bg = if p_core { Color::from_rgba(34, 72, 42, 240) } else { Color::from_rgba(116, 62, 24, 240) };
+                let badge_col = if p_core { Color::from_rgba(132, 236, 152, 255) } else { ORANGE };
+                draw_rectangle(px + pw - 54.0 * s, py + 6.5 * s, 46.0 * s, 17.5 * s, badge_bg);
+                draw_rectangle_lines(px + pw - 54.0 * s, py + 6.5 * s, 46.0 * s, 17.5 * s, 1.0 * s, badge_col);
+                draw_txt_centered(if p_core { "НАЦ." } else { "ОКК." }, px + pw - 31.0 * s, py + 18.8 * s, 9.8 * s, badge_col, font);
+
+                // ===== ЛЕВАЯ КОЛОНКА (флаги, мини-арт местности, 3 полоски с иконками) =====
+                let lx = px + 6.0 * s;
+                let lw = 108.0 * s;
+
+                // Владелец и нац. корки/претензии
+                draw_rectangle(lx, py + 32.0 * s, lw, 36.0 * s, Color::from_rgba(20, 25, 21, 242));
+                draw_rectangle_lines(lx, py + 32.0 * s, lw, 36.0 * s, 1.0 * s, Color::from_rgba(88, 92, 76, 220));
+                draw_txt("Влад.", lx + 5.0 * s, py + 43.0 * s, 8.8 * s, Color::from_rgba(204, 202, 188, 235), font);
+                draw_country_flag_box(lx + 4.0 * s, py + 45.5 * s, 46.0 * s, 19.0 * s, owner_col, owner_tag, false, s, font);
+
+                draw_line(lx + 53.0 * s, py + 34.0 * s, lx + 53.0 * s, py + 66.0 * s, 1.0 * s, Color::from_rgba(72, 76, 66, 200));
+                draw_txt("Кор.", lx + 57.0 * s, py + 43.0 * s, 8.8 * s, Color::from_rgba(204, 202, 188, 235), font);
+                for (ci, &core_cid) in p_cores.iter().take(2).enumerate() {
+                    if core_cid < self.sim.countries.len() {
+                        let ccol = self.sim.countries[core_cid].color;
+                        let ctag = self.sim.countries[core_cid].tag;
+                        let fw = if p_cores.len() == 1 { 46.0 * s } else { 22.5 * s };
+                        draw_country_flag_box(
+                            lx + 56.5 * s + ci as f32 * 24.5 * s,
+                            py + 45.5 * s,
+                            fw,
+                            19.0 * s,
+                            ccol,
+                            ctag,
+                            core_cid == owner,
+                            s,
+                            font,
+                        );
+                    }
                 }
-                let slots_txt = if let Some((aw, dw_b, mw, _, _)) = battle_info {
-                    format!("БОЙ! Фронт: {}/{} vs {}/{}", aw, mw, dw_b, mw)
-                } else if q_fac > 0 {
-                    format!("Ячейки: {}+{}/{} [{}]", p_used, q_fac, p_cap, slot_category(p_cap))
+
+                // Процедурная мини-картинка местности
+                draw_terrain_preview(lx, py + 72.0 * s, lw, 54.0 * s, p_terrain, p_coastal, p_sup, s, font);
+
+                // 3 компактные строки показателей с иконками
+                let row_y0 = py + 130.0 * s;
+                if !p_core {
+                    let bar_rows: [(u8, f32, Color); 3] = [
+                        (0, p_res / 100.0, if p_res >= 40.0 { Color::from_rgba(232, 86, 74, 255) } else { Color::from_rgba(238, 168, 68, 255) }),
+                        (1, p_comp / 100.0, Color::from_rgba(88, 186, 238, 255)),
+                        (2, p_gfill, Color::from_rgba(104, 212, 118, 255)),
+                    ];
+                    for (ri, (ik, ratio, bcol)) in bar_rows.iter().enumerate() {
+                        let ry = row_y0 + ri as f32 * 20.0 * s;
+                        draw_rectangle(lx, ry, lw, 17.5 * s, Color::from_rgba(20, 25, 21, 240));
+                        draw_rectangle_lines(lx, ry, lw, 17.5 * s, 0.9 * s, Color::from_rgba(74, 80, 68, 210));
+                        match ik {
+                            0 => draw_fist_icon(lx + 9.5 * s, ry + 8.8 * s, 11.5 * s, *bcol),
+                            1 => draw_mini_flag_icon(lx + 9.5 * s, ry + 8.8 * s, 11.5 * s, *bcol),
+                            _ => draw_bat_icon(BattalionKind::Infantry, lx + 9.5 * s, ry + 8.8 * s, 12.5 * s),
+                        }
+                        let bx = lx + 20.0 * s;
+                        let bw = lw - 52.0 * s;
+                        draw_rectangle(bx, ry + 5.2 * s, bw, 7.2 * s, Color::from_rgba(12, 14, 14, 230));
+                        draw_rectangle(bx, ry + 5.2 * s, bw * ratio.clamp(0.0, 1.0), 7.2 * s, *bcol);
+                        draw_txt(&format!("{:.0}%", ratio * 100.0), bx + bw + 3.0 * s, ry + 12.2 * s, 9.2 * s, WHITE, font);
+                    }
                 } else {
-                    format!("Ячейки: {}/{} [{}]", p_used, p_cap, slot_category(p_cap))
-                };
-                draw_txt(
-                    &slots_txt,
-                    px + 10.0 * s,
-                    py + 69.0 * s,
-                    11.8 * s,
-                    if battle_info.is_some() {
-                        ORANGE
-                    } else if free_slots == 0 {
-                        Color::from_rgba(235, 115, 105, 255)
+                    let def_pct = ((terrain_defense_bonus(p_terrain) - 1.0) * 100.0 + p_fort as f32 * 12.0).round() as u32;
+                    let stat_rows: [(u8, String, Color); 3] = [
+                        (0, format!("Див.: {}", divs_here), Color::from_rgba(222, 236, 214, 255)),
+                        (1, if p_coastal { "Вых. к морю".to_string() } else { "Суша".to_string() }, if p_coastal { Color::from_rgba(88, 224, 218, 255) } else { Color::from_rgba(156, 206, 152, 255) }),
+                        (2, format!("Защ.: +{}%", def_pct), Color::from_rgba(232, 204, 118, 255)),
+                    ];
+                    for (ri, (ik, txt, tcol)) in stat_rows.iter().enumerate() {
+                        let ry = row_y0 + ri as f32 * 20.0 * s;
+                        draw_rectangle(lx, ry, lw, 17.5 * s, Color::from_rgba(20, 25, 21, 240));
+                        draw_rectangle_lines(lx, ry, lw, 17.5 * s, 0.9 * s, Color::from_rgba(74, 80, 68, 210));
+                        match ik {
+                            0 => draw_bat_icon(BattalionKind::Infantry, lx + 10.0 * s, ry + 8.8 * s, 12.5 * s),
+                            1 => draw_anchor_mini_icon(lx + 10.0 * s, ry + 8.8 * s, 11.5 * s, *tcol),
+                            _ => draw_shield_mini_icon(lx + 10.0 * s, ry + 8.8 * s, 11.0 * s, *tcol),
+                        }
+                        draw_txt(txt, lx + 21.0 * s, ry + 12.4 * s, 9.8 * s, *tcol, font);
+                    }
+                }
+
+                // ===== ПРАВАЯ КОЛОНКА (4 карточки инфраструктуры, счётчик слотов, сетка 2×6, быстрые кнопки) =====
+                let rx = px + 120.0 * s;
+                let rw = 220.0 * s;
+                let can_build_here = self.started && owner == self.player;
+
+                let top_cards: [(BuildKind, String, bool, bool); 4] = [
+                    (
+                        BuildKind::Infrastructure,
+                        if q_inf > 0 { format!("{}+{}/5", p_inf, q_inf) } else { format!("{}/5", p_inf) },
+                        q_inf > 0,
+                        p_inf as u32 + q_inf >= 5,
+                    ),
+                    (
+                        BuildKind::Airbase,
+                        if q_air > 0 { format!("{}+{}/5", p_air, q_air) } else { format!("{}/5", p_air) },
+                        q_air > 0,
+                        p_air as u32 + q_air >= 5,
+                    ),
+                    (
+                        BuildKind::Fort,
+                        if q_fort > 0 { format!("{}+{}/5", p_fort, q_fort) } else { format!("{}/5", p_fort) },
+                        q_fort > 0,
+                        p_fort as u32 + q_fort >= 5,
+                    ),
+                    (
+                        BuildKind::Dockyard,
+                        if p_coastal { format!("{}", p_dock) } else { "—".to_string() },
+                        false,
+                        !p_coastal || free_slots == 0,
+                    ),
+                ];
+
+                let card_w = 52.0 * s;
+                let card_h = 46.0 * s;
+                for (ci, (kind, val_str, has_q, maxed_or_lock)) in top_cards.iter().enumerate() {
+                    let cx = rx + ci as f32 * (card_w + 4.0 * s);
+                    let cy = py + 32.0 * s;
+                    let accent = build_kind_color(*kind);
+                    let clicked = can_build_here
+                        && tap
+                            .map(|pt| pt.x >= cx && pt.x <= cx + card_w && pt.y >= cy && pt.y <= cy + card_h)
+                            .unwrap_or(false);
+                    draw_rectangle(cx, cy, card_w, card_h, Color::from_rgba(24, 30, 26, 244));
+                    draw_rectangle(cx, cy, card_w, 2.2 * s, if *maxed_or_lock && !*has_q { Color::from_rgba(92, 96, 90, 200) } else { accent });
+                    draw_rectangle_lines(
+                        cx,
+                        cy,
+                        card_w,
+                        card_h,
+                        if *has_q { 1.4 * s } else { 1.0 * s },
+                        if *has_q { GOLD } else { Color::from_rgba(96, 100, 86, 220) },
+                    );
+                    draw_build_icon(*kind, cx + card_w * 0.5, cy + 18.0 * s, 21.0 * s);
+                    if *kind == BuildKind::Dockyard && !p_coastal {
+                        draw_lock_icon(cx + card_w - 8.5 * s, cy + 9.5 * s, 10.0 * s, Color::from_rgba(218, 128, 118, 235));
+                    }
+                    let txt_col = if *has_q {
+                        GOLD
+                    } else if *maxed_or_lock {
+                        Color::from_rgba(148, 152, 146, 220)
                     } else {
-                        Color::from_rgba(140, 235, 155, 255)
-                    },
-                    font,
-                );
-                draw_txt(
-                    &format!("Гр:{} Воен:{} Верфь:{} Инфр:{}/5 Аэро:{}/5 Дот:{}/5 Див:{}", p_civ, p_mil, p_dock, p_inf, p_air, p_fort, divs_here),
-                    px + 10.0 * s,
-                    py + 85.0 * s,
-                    11.5 * s,
-                    LIGHTGRAY,
-                    font,
-                );
-                let mut border_summary: Vec<String> = Vec::new();
+                        WHITE
+                    };
+                    draw_txt_centered(val_str, cx + card_w * 0.5, cy + 40.5 * s, 10.2 * s, txt_col, font);
+                    if clicked {
+                        self.sim.queue_building(self.player, pid, *kind);
+                        ui_hit = true;
+                    }
+                }
+
+                // Счётчик ячеек / категория региона (или активный бой)
+                let sl_y = py + 82.0 * s;
+                draw_rectangle(rx, sl_y, rw, 15.5 * s, Color::from_rgba(20, 25, 21, 238));
+                if let Some((aw, dw_b, mw, _, _)) = battle_info {
+                    draw_txt(&format!("БОЙ: {}/{} vs {}/{}", aw, mw, dw_b, mw), rx + 5.0 * s, sl_y + 11.4 * s, 9.8 * s, ORANGE, font);
+                } else {
+                    let s_lbl = if q_fac > 0 {
+                        format!("Ячейки: {}+{}/{}", p_used, q_fac, p_cap)
+                    } else {
+                        format!("Ячейки: {}/{}", p_used, p_cap)
+                    };
+                    let s_col = if free_slots == 0 {
+                        Color::from_rgba(235, 118, 108, 255)
+                    } else if q_fac > 0 {
+                        GOLD
+                    } else {
+                        Color::from_rgba(138, 236, 152, 255)
+                    };
+                    draw_txt(&s_lbl, rx + 5.0 * s, sl_y + 11.4 * s, 9.8 * s, s_col, font);
+                    let cat = short_name(slot_category(p_cap), 13);
+                    draw_txt(&cat, rx + rw - 76.0 * s, sl_y + 11.2 * s, 8.8 * s, Color::from_rgba(196, 194, 178, 225), font);
+                }
+
+                // Сетка 2×6 ячеек застройки (как в HoI4: построенные / очередь / пустые / замки)
+                let cell_w = 34.0 * s;
+                let cell_h = 26.0 * s;
+                let gap_x = 3.2 * s;
+                let gap_y = 3.0 * s;
+                let g_y0 = py + 100.0 * s;
+                for slot_i in 0..12usize {
+                    let col_i = slot_i % 6;
+                    let row_i = slot_i / 6;
+                    let sx = rx + col_i as f32 * (cell_w + gap_x);
+                    let sy = g_y0 + row_i as f32 * (cell_h + gap_y);
+                    let u_civ = p_civ as usize;
+                    let u_mil = u_civ + p_mil as usize;
+                    let u_dock = u_mil + p_dock as usize;
+                    let u_q = u_dock + q_fac as usize;
+                    let cap_u = p_cap as usize;
+
+                    let is_locked = slot_i >= cap_u;
+                    let bg = if is_locked {
+                        Color::from_rgba(16, 18, 18, 210)
+                    } else if slot_i < u_dock {
+                        Color::from_rgba(32, 38, 34, 245)
+                    } else if slot_i < u_q {
+                        Color::from_rgba(46, 40, 24, 245)
+                    } else {
+                        Color::from_rgba(24, 29, 25, 232)
+                    };
+                    let brd = if slot_i >= u_dock && slot_i < u_q {
+                        GOLD
+                    } else if is_locked {
+                        Color::from_rgba(52, 56, 50, 170)
+                    } else {
+                        Color::from_rgba(88, 94, 78, 215)
+                    };
+                    draw_rectangle(sx, sy, cell_w, cell_h, bg);
+                    draw_rectangle_lines(sx, sy, cell_w, cell_h, 1.0 * s, brd);
+
+                    if slot_i < u_civ {
+                        draw_build_icon(BuildKind::CivFactory, sx + cell_w * 0.5, sy + cell_h * 0.5, 19.0 * s);
+                    } else if slot_i < u_mil {
+                        draw_build_icon(BuildKind::MilFactory, sx + cell_w * 0.5, sy + cell_h * 0.5, 19.0 * s);
+                    } else if slot_i < u_dock {
+                        draw_build_icon(BuildKind::Dockyard, sx + cell_w * 0.5, sy + cell_h * 0.5, 19.0 * s);
+                    } else if slot_i < u_q {
+                        draw_txt_centered("+", sx + cell_w * 0.5, sy + cell_h * 0.72, 15.0 * s, GOLD, font);
+                    } else if is_locked {
+                        draw_lock_icon(sx + cell_w * 0.5, sy + cell_h * 0.52, 13.0 * s, Color::from_rgba(88, 92, 86, 200));
+                    }
+                }
+
+                // Соседи на границе (для мини-чипов)
+                let mut border_summary: Vec<(usize, usize)> = Vec::new();
                 for &nb in &self.sim.provinces[pid].neighbors {
                     let nb_own = self.sim.provinces[nb].owner;
                     if nb_own != owner {
                         let nb_cnt = self.sim.divisions.iter().filter(|d| d.province == nb && d.owner == nb_own).count();
                         if nb_cnt > 0 {
-                            let tag = self.sim.countries[nb_own].tag;
-                            let entry = format!("{}:{}", tag, nb_cnt);
-                            if !border_summary.contains(&entry) {
-                                border_summary.push(entry);
+                            if let Some(entry) = border_summary.iter_mut().find(|e| e.0 == nb_own) {
+                                entry.1 += nb_cnt;
+                            } else {
+                                border_summary.push((nb_own, nb_cnt));
                             }
                         }
                     }
                 }
-                if !border_summary.is_empty() {
-                    draw_txt(
-                        &format!("На границе: {}", border_summary.join(", ")),
-                        px + 10.0 * s,
-                        py + 98.0 * s,
-                        10.8 * s,
-                        Color::from_rgba(245, 185, 95, 255),
-                        font,
-                    );
+
+                // Быстрые кнопки строительства + мини-чипы границы / статус отношений
+                let qb_y = py + 159.0 * s;
+                if can_build_here {
+                    let quick_fac = [BuildKind::CivFactory, BuildKind::MilFactory, BuildKind::Dockyard];
+                    for (qi, kind) in quick_fac.iter().enumerate() {
+                        let bx = rx + qi as f32 * 48.0 * s;
+                        let bw = 45.0 * s;
+                        let bh = 27.0 * s;
+                        let blocked = free_slots == 0 || (*kind == BuildKind::Dockyard && !p_coastal);
+                        let accent = if blocked { Color::from_rgba(168, 70, 68, 220) } else { build_kind_color(*kind) };
+                        let clicked = tap
+                            .map(|pt| pt.x >= bx && pt.x <= bx + bw && pt.y >= qb_y && pt.y <= qb_y + bh)
+                            .unwrap_or(false);
+                        draw_rectangle(bx, qb_y, bw, bh, Color::from_rgba(30, 36, 30, 245));
+                        draw_rectangle(bx, qb_y, bw, 2.0 * s, accent);
+                        draw_rectangle_lines(bx, qb_y, bw, bh, 1.0 * s, if blocked { accent } else { Color::from_rgba(116, 114, 92, 220) });
+                        draw_build_icon(*kind, bx + 16.0 * s, qb_y + 14.0 * s, 17.0 * s);
+                        draw_txt(if blocked { "×" } else { "+" }, bx + 29.0 * s, qb_y + 19.0 * s, 13.5 * s, accent, font);
+                        if clicked {
+                            self.sim.queue_building(self.player, pid, *kind);
+                            ui_hit = true;
+                        }
+                    }
+                    // Справа от 3 кнопок — мини-чипы врагов/соседей на границе
+                    if !border_summary.is_empty() {
+                        let (b_cid, b_cnt) = border_summary[0];
+                        let bcol = self.sim.countries[b_cid].color;
+                        let btag = self.sim.countries[b_cid].tag;
+                        let bx = rx + 146.0 * s;
+                        let bw = 74.0 * s;
+                        draw_rectangle(bx, qb_y, bw, 27.0 * s, Color::from_rgba(24, 24, 22, 240));
+                        draw_rectangle(bx, qb_y, 3.5 * s, 27.0 * s, Color::from_rgba(bcol[0], bcol[1], bcol[2], 255));
+                        draw_rectangle_lines(bx, qb_y, bw, 27.0 * s, 1.0 * s, Color::from_rgba(176, 132, 68, 220));
+                        draw_txt(&format!("{}:{}", btag, b_cnt), bx + 8.0 * s, qb_y + 11.5 * s, 9.6 * s, Color::from_rgba(250, 206, 118, 255), font);
+                        let extra = if border_summary.len() > 1 { format!("+{} гос.", border_summary.len() - 1) } else { "граница".to_string() };
+                        draw_txt(&extra, bx + 8.0 * s, qb_y + 22.8 * s, 8.6 * s, LIGHTGRAY, font);
+                    }
+                } else {
+                    draw_rectangle(rx, qb_y, rw, 27.0 * s, Color::from_rgba(20, 25, 22, 238));
+                    draw_rectangle_lines(rx, qb_y, rw, 27.0 * s, 1.0 * s, Color::from_rgba(84, 88, 76, 210));
+                    if self.started {
+                        let rel = self.sim.get_relation(self.player, owner);
+                        let status = if self.sim.is_at_war(self.player, owner) {
+                            ("ВОЙНА", Color::from_rgba(242, 92, 82, 255))
+                        } else if self.sim.are_allies(self.player, owner) {
+                            ("СОЮЗНИК", Color::from_rgba(104, 226, 132, 255))
+                        } else if self.sim.has_nap(self.player, owner) {
+                            ("ПАКТ", Color::from_rgba(112, 206, 248, 255))
+                        } else {
+                            ("НЕЙТРАЛ", Color::from_rgba(220, 218, 200, 240))
+                        };
+                        draw_txt(status.0, rx + 8.0 * s, qb_y + 17.5 * s, 10.6 * s, status.1, font);
+                        draw_txt(&format!("Отнош.: {:+}", rel), rx + rw - 76.0 * s, qb_y + 17.5 * s, 10.2 * s, if rel >= 0 { Color::from_rgba(148, 232, 152, 255) } else { Color::from_rgba(240, 132, 122, 255) }, font);
+                    } else {
+                        let (cf, mf) = self.sim.country_factories(owner);
+                        let df = self.sim.country_dockyards(owner);
+                        let tot_d = self.sim.divisions.iter().filter(|d| d.owner == owner).count();
+                        draw_txt_centered(
+                            &format!("{}  •  Фаб:{}/{}/{}  •  Див:{}", owner_tag, cf, mf, df, tot_d),
+                            rx + rw * 0.5,
+                            qb_y + 17.5 * s,
+                            10.2 * s,
+                            Color::from_rgba(228, 224, 204, 245),
+                            font,
+                        );
+                    }
                 }
 
+                // ===== НИЖНИЙ РЯД ДЕЙСТВИЙ (y = py + 194, h = 34) =====
+                let act_y = py + 194.0 * s;
+                let act_h = 34.0 * s;
                 if self.started {
                     if owner == self.player {
-                        let quick = [
-                            BuildKind::CivFactory,
-                            BuildKind::MilFactory,
-                            BuildKind::Dockyard,
-                            BuildKind::Infrastructure,
-                            BuildKind::Airbase,
-                            BuildKind::Fort,
-                        ];
-                        for (qi, kind) in quick.iter().enumerate() {
-                            let bx = px + 6.0 * s + qi as f32 * 52.5 * s;
-                            let by = py + 94.0 * s;
-                            let bw = 50.0 * s;
-                            let bh = 35.0 * s;
-                            let blocked = (kind.uses_factory_slot() && free_slots == 0)
-                                || (*kind == BuildKind::Dockyard && !p_coastal);
-                            let accent = if blocked { Color::from_rgba(185, 70, 70, 255) } else { build_kind_color(*kind) };
-                            let clicked = tap
-                                .map(|pt| pt.x >= bx && pt.x <= bx + bw && pt.y >= by && pt.y <= by + bh)
-                                .unwrap_or(false);
-                            draw_rectangle(bx, by, bw, bh, Color::from_rgba(34, 42, 54, 245));
-                            draw_rectangle(bx, by, bw, 2.5 * s, accent);
-                            draw_rectangle_lines(bx, by, bw, bh, 1.0 * s, if blocked { accent } else { GRAY });
-                            draw_build_icon(*kind, bx + 20.0 * s, by + 18.0 * s, 18.5 * s);
-                            draw_txt(if blocked { "0" } else { "+" }, bx + 34.0 * s, by + 23.0 * s, 15.0 * s, accent, font);
-                            if clicked {
-                                self.sim.queue_building(self.player, pid, *kind);
-                                ui_hit = true;
-                            }
-                        }
-
-                        let tpl_name = short_name(&self.sim.countries[self.player].templates[self.selected_tpl].name, 14);
+                        let tpl_name = short_name(&self.sim.countries[self.player].templates[self.selected_tpl].name, 10);
                         if !p_core && p_comp >= 80.0 && p_res <= 20.0 {
-                            if ui_button(px + 10.0 * s, py + 135.0 * s, 150.0 * s, 32.0 * s, &format!("+ Обуч: {}", tpl_name), false, s, tap, font) {
+                            if ui_button(px + 6.0 * s, act_y, 108.0 * s, act_h, "+ Обуч.", false, s, tap, font) {
                                 self.sim.queue_division_training(self.player, self.selected_tpl, pid);
                                 ui_hit = true;
                             }
-                            if ui_button(px + 164.0 * s, py + 135.0 * s, 152.0 * s, 32.0 * s, "НАЦИОН. (50 ПВ)", true, s, tap, font) {
+                            if ui_button(px + 118.0 * s, act_y, 108.0 * s, act_h, "НАЦ. (50 ПВ)", true, s, tap, font) {
                                 self.sim.integrate_province(self.player, pid);
                                 ui_hit = true;
                             }
-                        } else if ui_button(px + 10.0 * s, py + 135.0 * s, 306.0 * s, 32.0 * s, &format!("+ Обучить: {}", tpl_name), false, s, tap, font) {
-                            self.sim.queue_division_training(self.player, self.selected_tpl, pid);
-                            ui_hit = true;
-                        }
-                        if ui_button(
-                            px + 10.0 * s,
-                            py + 173.0 * s,
-                            306.0 * s,
-                            32.0 * s,
-                            if self.order_mode { "ОТМЕНА ПРИКАЗА" } else { "МАРШ / АТАКА (ЛЮБОЙ РЕГИОН)" },
-                            self.order_mode,
-                            s,
-                            tap,
-                            font,
-                        ) {
-                            self.order_mode = !self.order_mode;
-                            ui_hit = true;
+                            if ui_button(px + 230.0 * s, act_y, 110.0 * s, act_h, if self.order_mode { "ОТМЕНА" } else { "МАРШ/БОЙ" }, self.order_mode, s, tap, font) {
+                                self.order_mode = !self.order_mode;
+                                ui_hit = true;
+                            }
+                        } else {
+                            if ui_button(px + 6.0 * s, act_y, 164.0 * s, act_h, &format!("+ Обуч.: {}", tpl_name), false, s, tap, font) {
+                                self.sim.queue_division_training(self.player, self.selected_tpl, pid);
+                                ui_hit = true;
+                            }
+                            if ui_button(px + 176.0 * s, act_y, 164.0 * s, act_h, if self.order_mode { "ОТМЕНА ПРИКАЗА" } else { "МАРШ / АТАКА" }, self.order_mode, s, tap, font) {
+                                self.order_mode = !self.order_mode;
+                                ui_hit = true;
+                            }
                         }
                     } else {
-                        if ui_button(px + 10.0 * s, py + 114.0 * s, 306.0 * s, 38.0 * s, "ОТКРЫТЬ ДИПЛОМАТИЮ", true, s, tap, font) {
+                        if ui_button(px + 6.0 * s, act_y, 164.0 * s, act_h, "ДИПЛОМАТИЯ", true, s, tap, font) {
                             self.diplomacy_target = Some(owner);
                             self.active_tab = 6;
                             ui_hit = true;
@@ -6730,33 +6637,44 @@ impl GameState {
                             let has_wg = self.sim.has_war_goal(self.player, owner);
                             let just_opt = self.sim.get_justification(self.player, owner).map(|j| (j.days_done, j.days_total));
                             if has_wg {
-                                if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОБЪЯВИТЬ ВОЙНУ!", true, s, tap, font) {
+                                if ui_button(px + 176.0 * s, act_y, 164.0 * s, act_h, "ОБЪЯВИТЬ ВОЙНУ!", true, s, tap, font) {
                                     ui_hit = true;
                                     self.sim.declare_war_paid(self.player, owner);
                                 }
                             } else if let Some((dd, dt)) = just_opt {
-                                if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, &format!("ОПРАВДАНИЕ: {}/{} дн.", dd, dt), false, s, tap, font) {
+                                if ui_button(px + 176.0 * s, act_y, 164.0 * s, act_h, &format!("ОПРАВД.: {}/{}", dd, dt), false, s, tap, font) {
                                     ui_hit = true;
                                     self.diplomacy_target = Some(owner);
                                     self.active_tab = 6;
                                 }
-                            } else if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОПРАВДАТЬ ВОЙНУ (30 ПВ)", false, s, tap, font) {
+                            } else if ui_button(px + 176.0 * s, act_y, 164.0 * s, act_h, "ОПРАВД. ВОЙНУ (30)", false, s, tap, font) {
                                 ui_hit = true;
                                 self.sim.start_war_goal(self.player, owner);
                             }
                         } else {
                             let ws = self.sim.total_side_war_score(self.player, owner);
-                            if ui_button(px + 10.0 * s, py + 158.0 * s, 150.0 * s, 36.0 * s, &format!("МИРН. КОНФ. ({:.0})", ws), true, s, tap, font) {
+                            if ui_button(px + 176.0 * s, act_y, 82.0 * s, act_h, &format!("МИР ({:.0})", ws), true, s, tap, font) {
                                 ui_hit = true;
                                 self.sim.open_peace_conference(self.player, owner, false);
                                 self.paused = true;
                             }
-                            if ui_button(px + 166.0 * s, py + 158.0 * s, 150.0 * s, 36.0 * s, "БЕЛЫЙ МИР", false, s, tap, font) {
+                            if ui_button(px + 262.0 * s, act_y, 78.0 * s, act_h, "БЕЛ. МИР", false, s, tap, font) {
                                 ui_hit = true;
                                 self.sim.make_peace_paid(self.player, owner);
                             }
                         }
                     }
+                } else {
+                    draw_rectangle(px + 6.0 * s, act_y, pw - 12.0 * s, act_h, Color::from_rgba(24, 30, 26, 232));
+                    draw_rectangle_lines(px + 6.0 * s, act_y, pw - 12.0 * s, act_h, 1.0 * s, Color::from_rgba(128, 118, 86, 210));
+                    draw_txt_centered(
+                        "Нажмите «СТАРТ 1910» сверху для начала игры",
+                        px + pw * 0.5,
+                        act_y + 21.5 * s,
+                        10.8 * s,
+                        Color::from_rgba(226, 212, 166, 240),
+                        font,
+                    );
                 }
             }
         }
@@ -7963,7 +7881,6 @@ async fn main() {
     next_frame().await;
 
     sim.apply_coastal_map(&prov_grid);
-    let prov_props = build_prov_props(&sim.provinces, &prov_grid);
     draw_loading_screen(0.88, "Генерация текстур и атласа карты мира...", quote, font.as_ref());
     next_frame().await;
 
@@ -7971,7 +7888,7 @@ async fn main() {
     draw_loading_screen(1.0, "Готово! Открытие главного меню...", quote, font.as_ref());
     next_frame().await;
 
-    let mut game = GameState::from_parts(font, sim, prov_grid, prov_props, atlas);
+    let mut game = GameState::from_parts(font, sim, prov_grid, atlas);
 
     let mut last_interact = macroquad::miniquad::date::now();
     let mut last_map_refresh = 0.0_f64;
