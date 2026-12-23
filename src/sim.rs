@@ -1854,9 +1854,9 @@ impl Sim {
         let mut provinces: Vec<Province> = provinces_1910()
             .into_iter()
             .map(|p| {
-                let total = p.factories.max(1);
+                let total = p.factories;
                 let mil = (total * 2 / 5).max(if total >= 3 { 1 } else { 0 });
-                let civ = total.saturating_sub(mil).max(1);
+                let civ = total.saturating_sub(mil);
                 let infra = match total {
                     0..=1 => 1,
                     2..=4 => 2,
@@ -1943,7 +1943,7 @@ impl Sim {
         let mut divisions = Vec::new();
         for (pid, p) in provinces.iter().enumerate() {
             let total_fac = p.civ_factories + p.mil_factories;
-            let count = (total_fac / 3).max(1);
+            let count = if total_fac == 0 { 0 } else { (total_fac / 3).max(1) };
             let tpl = if p.terrain == 3 || (p.terrain == 0 && total_fac <= 2) { 1 } else { 0 };
             let max_org = countries[p.owner].templates[tpl].max_org;
             for _ in 0..count {
@@ -2772,30 +2772,29 @@ impl Sim {
             }
         }
 
-        for cid in 0..num_c {
-            let has_sea_supply = self
-                .provinces
-                .iter()
-                .any(|p| p.owner == cid && p.coastal && p.supplied);
-            if has_sea_supply {
-                let mut sea_q = Vec::new();
-                for (pid, p) in self.provinces.iter_mut().enumerate() {
-                    if p.owner == cid && p.coastal && !p.supplied {
-                        p.supplied = true;
-                        sea_q.push(pid);
-                    }
-                }
-                let mut sh = 0;
-                while sh < sea_q.len() {
-                    let u = sea_q[sh];
-                    sh += 1;
-                    for idx in 0..self.provinces[u].neighbors.len() {
-                        let v = self.provinces[u].neighbors[idx];
-                        if self.provinces[v].owner == cid && !self.provinces[v].supplied {
-                            self.provinces[v].supplied = true;
-                            sea_q.push(v);
-                        }
-                    }
+        let mut has_sea_supply = vec![false; num_c];
+        for p in &self.provinces {
+            if p.coastal && p.supplied {
+                has_sea_supply[p.owner] = true;
+            }
+        }
+        let mut sea_q = Vec::new();
+        for (pid, p) in self.provinces.iter_mut().enumerate() {
+            if p.coastal && !p.supplied && has_sea_supply[p.owner] {
+                p.supplied = true;
+                sea_q.push(pid);
+            }
+        }
+        let mut sh = 0;
+        while sh < sea_q.len() {
+            let u = sea_q[sh];
+            sh += 1;
+            let own = self.provinces[u].owner;
+            for idx in 0..self.provinces[u].neighbors.len() {
+                let v = self.provinces[u].neighbors[idx];
+                if self.provinces[v].owner == own && !self.provinces[v].supplied {
+                    self.provinces[v].supplied = true;
+                    sea_q.push(v);
                 }
             }
         }
@@ -5060,6 +5059,7 @@ impl Sim {
             }
 
             let mut border_load = vec![0u32; num_p];
+            let mut enemy_divs_at = vec![0usize; num_p];
             for d in &self.divisions {
                 if d.owner == owner && d.army_id == Some(army.id) {
                     if let Some(mt) = d.moving_to {
@@ -5069,6 +5069,8 @@ impl Sim {
                     } else if is_border[d.province] {
                         border_load[d.province] += 1;
                     }
+                } else if self.is_at_war(owner, d.owner) && d.province < num_p {
+                    enemy_divs_at[d.province] += 1;
                 }
             }
 
@@ -5104,11 +5106,7 @@ impl Sim {
                         if !self.is_at_war(owner, self.provinces[nb].owner) {
                             continue;
                         }
-                        let enemy_divs = self
-                            .divisions
-                            .iter()
-                            .filter(|ed| ed.province == nb && self.is_at_war(owner, ed.owner))
-                            .count();
+                        let enemy_divs = enemy_divs_at[nb];
                         if best_target.map(|(_, c)| enemy_divs < c).unwrap_or(true) {
                             best_target = Some((nb, enemy_divs));
                         }
@@ -5292,9 +5290,14 @@ impl Sim {
         let mut xp_gain = vec![0.0f32; self.countries.len()];
         let mut ws_gain: Vec<(usize, usize, f32)> = Vec::new();
 
-        // Группируем атакующие дивизии по целевой провинции для расчёта ширины фронта (80 + 40 за фланг)
+        // Группируем дивизии по провинции и атакующих по цели для быстрого расчёта боёв
+        let mut divs_by_prov: Vec<Vec<usize>> = vec![Vec::new(); num_p];
         let mut attackers_by_target: Vec<Vec<usize>> = vec![Vec::new(); num_p];
         for i in 0..n {
+            let cur_p = self.divisions[i].province;
+            if cur_p < num_p {
+                divs_by_prov[cur_p].push(i);
+            }
             let att_owner = self.divisions[i].owner;
             let Some(target) = self.divisions[i].moving_to else {
                 self.divisions[i].entrench = (self.divisions[i].entrench + 0.08).min(10.0);
@@ -5317,11 +5320,10 @@ impl Sim {
             let first_att_owner = self.divisions[att_list[0]].owner;
             let target_owner = self.provinces[target].owner;
 
-            let defenders: Vec<usize> = (0..n)
-                .filter(|&j| {
-                    self.divisions[j].province == target
-                        && self.is_at_war(first_att_owner, self.divisions[j].owner)
-                })
+            let defenders: Vec<usize> = divs_by_prov[target]
+                .iter()
+                .copied()
+                .filter(|&j| self.is_at_war(first_att_owner, self.divisions[j].owner))
                 .collect();
 
             if defenders.is_empty() {

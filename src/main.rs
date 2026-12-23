@@ -53,11 +53,15 @@ fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<P
         let slots = p.total_slots();
 
         // Городские домики вокруг центра провинции
-        let house_target = match slots {
-            10.. => 4,
-            6..=9 => 3,
-            3..=5 => 2,
-            _ => 1,
+        let house_target = if p.civ_factories + p.mil_factories == 0 {
+            1
+        } else {
+            match slots {
+                10.. => 4,
+                6..=9 => 3,
+                3..=5 => 2,
+                _ => 1,
+            }
         };
         let mut seed = (pid as u32).wrapping_mul(977).wrapping_add(13);
         let mut placed_h = 0usize;
@@ -82,10 +86,10 @@ fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<P
 
         // Природные объекты: леса (1), горы (2), джунгли (4), редкие рощи на равнинах (0)
         let (nat_kind, nat_target) = match p.terrain {
-            1 => (1u8, 5usize), // Леса (ели)
-            2 => (3u8, 4usize), // Горы (пики со снегом)
-            4 => (2u8, 5usize), // Джунгли (густые кроны)
-            0 => (2u8, 2usize), // Равнины (редкие деревья)
+            1 => (1u8, 3usize), // Леса (ели)
+            2 => (3u8, 3usize), // Горы (пики со снегом)
+            4 => (2u8, 3usize), // Джунгли (густые кроны)
+            0 => (2u8, 1usize), // Равнины (редкие деревья)
             _ => (1u8, 0usize), // Пустыня
         };
         let mut placed_n = 0usize;
@@ -2395,8 +2399,8 @@ impl GameState {
         // Плашки ячеек стройки на карте (когда открыта вкладка СТРОЙКА)
         if self.started && self.active_tab == 1 {
             let bs = s * (self.zoom / 2.6).clamp(0.62, 1.05);
-            let show_all = self.zoom >= 1.65;
-            let show_major = self.zoom >= 1.15;
+            let show_all = self.zoom >= 2.25;
+            let show_major = self.zoom >= 1.25;
 
             for (pid, p) in self.sim.provinces.iter().enumerate() {
                 if p.owner != self.player {

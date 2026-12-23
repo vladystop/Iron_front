@@ -861,7 +861,7 @@ static MAP_VERTS: [(i16, i16); 10289] = [
     (13220,4460),(3000,6120),(3100,6170),(3220,6140),(3280,6050),(3220,5990),(3090,6000),(3000,6050),(3430,6260),(3520,6290),(3620,6220),(3640,6110),
     (3530,6090),(3440,6170),(2720,5900),(2780,5890),(2790,5790),(2720,5810),(2740,6130),(2830,6180),(2920,6210),(2980,6180),(2900,6120),(2820,6110),
     (2530,6120),(2580,6220),(2550,6230),(2510,6130),(2720,6920),(2830,6930),(2860,6880),(2750,6870),(1240,5910),(1340,5940),(1420,5910),(1390,5830),
-    (1280,5840),(1230,5870),(1420,5880),(1490,5880),(1470,5780),(1410,5790),(1600,5950),(1760,5950),(1760,5920),(1610,5920),(1400,6340),(1460,6340),
+    (1280,5840),(1230,5870),(1420,5880),(1490,5880),(1470,5780),(1410,5790),(1605,5945),(1690,5956),(1772,5935),(1675,5918),(1400,6340),(1460,6340),
     (1480,6300),(1410,6300),(-9210,4680),(-9020,4790),(-8820,4890),(-8600,4880),(-8460,4750),(-8480,4650),(-8650,4650),(-8820,4690),(-9040,4670),(-8770,4580),
     (-8660,4600),(-8530,4580),(-8580,4440),(-8650,4250),(-8720,4160),(-8780,4240),(-8790,4400),(-8450,4610),(-8250,4620),(-8020,4550),(-8030,4450),(-8180,4310),
     (-8260,4300),(-8380,4420),(-8420,4530),(-8340,4170),(-8120,4260),(-7900,4280),(-7920,4220),(-8160,4150),(-8320,4140),(-7980,4330),(-7820,4390),(-7620,4420),
@@ -1098,12 +1098,20 @@ fn build_prov_u16_grid(provinces: &[Province], w: usize, h: usize) -> Vec<u16> {
         if p.region as usize > max_reg { max_reg = p.region as usize; }
     }
     let stride = max_own + 1;
-    let mut by_reg_own: Vec<Vec<usize>> = vec![Vec::new(); (max_reg + 1) * stride];
-    let mut by_reg: Vec<Vec<usize>> = vec![Vec::new(); max_reg + 1];
+    // Компактные записи (lat, lon, pid), отсортированные по широте для точного бинарного поиска без обёртки полюсов
+    let mut by_reg_own: Vec<Vec<(f32, f32, u16)>> = vec![Vec::new(); (max_reg + 1) * stride];
+    let mut by_reg: Vec<Vec<(f32, f32, u16)>> = vec![Vec::new(); max_reg + 1];
     for (idx, p) in provinces.iter().enumerate() {
         let r = p.region as usize;
-        by_reg_own[r * stride + p.owner].push(idx);
-        by_reg[r].push(idx);
+        let rec = (p.lat, p.lon, idx as u16);
+        by_reg_own[r * stride + p.owner].push(rec);
+        by_reg[r].push(rec);
+    }
+    for v in &mut by_reg_own {
+        v.sort_unstable_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    }
+    for v in &mut by_reg {
+        v.sort_unstable_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     }
 
     let wf = w as f32;
@@ -1143,18 +1151,44 @@ fn build_prov_u16_grid(provinces: &[Province], w: usize, h: usize) -> Vec<u16> {
                 continue;
             };
 
+            let mid = cands.partition_point(|&(plat, _, _)| plat < tlat);
             let mut best_id = LAND_WATER;
             let mut best_dist = f32::MAX;
-            for &idx in cands {
-                let p = &provinces[idx];
-                let mut dlon = p.lon - tlon;
+
+            let mut j = mid;
+            while j < cands.len() {
+                let (plat, plon, pid) = cands[j];
+                let dlat = (plat - tlat) * 1.15;
+                let dlat2 = dlat * dlat;
+                if dlat2 >= best_dist {
+                    break;
+                }
+                let mut dlon = plon - tlon;
                 if dlon > 180.0 { dlon -= 360.0; }
                 if dlon < -180.0 { dlon += 360.0; }
-                let dlat = (p.lat - tlat) * 1.15;
-                let d2 = dlon * dlon + dlat * dlat;
+                let d2 = dlon * dlon + dlat2;
                 if d2 < best_dist {
                     best_dist = d2;
-                    best_id = idx as u16;
+                    best_id = pid;
+                }
+                j += 1;
+            }
+            let mut i = mid;
+            while i > 0 {
+                i -= 1;
+                let (plat, plon, pid) = cands[i];
+                let dlat = (plat - tlat) * 1.15;
+                let dlat2 = dlat * dlat;
+                if dlat2 >= best_dist {
+                    break;
+                }
+                let mut dlon = plon - tlon;
+                if dlon > 180.0 { dlon -= 360.0; }
+                if dlon < -180.0 { dlon += 360.0; }
+                let d2 = dlon * dlon + dlat2;
+                if d2 < best_dist {
+                    best_dist = d2;
+                    best_id = pid;
                 }
             }
             out[row + px] = best_id;
@@ -1320,39 +1354,48 @@ fn sea_color(code: u8) -> Color {
     }
 }
 
-/// Лёгкая физическая текстура рельефа (отмывка гор/лесов/пустынь в стиле атласа).
+#[inline]
+fn hash2(x: i32, y: i32) -> f32 {
+    let mut h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    ((h ^ (h >> 16)) & 0xFF) as f32 / 255.0 - 0.5
+}
+
+#[inline]
+fn smooth_noise(px: usize, py: usize, shift: u32) -> f32 {
+    let gx = (px >> shift) as i32;
+    let gy = (py >> shift) as i32;
+    let mask = (1usize << shift) - 1;
+    let inv = 1.0 / (1usize << shift) as f32;
+    let tx = (px & mask) as f32 * inv;
+    let ty = (py & mask) as f32 * inv;
+    let sx = tx * tx * (3.0 - 2.0 * tx);
+    let sy = ty * ty * (3.0 - 2.0 * ty);
+    let a = hash2(gx, gy);
+    let b = hash2(gx + 1, gy);
+    let c = hash2(gx, gy + 1);
+    let d = hash2(gx + 1, gy + 1);
+    let ab = a + (b - a) * sx;
+    let cd = c + (d - c) * sx;
+    ab + (cd - ab) * sy
+}
+
+/// Мягкая органическая текстура рельефа без диагональной сетки (в стиле печатного атласа).
 #[inline]
 fn shade_land_rgb(base: [u8; 3], terrain: u8, px: usize, py: usize, mult: f32) -> [u8; 3] {
-    let fx = px as f32;
-    let fy = py as f32;
+    let n_coarse = smooth_noise(px, py, 4);
+    let n_fine = smooth_noise(px, py, 2);
     let (r_off, g_off, b_off, t_mult) = match terrain {
-        // Горы: мягкие диагональные гребни со светом и тенью
-        2 => {
-            let ridge = ((fx * 0.23 + fy * 0.19).sin()
-                + (fx * 0.11 - fy * 0.29).cos() * 0.7)
-                * 0.048;
-            (0.0_f32, -2.0_f32, -4.0_f32, 0.94 + ridge)
-        }
+        // Горы: мягкий неровный рельеф без «клетки»
+        2 => (2.0_f32, 0.0_f32, -3.0_f32, 0.94 + n_coarse * 0.10 + n_fine * 0.045),
         // Леса: чуть глубже и прохладнее
-        1 => {
-            let n = ((fx * 0.37 + fy * 0.21).sin() * (fx * 0.19 - fy * 0.43).cos()) * 0.025;
-            (-4.0, 2.0, -4.0, 0.96 + n)
-        }
-        // Пустыни: мягкий тёплый оттенок
-        3 => {
-            let n = (fx * 0.17 + fy * 0.27).sin() * 0.02;
-            (8.0, 5.0, -5.0, 1.00 + n)
-        }
-        // Джунгли: более насыщенный и чуть темнее
-        4 => {
-            let n = ((fx * 0.41 - fy * 0.31).sin() * (fx * 0.27 + fy * 0.23).cos()) * 0.03;
-            (-6.0, 3.0, -6.0, 0.93 + n)
-        }
-        // Равнины: лёгкая естественная вариация бумаги
-        _ => {
-            let n = (fx * 0.09 + fy * 0.07).sin() * 0.015;
-            (0.0, 0.0, 0.0, 1.0 + n)
-        }
+        1 => (-3.0, 2.0, -3.0, 0.96 + n_coarse * 0.05 + n_fine * 0.025),
+        // Пустыни: мягкий тёплый зернистый оттенок
+        3 => (7.0, 4.0, -4.0, 1.00 + n_coarse * 0.045 + n_fine * 0.02),
+        // Джунгли: более насыщенные и чуть темнее
+        4 => (-5.0, 3.0, -5.0, 0.93 + n_coarse * 0.06 + n_fine * 0.03),
+        // Равнины: лёгкая естественная фактура бумаги
+        _ => (0.0, 0.0, 0.0, 1.00 + n_coarse * 0.026 + n_fine * 0.012),
     };
     let m = mult * t_mult;
     [
@@ -1367,9 +1410,14 @@ pub struct MapAtlas {
     pub prov_tex: Texture2D,
     pub build_overlay_tex: Texture2D,
     pub daynight_tex: Texture2D,
+    country_img: Image,
+    prov_img: Image,
     build_overlay_img: Image,
     daynight_img: Image,
     prov_bboxes: Vec<(usize, usize, usize, usize)>,
+    hr_bboxes: Vec<(usize, usize, usize, usize)>,
+    last_owners: Vec<usize>,
+    last_alliances_mode: bool,
     last_hatched_provs: Vec<usize>,
     hr_grid: Vec<u16>,
     sea_cache: Vec<u8>,
@@ -1386,20 +1434,10 @@ fn build_hatch_rgb(kind: BuildKind) -> [u8; 3] {
     }
 }
 
-fn paint_atlas_images(
-    hr_grid: &[u16],
-    sea_cache: &[u8],
-    provinces: &[Province],
-    countries: &[Country],
-    alliances: &[Alliance],
-    alliances_mode: bool,
-    country_img: &mut Image,
-    prov_img: &mut Image,
-) {
-    let num_c = countries.len();
-    let mut color_lut = vec![[238u8, 240u8, 244u8]; num_c];
+fn build_color_lut(countries: &[Country], alliances: &[Alliance], alliances_mode: bool) -> Vec<[u8; 3]> {
+    let mut lut = vec![[238u8, 240u8, 244u8]; countries.len()];
     for (cid, c) in countries.iter().enumerate() {
-        color_lut[cid] = if alliances_mode {
+        lut[cid] = if alliances_mode {
             if let Some(al) = alliances.iter().find(|al| al.members.contains(&cid)) {
                 countries[al.leader].color
             } else {
@@ -1409,18 +1447,37 @@ fn paint_atlas_images(
             c.color
         };
     }
+    lut
+}
 
-    for py in 0..TEX_H {
+fn paint_atlas_rect(
+    hr_grid: &[u16],
+    sea_cache: &[u8],
+    provinces: &[Province],
+    color_lut: &[[u8; 3]],
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+    skip_water: bool,
+    country_img: &mut Image,
+    prov_img: &mut Image,
+) {
+    let x1_c = x1.min(TEX_W - 1);
+    let y1_c = y1.min(TEX_H - 1);
+    for py in y0..=y1_c {
         let row = py * TEX_W;
         let has_up = py > 0;
         let has_dn = py + 1 < TEX_H;
-        for px in 0..TEX_W {
+        for px in x0..=x1_c {
             let idx = row + px;
             let v = hr_grid[idx];
             if v == LAND_WATER {
-                let sc = sea_color(sea_cache[idx]);
-                country_img.set_pixel(px as u32, py as u32, sc);
-                prov_img.set_pixel(px as u32, py as u32, sc);
+                if !skip_water {
+                    let sc = sea_color(sea_cache[idx]);
+                    country_img.set_pixel(px as u32, py as u32, sc);
+                    prov_img.set_pixel(px as u32, py as u32, sc);
+                }
                 continue;
             }
             let pid = v as usize;
@@ -1435,7 +1492,6 @@ fn paint_atlas_images(
 
             let touches_water = left == LAND_WATER || right == LAND_WATER || up == LAND_WATER || dn == LAND_WATER;
 
-            // Тонкие 1px государственные границы (0.38 на ведущей стороне + 0.78 сглаживание на соседней)
             let mut c_mult = 1.0_f32;
             if touches_water {
                 c_mult = 0.44;
@@ -1451,7 +1507,6 @@ fn paint_atlas_images(
                 }
             }
 
-            // Тонкие 1px внутренние границы провинций (0.72 ведущая + 0.90 сглаживание)
             let mut p_mult = c_mult;
             if !touches_water && c_mult > 0.75 {
                 for (nb, is_lead) in [(right, true), (dn, true), (left, false), (up, false)] {
@@ -1476,7 +1531,6 @@ fn paint_atlas_images(
 
 impl MapAtlas {
     pub fn build(provinces: &[Province], countries: &[Country], grid: &[Option<usize>]) -> Self {
-        // bbox для слоя штриховки строек (1440x720)
         let mut prov_bboxes = vec![(MAP_W, 0usize, MAP_H, 0usize); provinces.len()];
         for py in 0..MAP_H {
             let row = py * MAP_W;
@@ -1491,18 +1545,36 @@ impl MapAtlas {
             }
         }
 
-        // Высокодетализированный растр 2880x1440 прямо из векторных полигонов
         let hr_grid = build_prov_u16_grid(provinces, TEX_W, TEX_H);
         let sea_cache = compute_sea_cache_hr(&hr_grid);
 
+        let mut hr_bboxes = vec![(TEX_W, 0usize, TEX_H, 0usize); provinces.len()];
+        for py in 0..TEX_H {
+            let row = py * TEX_W;
+            for px in 0..TEX_W {
+                let v = hr_grid[row + px];
+                if v != LAND_WATER {
+                    let bb = &mut hr_bboxes[v as usize];
+                    if px < bb.0 { bb.0 = px; }
+                    if px > bb.1 { bb.1 = px; }
+                    if py < bb.2 { bb.2 = py; }
+                    if py > bb.3 { bb.3 = py; }
+                }
+            }
+        }
+
         let mut country_img = Image::gen_image_color(TEX_W as u16, TEX_H as u16, BLACK);
         let mut prov_img = Image::gen_image_color(TEX_W as u16, TEX_H as u16, BLACK);
-        paint_atlas_images(
+        let color_lut = build_color_lut(countries, &[], false);
+        paint_atlas_rect(
             &hr_grid,
             &sea_cache,
             provinces,
-            countries,
-            &[],
+            &color_lut,
+            0,
+            TEX_W - 1,
+            0,
+            TEX_H - 1,
             false,
             &mut country_img,
             &mut prov_img,
@@ -1521,14 +1593,21 @@ impl MapAtlas {
         let daynight_tex = Texture2D::from_image(&daynight_img);
         daynight_tex.set_filter(FilterMode::Linear);
 
+        let last_owners = provinces.iter().map(|p| p.owner).collect();
+
         Self {
             country_tex,
             prov_tex,
             build_overlay_tex,
             daynight_tex,
+            country_img,
+            prov_img,
             build_overlay_img,
             daynight_img,
             prov_bboxes,
+            hr_bboxes,
+            last_owners,
+            last_alliances_mode: false,
             last_hatched_provs: Vec::new(),
             hr_grid,
             sea_cache,
@@ -1610,28 +1689,104 @@ impl MapAtlas {
         self.build_overlay_tex.update(&self.build_overlay_img);
     }
 
+
     pub fn refresh_mode(
-        &self,
+        &mut self,
         provinces: &[Province],
         countries: &[Country],
         alliances: &[Alliance],
         alliances_mode: bool,
         _grid: &[Option<usize>],
     ) {
-        let mut country_img = Image::gen_image_color(TEX_W as u16, TEX_H as u16, BLACK);
-        let mut prov_img = Image::gen_image_color(TEX_W as u16, TEX_H as u16, BLACK);
-        paint_atlas_images(
-            &self.hr_grid,
-            &self.sea_cache,
-            provinces,
-            countries,
-            alliances,
-            alliances_mode,
-            &mut country_img,
-            &mut prov_img,
-        );
-        self.country_tex.update(&country_img);
-        self.prov_tex.update(&prov_img);
+        let color_lut = build_color_lut(countries, alliances, alliances_mode);
+        let full_repaint = alliances_mode != self.last_alliances_mode
+            || self.last_owners.len() != provinces.len();
+
+        if full_repaint {
+            paint_atlas_rect(
+                &self.hr_grid,
+                &self.sea_cache,
+                provinces,
+                &color_lut,
+                0,
+                TEX_W - 1,
+                0,
+                TEX_H - 1,
+                true,
+                &mut self.country_img,
+                &mut self.prov_img,
+            );
+            self.last_alliances_mode = alliances_mode;
+            self.last_owners.resize(provinces.len(), 0);
+            for (i, p) in provinces.iter().enumerate() {
+                self.last_owners[i] = p.owner;
+            }
+        } else {
+            // Во время войны перекрашиваем только прямоугольники изменившихся провинций (+1 px на границу)
+            let mut any_changed = false;
+            for (pid, p) in provinces.iter().enumerate() {
+                if p.owner != self.last_owners[pid] {
+                    self.last_owners[pid] = p.owner;
+                    any_changed = true;
+                    let (x0, x1, y0, y1) = self.hr_bboxes[pid];
+                    if x0 <= x1 && y0 <= y1 {
+                        let px0 = x0.saturating_sub(1);
+                        let px1 = (x1 + 1).min(TEX_W - 1);
+                        let py0 = y0.saturating_sub(1);
+                        let py1 = (y1 + 1).min(TEX_H - 1);
+                        paint_atlas_rect(
+                            &self.hr_grid,
+                            &self.sea_cache,
+                            provinces,
+                            &color_lut,
+                            px0,
+                            px1,
+                            py0,
+                            py1,
+                            true,
+                            &mut self.country_img,
+                            &mut self.prov_img,
+                        );
+                        // Если провинция касается края ±180°, обновим также противоположную кромку
+                        if x0 == 0 {
+                            paint_atlas_rect(
+                                &self.hr_grid,
+                                &self.sea_cache,
+                                provinces,
+                                &color_lut,
+                                TEX_W - 1,
+                                TEX_W - 1,
+                                py0,
+                                py1,
+                                true,
+                                &mut self.country_img,
+                                &mut self.prov_img,
+                            );
+                        }
+                        if x1 == TEX_W - 1 {
+                            paint_atlas_rect(
+                                &self.hr_grid,
+                                &self.sea_cache,
+                                provinces,
+                                &color_lut,
+                                0,
+                                0,
+                                py0,
+                                py1,
+                                true,
+                                &mut self.country_img,
+                                &mut self.prov_img,
+                            );
+                        }
+                    }
+                }
+            }
+            if !any_changed {
+                return;
+            }
+        }
+        self.country_tex.update(&self.country_img);
+        self.prov_tex.update(&self.prov_img);
     }
 
     /// Лёгкое затемнение ночи как в HoI4 (без «чёрного» экрана).
