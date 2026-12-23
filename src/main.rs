@@ -61,6 +61,24 @@ fn prop_rand_f32(seed: u32) -> f32 {
     (prop_hash(seed) & 0xffff) as f32 / 65535.0
 }
 
+fn is_inland_prop_spot(grid: &[Option<usize>], pid: usize, cx: f32, cz: f32, pad: f32) -> bool {
+    let gx = cx.rem_euclid(MAP_W as f32) as usize;
+    let gy = cz.clamp(0.0, (MAP_H - 1) as f32) as usize;
+    if grid[gy * MAP_W + gx.min(MAP_W - 1)] != Some(pid) {
+        return false;
+    }
+    if pad > 0.01 {
+        for (ox, oy) in [(pad, 0.0), (-pad, 0.0), (0.0, pad), (0.0, -pad)] {
+            let nx = (cx + ox).rem_euclid(MAP_W as f32) as usize;
+            let ny = (cz + oy).clamp(0.0, (MAP_H - 1) as f32) as usize;
+            if grid[ny * MAP_W + nx.min(MAP_W - 1)].is_none() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<PropItem>> {
     let mut all = Vec::with_capacity(provinces.len());
     for (pid, p) in provinces.iter().enumerate() {
@@ -68,32 +86,35 @@ fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<P
         let mut items = Vec::new();
         let slots = p.total_slots();
 
-        // Городские домики вокруг центра провинции
+        // Городские кварталы вокруг центра провинции (сельские 0-заводные держим лёгкими ради FPS)
         let house_target = if p.civ_factories + p.mil_factories == 0 {
             1
         } else {
             match slots {
-                10.. => 4,
-                6..=9 => 3,
-                3..=5 => 2,
-                _ => 1,
+                10.. => 5,
+                6..=9 => 4,
+                3..=5 => 3,
+                _ => 2,
             }
         };
         let mut seed = (pid as u32).wrapping_mul(977).wrapping_add(13);
         let mut placed_h = 0usize;
-        for attempt in 0..18 {
+        for attempt in 0..24 {
             if placed_h >= house_target {
                 break;
             }
             seed = seed.wrapping_add(31 + attempt * 7);
             let ang = prop_rand_f32(seed) * std::f32::consts::TAU;
-            let rad = if p.terrain == 2 { 2.4 + prop_rand_f32(seed + 1) * 3.2 } else { 1.4 + prop_rand_f32(seed + 1) * 3.6 };
+            let rad = if p.terrain == 2 {
+                2.0 + prop_rand_f32(seed + 1) * 3.0
+            } else {
+                1.2 + prop_rand_f32(seed + 1) * 3.4
+            };
             let dx = ang.cos() * rad;
             let dz = ang.sin() * rad;
-            let gx = (cx + dx).rem_euclid(MAP_W as f32) as usize;
-            let gy = (cz + dz).clamp(0.0, (MAP_H - 1) as f32) as usize;
-            if grid[gy * MAP_W + gx.min(MAP_W - 1)] == Some(pid) {
-                let sc = 0.78 + prop_rand_f32(seed + 2) * 0.50;
+            let pad = if attempt < 14 { 1.0 } else { 0.0 };
+            if is_inland_prop_spot(grid, pid, cx + dx, cz + dz, pad) {
+                let sc = 0.78 + prop_rand_f32(seed + 2) * 0.48;
                 let var = (prop_hash(seed + 3) % 4) as u8;
                 items.push(PropItem { dx, dz, scale: sc, kind: 0, variant: var });
                 placed_h += 1;
@@ -102,30 +123,29 @@ fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<P
 
         // Природные объекты: леса (1), горы (2), джунгли (4), редкие рощи на равнинах (0)
         let (nat_kind, nat_target) = match p.terrain {
-            1 => (1u8, 3usize), // Леса (ели)
-            2 => (3u8, 3usize), // Горы (пики со снегом)
-            4 => (2u8, 3usize), // Джунгли (густые кроны)
-            0 => (2u8, 1usize), // Равнины (редкие деревья)
+            1 => (1u8, 4usize), // Леса (хвойные рощи)
+            2 => (3u8, 4usize), // Горы (альпийские хребты)
+            4 => (2u8, 4usize), // Джунгли (густые лиственные группы)
+            0 => (2u8, 2usize), // Равнины (редкие рощи)
             _ => (1u8, 0usize), // Пустыня
         };
         let mut placed_n = 0usize;
-        for attempt in 0..24 {
+        for attempt in 0..28 {
             if placed_n >= nat_target {
                 break;
             }
             seed = seed.wrapping_add(53 + attempt * 11);
             let ang = prop_rand_f32(seed) * std::f32::consts::TAU;
             let rad = if nat_kind == 3 {
-                4.6 + prop_rand_f32(seed + 1) * 6.8
+                3.8 + prop_rand_f32(seed + 1) * 7.0
             } else {
-                3.0 + prop_rand_f32(seed + 1) * 7.8
+                2.8 + prop_rand_f32(seed + 1) * 7.6
             };
             let dx = ang.cos() * rad;
             let dz = ang.sin() * rad;
-            let gx = (cx + dx).rem_euclid(MAP_W as f32) as usize;
-            let gy = (cz + dz).clamp(0.0, (MAP_H - 1) as f32) as usize;
-            if grid[gy * MAP_W + gx.min(MAP_W - 1)] == Some(pid) {
-                let sc = 0.80 + prop_rand_f32(seed + 2) * 0.60;
+            let pad = if attempt < 16 { 1.1 } else { 0.0 };
+            if is_inland_prop_spot(grid, pid, cx + dx, cz + dz, pad) {
+                let sc = 0.80 + prop_rand_f32(seed + 2) * 0.62;
                 let var = (prop_hash(seed + 3) % 3) as u8;
                 items.push(PropItem { dx, dz, scale: sc, kind: nat_kind, variant: var });
                 placed_n += 1;
@@ -161,116 +181,310 @@ fn template_visual_kind(tpl: &DivisionTemplate) -> BattalionKind {
     }
 }
 
-// Низкополигональные 3D-модели на базе draw_cube (12 треуг. вместо 800 у сфер — в 30-50 раз быстрее на телефоне)
-fn draw_house_3d(x: f32, z: f32, sc: f32, variant: u8) {
-    let w = 0.88 * sc;
-    let h = (0.74 + (variant % 2) as f32 * 0.34) * sc;
-    let d = 0.82 * sc;
+// Детализированные, но лёгкие для Android 3D-модели (draw_cube + конусы draw_cylinder с LOD по зуму)
+fn draw_house_3d(x: f32, z: f32, sc: f32, variant: u8, detail_hi: bool) {
+    let w = (0.86 + (variant == 2) as u8 as f32 * 0.16) * sc;
+    let h = (0.68 + (variant % 2) as f32 * 0.30 + (variant == 3) as u8 as f32 * 0.24) * sc;
+    let d = (0.76 + (variant == 0) as u8 as f32 * 0.10) * sc;
+
     let wall_col = match variant {
-        0 => Color::from_rgba(222, 212, 192, 255),
-        1 => Color::from_rgba(204, 186, 162, 255),
-        2 => Color::from_rgba(196, 198, 204, 255),
-        _ => Color::from_rgba(214, 194, 174, 255),
+        0 => Color::from_rgba(226, 214, 190, 255), // Тёплый камень
+        1 => Color::from_rgba(206, 188, 162, 255), // Охра / штукатурка
+        2 => Color::from_rgba(196, 200, 206, 255), // Светлый гранит
+        _ => Color::from_rgba(218, 202, 180, 255), // Ратуша / собор
     };
-    let roof_col = match variant {
-        0 => Color::from_rgba(162, 58, 48, 255),
-        1 => Color::from_rgba(92, 100, 114, 255),
-        2 => Color::from_rgba(132, 74, 48, 255),
-        _ => Color::from_rgba(74, 88, 98, 255),
-    };
-    draw_cube(vec3(x, h * 0.5, z), vec3(w, h, d), None, wall_col);
-    draw_cube(
-        vec3(x, h + 0.16 * sc, z),
-        vec3(w * 0.94, 0.32 * sc, d * 0.94),
-        None,
-        roof_col,
+    let wall_shade = Color::from_rgba(
+        (wall_col.r * 255.0 * 0.78) as u8,
+        (wall_col.g * 255.0 * 0.78) as u8,
+        (wall_col.b * 255.0 * 0.78) as u8,
+        255,
     );
+    let roof_col = match variant {
+        0 => Color::from_rgba(156, 56, 44, 255),   // Терракотовая черепица
+        1 => Color::from_rgba(78, 88, 104, 255),   // Сланцевая крыша
+        2 => Color::from_rgba(128, 72, 46, 255),   // Бурая кровля
+        _ => Color::from_rgba(62, 92, 84, 255),    // Патинированная медь
+    };
+    let roof_hi = Color::from_rgba(
+        ((roof_col.r * 255.0) + 22.0).min(255.0) as u8,
+        ((roof_col.g * 255.0) + 20.0).min(255.0) as u8,
+        ((roof_col.b * 255.0) + 18.0).min(255.0) as u8,
+        255,
+    );
+
+    // Лёгкая контактная тень / мостовая под домом
+    if detail_hi {
+        draw_cube(
+            vec3(x + 0.06 * sc, 0.025 * sc, z + 0.06 * sc),
+            vec3(w * 1.28, 0.04 * sc, d * 1.28),
+            None,
+            Color::from_rgba(24, 22, 20, 88),
+        );
+    }
+
+    // Основной корпус
+    draw_cube(vec3(x, h * 0.5, z), vec3(w, h, d), None, wall_col);
+
+    // Тёмный карниз по краю кровли
+    draw_cube(
+        vec3(x, h + 0.04 * sc, z),
+        vec3(w * 1.09, 0.08 * sc, d * 1.09),
+        None,
+        Color::from_rgba(62, 54, 48, 255),
+    );
+
+    if variant == 3 {
+        // Башенка / ратуша с острым шпилем
+        draw_cylinder(vec3(x, h + 0.08 * sc, z), 0.02 * sc, w * 0.54, 0.54 * sc, None, roof_col);
+        if detail_hi {
+            draw_cube(
+                vec3(x, h + 0.64 * sc, z),
+                vec3(0.08 * sc, 0.16 * sc, 0.08 * sc),
+                None,
+                Color::from_rgba(222, 192, 92, 255),
+            );
+        }
+    } else {
+        // Ступенчатая скатная крыша (двухъярусный конёк без лишних полигонов)
+        draw_cube(
+            vec3(x, h + 0.16 * sc, z),
+            vec3(w * 0.96, 0.18 * sc, d * 0.84),
+            None,
+            roof_col,
+        );
+        draw_cube(
+            vec3(x, h + 0.30 * sc, z),
+            vec3(w * 0.84, 0.14 * sc, d * 0.44),
+            None,
+            roof_hi,
+        );
+        if detail_hi && (variant == 0 || variant == 2) {
+            // Дымоход + боковая пристройка
+            draw_cube(
+                vec3(x + w * 0.24, h + 0.40 * sc, z - d * 0.10),
+                vec3(0.12 * sc, 0.22 * sc, 0.12 * sc),
+                None,
+                Color::from_rgba(128, 76, 62, 255),
+            );
+            let aw = w * 0.56;
+            let ah = h * 0.68;
+            let ad = d * 0.66;
+            let ax = x - w * 0.58;
+            draw_cube(vec3(ax, ah * 0.5, z + 0.08 * sc), vec3(aw, ah, ad), None, wall_shade);
+            draw_cube(
+                vec3(ax, ah + 0.09 * sc, z + 0.08 * sc),
+                vec3(aw * 1.08, 0.16 * sc, ad * 0.92),
+                None,
+                roof_col,
+            );
+        }
+    }
+
+    // Оконный пояс на фасаде при сильном приближении
+    if detail_hi {
+        let win_col = Color::from_rgba(52, 62, 74, 225);
+        draw_cube(
+            vec3(x - w * 0.20, h * 0.58, z + d * 0.505),
+            vec3(w * 0.18, h * 0.22, 0.03 * sc),
+            None,
+            win_col,
+        );
+        draw_cube(
+            vec3(x + w * 0.20, h * 0.58, z + d * 0.505),
+            vec3(w * 0.18, h * 0.22, 0.03 * sc),
+            None,
+            win_col,
+        );
+    }
 }
 
 fn draw_factory_3d(x: f32, z: f32, sc: f32, anim_t: f32) {
-    let w = 1.35 * sc;
-    let h = 0.85 * sc;
-    let d = 0.95 * sc;
+    let w = 1.42 * sc;
+    let h = 0.84 * sc;
+    let d = 0.98 * sc;
     draw_cube(
         vec3(x, h * 0.5, z),
         vec3(w, h, d),
         None,
-        Color::from_rgba(128, 96, 82, 255),
+        Color::from_rgba(136, 98, 82, 255),
+    );
+    draw_cube(
+        vec3(x - w * 0.16, h + 0.14 * sc, z),
+        vec3(w * 0.58, 0.24 * sc, d * 0.86),
+        None,
+        Color::from_rgba(74, 78, 86, 255),
     );
     let ch_x = x + w * 0.30;
-    let ch_z = z - d * 0.24;
-    let ch_h = 1.60 * sc;
-    draw_cube(
-        vec3(ch_x, ch_h * 0.5, ch_z),
-        vec3(0.26 * sc, ch_h, 0.26 * sc),
+    let ch_z = z - d * 0.20;
+    let ch_h = 1.72 * sc;
+    draw_cylinder(
+        vec3(ch_x, 0.0, ch_z),
+        0.10 * sc,
+        0.18 * sc,
+        ch_h,
         None,
-        Color::from_rgba(76, 72, 70, 255),
+        Color::from_rgba(82, 74, 70, 255),
     );
-    // Лёгкий анимированный дымок из трубы
-    let phase = (anim_t * 0.85 + x * 0.3).fract();
-    let sy = ch_h + 0.16 * sc + phase * 1.15 * sc;
-    let sx = ch_x + phase * 0.50 * sc;
-    let alpha = ((1.0 - phase) * 145.0) as u8;
-    let puff = (0.22 + phase * 0.34) * sc;
-    draw_cube(
-        vec3(sx, sy, ch_z),
-        vec3(puff, puff, puff),
+    draw_cylinder(
+        vec3(ch_x, ch_h - 0.10 * sc, ch_z),
+        0.12 * sc,
+        0.12 * sc,
+        0.12 * sc,
         None,
-        Color::from_rgba(195, 200, 208, alpha),
+        Color::from_rgba(48, 46, 46, 255),
     );
-}
-
-fn draw_tree_3d(x: f32, z: f32, sc: f32, is_pine: bool, variant: u8) {
-    let trunk_h = 0.42 * sc;
-    draw_cube(
-        vec3(x, trunk_h * 0.5, z),
-        vec3(0.16 * sc, trunk_h, 0.16 * sc),
-        None,
-        Color::from_rgba(92, 62, 38, 255),
-    );
-    if is_pine {
-        let c1 = match variant {
-            0 => Color::from_rgba(32, 92, 46, 255),
-            1 => Color::from_rgba(24, 78, 42, 255),
-            _ => Color::from_rgba(40, 102, 52, 255),
-        };
-        let c2 = Color::from_rgba(46, 118, 60, 255);
-        draw_cube(vec3(x, trunk_h + 0.34 * sc, z), vec3(0.76 * sc, 0.64 * sc, 0.76 * sc), None, c1);
-        draw_cube(vec3(x, trunk_h + 0.86 * sc, z), vec3(0.46 * sc, 0.52 * sc, 0.46 * sc), None, c2);
-    } else {
-        let leaf = match variant {
-            0 => Color::from_rgba(44, 118, 52, 255),
-            1 => Color::from_rgba(56, 132, 58, 255),
-            _ => Color::from_rgba(34, 104, 48, 255),
-        };
-        draw_cube(vec3(x, trunk_h + 0.42 * sc, z), vec3(0.78 * sc, 0.72 * sc, 0.78 * sc), None, leaf);
+    for k in 0..2 {
+        let phase = (anim_t * 0.78 + x * 0.3 + k as f32 * 0.5).fract();
+        let sy = ch_h + 0.14 * sc + phase * 1.25 * sc;
+        let sx = ch_x + phase * 0.56 * sc;
+        let alpha = ((1.0 - phase) * 145.0) as u8;
+        let puff = (0.18 + phase * 0.28) * sc;
+        draw_cube(
+            vec3(sx, sy, ch_z),
+            vec3(puff, puff * 0.85, puff),
+            None,
+            Color::from_rgba(196, 202, 210, alpha),
+        );
     }
 }
 
-fn draw_mountain_3d(x: f32, z: f32, sc: f32, variant: u8) {
-    let h = (1.18 + variant as f32 * 0.24) * sc;
-    let w = (1.35 + variant as f32 * 0.18) * sc;
-    let rock = match variant {
-        0 => Color::from_rgba(104, 98, 92, 255),
-        1 => Color::from_rgba(92, 88, 84, 255),
-        _ => Color::from_rgba(116, 108, 98, 255),
-    };
-    draw_cube(vec3(x, h * 0.28, z), vec3(w, h * 0.56, w), None, rock);
-    draw_cube(vec3(x, h * 0.68, z), vec3(w * 0.60, h * 0.36, w * 0.60), None, rock);
-    // Снежная шапка
+fn draw_tree_3d(x: f32, z: f32, sc: f32, is_pine: bool, variant: u8, detail_hi: bool) {
+    if detail_hi {
+        draw_cube(
+            vec3(x + 0.08 * sc, 0.02 * sc, z + 0.08 * sc),
+            vec3(0.92 * sc, 0.03 * sc, 0.92 * sc),
+            None,
+            Color::from_rgba(14, 24, 14, 72),
+        );
+    }
+    let trunk_h = 0.42 * sc;
     draw_cube(
-        vec3(x, h * 0.94, z),
-        vec3(w * 0.32, h * 0.24, w * 0.32),
+        vec3(x, trunk_h * 0.5, z),
+        vec3(0.14 * sc, trunk_h, 0.14 * sc),
         None,
-        Color::from_rgba(238, 244, 252, 255),
+        Color::from_rgba(88, 58, 36, 255),
     );
+    if is_pine {
+        let (c_bot, c_mid, c_top) = match variant {
+            0 => (
+                Color::from_rgba(22, 64, 34, 255),
+                Color::from_rgba(34, 88, 44, 255),
+                Color::from_rgba(52, 118, 60, 255),
+            ),
+            1 => (
+                Color::from_rgba(18, 54, 30, 255),
+                Color::from_rgba(28, 76, 40, 255),
+                Color::from_rgba(44, 104, 54, 255),
+            ),
+            _ => (
+                Color::from_rgba(26, 72, 38, 255),
+                Color::from_rgba(38, 96, 48, 255),
+                Color::from_rgba(58, 128, 64, 255),
+            ),
+        };
+        draw_cylinder(vec3(x, trunk_h * 0.72, z), 0.06 * sc, 0.48 * sc, 0.68 * sc, None, c_bot);
+        draw_cylinder(vec3(x, trunk_h * 0.72 + 0.42 * sc, z), 0.02 * sc, 0.34 * sc, 0.64 * sc, None, c_mid);
+        if detail_hi {
+            draw_cylinder(vec3(x, trunk_h * 0.72 + 0.80 * sc, z), 0.015 * sc, 0.21 * sc, 0.46 * sc, None, c_top);
+            let nx = x + 0.42 * sc;
+            let nz = z - 0.28 * sc;
+            draw_cube(vec3(nx, 0.16 * sc, nz), vec3(0.10 * sc, 0.32 * sc, 0.10 * sc), None, Color::from_rgba(78, 52, 32, 255));
+            draw_cylinder(vec3(nx, 0.26 * sc, nz), 0.02 * sc, 0.34 * sc, 0.66 * sc, None, c_bot);
+            draw_cylinder(vec3(nx, 0.62 * sc, nz), 0.015 * sc, 0.22 * sc, 0.46 * sc, None, c_mid);
+        }
+    } else {
+        let (l_dark, l_mid, l_hi) = match variant {
+            0 => (
+                Color::from_rgba(28, 86, 38, 255),
+                Color::from_rgba(44, 118, 50, 255),
+                Color::from_rgba(64, 144, 64, 255),
+            ),
+            1 => (
+                Color::from_rgba(36, 98, 40, 255),
+                Color::from_rgba(56, 134, 54, 255),
+                Color::from_rgba(78, 156, 68, 255),
+            ),
+            _ => (
+                Color::from_rgba(22, 74, 34, 255),
+                Color::from_rgba(36, 104, 46, 255),
+                Color::from_rgba(54, 128, 58, 255),
+            ),
+        };
+        draw_cylinder(vec3(x, trunk_h * 0.78, z), 0.44 * sc, 0.30 * sc, 0.34 * sc, None, l_dark);
+        draw_cylinder(vec3(x, trunk_h * 0.78 + 0.30 * sc, z), 0.24 * sc, 0.42 * sc, 0.36 * sc, None, l_mid);
+        if detail_hi {
+            draw_cylinder(vec3(x - 0.04 * sc, trunk_h * 0.78 + 0.56 * sc, z - 0.04 * sc), 0.06 * sc, 0.24 * sc, 0.18 * sc, None, l_hi);
+            draw_cylinder(vec3(x + 0.38 * sc, 0.05 * sc, z + 0.26 * sc), 0.14 * sc, 0.28 * sc, 0.38 * sc, None, l_dark);
+        }
+    }
+}
+
+fn draw_mountain_3d(x: f32, z: f32, sc: f32, variant: u8, show_ridges: bool, detail_hi: bool) {
+    let h = (1.32 + variant as f32 * 0.26) * sc;
+    let r = (0.98 + variant as f32 * 0.16) * sc;
+    let (rock_main, rock_shade, rock_warm) = match variant {
+        0 => (
+            Color::from_rgba(108, 100, 92, 255),
+            Color::from_rgba(78, 74, 72, 255),
+            Color::from_rgba(126, 114, 100, 255),
+        ),
+        1 => (
+            Color::from_rgba(94, 90, 88, 255),
+            Color::from_rgba(68, 66, 68, 255),
+            Color::from_rgba(112, 104, 96, 255),
+        ),
+        _ => (
+            Color::from_rgba(122, 112, 98, 255),
+            Color::from_rgba(88, 82, 76, 255),
+            Color::from_rgba(140, 126, 108, 255),
+        ),
+    };
+    let snow = Color::from_rgba(236, 242, 250, 255);
+    let snow_sh = Color::from_rgba(206, 218, 232, 255);
+
+    if detail_hi {
+        draw_cube(
+            vec3(x + 0.12 * sc, 0.025 * sc, z + 0.14 * sc),
+            vec3(r * 2.1, 0.04 * sc, r * 1.9),
+            None,
+            Color::from_rgba(24, 22, 20, 68),
+        );
+    }
+
+    draw_cylinder(vec3(x, 0.0, z), 0.04 * sc, r, h, None, rock_main);
+    draw_cylinder(vec3(x, h * 0.62, z), 0.02 * sc, r * 0.40, h * 0.40, None, snow);
+
+    if show_ridges {
+        let sx = x + r * 0.46;
+        let sz = z + r * 0.24;
+        let sh = h * 0.72;
+        let sr = r * 0.70;
+        draw_cylinder(vec3(sx, 0.0, sz), 0.03 * sc, sr, sh, None, rock_shade);
+        if variant != 1 {
+            draw_cylinder(vec3(sx, sh * 0.68, sz), 0.015 * sc, sr * 0.34, sh * 0.34, None, snow_sh);
+        }
+    }
+
+    if detail_hi {
+        let fx = x - r * 0.50;
+        let fz = z - r * 0.22;
+        let fh = h * 0.56;
+        let fr = r * 0.58;
+        draw_cylinder(vec3(fx, 0.0, fz), 0.03 * sc, fr, fh, None, rock_warm);
+        if variant == 2 {
+            draw_cylinder(vec3(fx, fh * 0.70, fz), 0.015 * sc, fr * 0.30, fh * 0.30, None, snow);
+        }
+    }
 }
 
 fn draw_fort_3d(x: f32, z: f32, sc: f32) {
-    let col = Color::from_rgba(128, 136, 148, 255);
-    let top = Color::from_rgba(164, 172, 184, 255);
-    draw_cube(vec3(x, 0.30 * sc, z), vec3(1.15 * sc, 0.60 * sc, 1.15 * sc), None, col);
-    draw_cube(vec3(x, 0.66 * sc, z), vec3(0.82 * sc, 0.22 * sc, 0.82 * sc), None, top);
+    let base = Color::from_rgba(114, 122, 134, 255);
+    let rim = Color::from_rgba(154, 162, 174, 255);
+    let gun = Color::from_rgba(62, 66, 74, 255);
+    draw_cube(vec3(x, 0.26 * sc, z), vec3(1.18 * sc, 0.52 * sc, 1.18 * sc), None, base);
+    draw_cube(vec3(x, 0.56 * sc, z), vec3(0.96 * sc, 0.14 * sc, 0.96 * sc), None, rim);
+    draw_cylinder(vec3(x, 0.60 * sc, z), 0.28 * sc, 0.34 * sc, 0.24 * sc, None, rim);
+    draw_line_3d(vec3(x, 0.74 * sc, z), vec3(x + 0.58 * sc, 0.78 * sc, z - 0.16 * sc), gun);
 }
 
 fn draw_ship_3d(x: f32, z: f32, sc: f32, color: [u8; 3]) {
@@ -2247,7 +2461,9 @@ impl GameState {
         // 1. 3D-ландшафт (появляется при приближении, с жёстким отсечением за краем экрана)
         if prop_grow > 0.02 {
             let p_sc = 0.45 + 0.55 * prop_grow;
-            let show_trees = self.zoom >= 2.65;
+            let show_trees = self.zoom >= 2.85;
+            let show_ridges = self.zoom >= 2.85;
+            let detail_hi = self.zoom >= 3.80;
             for (pid, p) in self.sim.provinces.iter().enumerate() {
                 let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
                 if (pz - self.cam_y).abs() > vis_h {
@@ -2266,10 +2482,10 @@ impl GameState {
                         let iz = pz + item.dz;
                         let sc = item.scale * p_sc;
                         match item.kind {
-                            0 => draw_house_3d(ix, iz, sc, item.variant),
-                            1 => draw_tree_3d(ix, iz, sc, true, item.variant),
-                            2 => draw_tree_3d(ix, iz, sc, false, item.variant),
-                            _ => draw_mountain_3d(ix, iz, sc, item.variant),
+                            0 => draw_house_3d(ix, iz, sc, item.variant, detail_hi),
+                            1 => draw_tree_3d(ix, iz, sc, true, item.variant, detail_hi),
+                            2 => draw_tree_3d(ix, iz, sc, false, item.variant, detail_hi),
+                            _ => draw_mountain_3d(ix, iz, sc, item.variant, show_ridges, detail_hi),
                         }
                     }
                     if p.civ_factories + p.mil_factories > 0 {
@@ -3411,7 +3627,7 @@ impl GameState {
         }
 
         draw_txt_centered(
-            "Iron Front v1.1.0 (1209)",
+            "Iron Front v1.1.1 (1215)",
             px + panel_w * 0.5,
             py + panel_h - 11.0 * s,
             10.5 * s,
