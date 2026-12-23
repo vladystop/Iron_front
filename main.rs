@@ -1,0 +1,7823 @@
+mod geo_shapes;
+mod sim;
+mod world_1910;
+
+use crate::geo_shapes::*;
+use crate::sim::*;
+use macroquad::prelude::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DesignerBrush {
+    Bat(BattalionKind),
+    Sup(SupportKind),
+    Erase,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AppScreen {
+    MainMenu,
+    CountrySelect,
+    InGame,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MenuModal {
+    None,
+    Credits,
+    Settings,
+    LoadSave { can_save: bool },
+    PauseMenu,
+}
+
+#[derive(Clone, Copy)]
+struct PropItem {
+    dx: f32,
+    dz: f32,
+    scale: f32,
+    kind: u8,    // 0 = домик, 1 = ель, 2 = лиственное/джунгли, 3 = гора
+    variant: u8, // оттенок крыши / кроны
+}
+
+#[derive(Clone, Copy)]
+struct ProvDivStack {
+    owner: usize,
+    count: u32,
+    org_sum: f32,
+    hp_sum: f32,
+    vk: BattalionKind,
+    army_color: Option<[u8; 3]>,
+}
+
+fn prop_hash(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    x
+}
+
+fn prop_rand_f32(seed: u32) -> f32 {
+    (prop_hash(seed) & 0xffff) as f32 / 65535.0
+}
+
+fn build_prov_props(provinces: &[Province], grid: &[Option<usize>]) -> Vec<Vec<PropItem>> {
+    let mut all = Vec::with_capacity(provinces.len());
+    for (pid, p) in provinces.iter().enumerate() {
+        let (cx, cz) = lonlat_to_pixel(p.lon, p.lat);
+        let mut items = Vec::new();
+        let slots = p.total_slots();
+
+        // Городские домики вокруг центра провинции
+        let house_target = if p.civ_factories + p.mil_factories == 0 {
+            1
+        } else {
+            match slots {
+                10.. => 4,
+                6..=9 => 3,
+                3..=5 => 2,
+                _ => 1,
+            }
+        };
+        let mut seed = (pid as u32).wrapping_mul(977).wrapping_add(13);
+        let mut placed_h = 0usize;
+        for attempt in 0..18 {
+            if placed_h >= house_target {
+                break;
+            }
+            seed = seed.wrapping_add(31 + attempt * 7);
+            let ang = prop_rand_f32(seed) * std::f32::consts::TAU;
+            let rad = if p.terrain == 2 { 2.4 + prop_rand_f32(seed + 1) * 3.2 } else { 1.4 + prop_rand_f32(seed + 1) * 3.6 };
+            let dx = ang.cos() * rad;
+            let dz = ang.sin() * rad;
+            let gx = (cx + dx).rem_euclid(MAP_W as f32) as usize;
+            let gy = (cz + dz).clamp(0.0, (MAP_H - 1) as f32) as usize;
+            if grid[gy * MAP_W + gx.min(MAP_W - 1)] == Some(pid) {
+                let sc = 0.78 + prop_rand_f32(seed + 2) * 0.50;
+                let var = (prop_hash(seed + 3) % 4) as u8;
+                items.push(PropItem { dx, dz, scale: sc, kind: 0, variant: var });
+                placed_h += 1;
+            }
+        }
+
+        // Природные объекты: леса (1), горы (2), джунгли (4), редкие рощи на равнинах (0)
+        let (nat_kind, nat_target) = match p.terrain {
+            1 => (1u8, 3usize), // Леса (ели)
+            2 => (3u8, 3usize), // Горы (пики со снегом)
+            4 => (2u8, 3usize), // Джунгли (густые кроны)
+            0 => (2u8, 1usize), // Равнины (редкие деревья)
+            _ => (1u8, 0usize), // Пустыня
+        };
+        let mut placed_n = 0usize;
+        for attempt in 0..24 {
+            if placed_n >= nat_target {
+                break;
+            }
+            seed = seed.wrapping_add(53 + attempt * 11);
+            let ang = prop_rand_f32(seed) * std::f32::consts::TAU;
+            let rad = if nat_kind == 3 {
+                4.6 + prop_rand_f32(seed + 1) * 6.8
+            } else {
+                3.0 + prop_rand_f32(seed + 1) * 7.8
+            };
+            let dx = ang.cos() * rad;
+            let dz = ang.sin() * rad;
+            let gx = (cx + dx).rem_euclid(MAP_W as f32) as usize;
+            let gy = (cz + dz).clamp(0.0, (MAP_H - 1) as f32) as usize;
+            if grid[gy * MAP_W + gx.min(MAP_W - 1)] == Some(pid) {
+                let sc = 0.80 + prop_rand_f32(seed + 2) * 0.60;
+                let var = (prop_hash(seed + 3) % 3) as u8;
+                items.push(PropItem { dx, dz, scale: sc, kind: nat_kind, variant: var });
+                placed_n += 1;
+            }
+        }
+        all.push(items);
+    }
+    all
+}
+
+fn template_visual_kind(tpl: &DivisionTemplate) -> BattalionKind {
+    let mut inf = 0u32;
+    let mut cav = 0u32;
+    let mut art = 0u32;
+    let mut arm = 0u32;
+    for slot in &tpl.grid {
+        match slot {
+            Some(BattalionKind::Infantry) => inf += 1,
+            Some(BattalionKind::Cavalry) => cav += 1,
+            Some(BattalionKind::Artillery) => art += 1,
+            Some(BattalionKind::ArmoredCar) => arm += 1,
+            None => {}
+        }
+    }
+    if arm >= 2 && arm >= cav {
+        BattalionKind::ArmoredCar
+    } else if cav > inf && cav >= art {
+        BattalionKind::Cavalry
+    } else if art >= inf && art > 0 {
+        BattalionKind::Artillery
+    } else {
+        BattalionKind::Infantry
+    }
+}
+
+// Низкополигональные 3D-модели на базе draw_cube (12 треуг. вместо 800 у сфер — в 30-50 раз быстрее на телефоне)
+fn draw_house_3d(x: f32, z: f32, sc: f32, variant: u8) {
+    let w = 0.88 * sc;
+    let h = (0.74 + (variant % 2) as f32 * 0.34) * sc;
+    let d = 0.82 * sc;
+    let wall_col = match variant {
+        0 => Color::from_rgba(222, 212, 192, 255),
+        1 => Color::from_rgba(204, 186, 162, 255),
+        2 => Color::from_rgba(196, 198, 204, 255),
+        _ => Color::from_rgba(214, 194, 174, 255),
+    };
+    let roof_col = match variant {
+        0 => Color::from_rgba(162, 58, 48, 255),
+        1 => Color::from_rgba(92, 100, 114, 255),
+        2 => Color::from_rgba(132, 74, 48, 255),
+        _ => Color::from_rgba(74, 88, 98, 255),
+    };
+    draw_cube(vec3(x, h * 0.5, z), vec3(w, h, d), None, wall_col);
+    draw_cube(
+        vec3(x, h + 0.16 * sc, z),
+        vec3(w * 0.94, 0.32 * sc, d * 0.94),
+        None,
+        roof_col,
+    );
+}
+
+fn draw_factory_3d(x: f32, z: f32, sc: f32, anim_t: f32) {
+    let w = 1.35 * sc;
+    let h = 0.85 * sc;
+    let d = 0.95 * sc;
+    draw_cube(
+        vec3(x, h * 0.5, z),
+        vec3(w, h, d),
+        None,
+        Color::from_rgba(128, 96, 82, 255),
+    );
+    let ch_x = x + w * 0.30;
+    let ch_z = z - d * 0.24;
+    let ch_h = 1.60 * sc;
+    draw_cube(
+        vec3(ch_x, ch_h * 0.5, ch_z),
+        vec3(0.26 * sc, ch_h, 0.26 * sc),
+        None,
+        Color::from_rgba(76, 72, 70, 255),
+    );
+    // Лёгкий анимированный дымок из трубы
+    let phase = (anim_t * 0.85 + x * 0.3).fract();
+    let sy = ch_h + 0.16 * sc + phase * 1.15 * sc;
+    let sx = ch_x + phase * 0.50 * sc;
+    let alpha = ((1.0 - phase) * 145.0) as u8;
+    let puff = (0.22 + phase * 0.34) * sc;
+    draw_cube(
+        vec3(sx, sy, ch_z),
+        vec3(puff, puff, puff),
+        None,
+        Color::from_rgba(195, 200, 208, alpha),
+    );
+}
+
+fn draw_tree_3d(x: f32, z: f32, sc: f32, is_pine: bool, variant: u8) {
+    let trunk_h = 0.42 * sc;
+    draw_cube(
+        vec3(x, trunk_h * 0.5, z),
+        vec3(0.16 * sc, trunk_h, 0.16 * sc),
+        None,
+        Color::from_rgba(92, 62, 38, 255),
+    );
+    if is_pine {
+        let c1 = match variant {
+            0 => Color::from_rgba(32, 92, 46, 255),
+            1 => Color::from_rgba(24, 78, 42, 255),
+            _ => Color::from_rgba(40, 102, 52, 255),
+        };
+        let c2 = Color::from_rgba(46, 118, 60, 255);
+        draw_cube(vec3(x, trunk_h + 0.34 * sc, z), vec3(0.76 * sc, 0.64 * sc, 0.76 * sc), None, c1);
+        draw_cube(vec3(x, trunk_h + 0.86 * sc, z), vec3(0.46 * sc, 0.52 * sc, 0.46 * sc), None, c2);
+    } else {
+        let leaf = match variant {
+            0 => Color::from_rgba(44, 118, 52, 255),
+            1 => Color::from_rgba(56, 132, 58, 255),
+            _ => Color::from_rgba(34, 104, 48, 255),
+        };
+        draw_cube(vec3(x, trunk_h + 0.42 * sc, z), vec3(0.78 * sc, 0.72 * sc, 0.78 * sc), None, leaf);
+    }
+}
+
+fn draw_mountain_3d(x: f32, z: f32, sc: f32, variant: u8) {
+    let h = (1.18 + variant as f32 * 0.24) * sc;
+    let w = (1.35 + variant as f32 * 0.18) * sc;
+    let rock = match variant {
+        0 => Color::from_rgba(104, 98, 92, 255),
+        1 => Color::from_rgba(92, 88, 84, 255),
+        _ => Color::from_rgba(116, 108, 98, 255),
+    };
+    draw_cube(vec3(x, h * 0.28, z), vec3(w, h * 0.56, w), None, rock);
+    draw_cube(vec3(x, h * 0.68, z), vec3(w * 0.60, h * 0.36, w * 0.60), None, rock);
+    // Снежная шапка
+    draw_cube(
+        vec3(x, h * 0.94, z),
+        vec3(w * 0.32, h * 0.24, w * 0.32),
+        None,
+        Color::from_rgba(238, 244, 252, 255),
+    );
+}
+
+fn draw_fort_3d(x: f32, z: f32, sc: f32) {
+    let col = Color::from_rgba(128, 136, 148, 255);
+    let top = Color::from_rgba(164, 172, 184, 255);
+    draw_cube(vec3(x, 0.30 * sc, z), vec3(1.15 * sc, 0.60 * sc, 1.15 * sc), None, col);
+    draw_cube(vec3(x, 0.66 * sc, z), vec3(0.82 * sc, 0.22 * sc, 0.82 * sc), None, top);
+}
+
+fn draw_ship_3d(x: f32, z: f32, sc: f32, color: [u8; 3]) {
+    let hull = Color::from_rgba(74, 84, 96, 255);
+    let deck = Color::from_rgba(118, 128, 142, 255);
+    let flag = Color::from_rgba(color[0], color[1], color[2], 255);
+    draw_cube(vec3(x, 0.22 * sc, z), vec3(2.2 * sc, 0.42 * sc, 0.72 * sc), None, hull);
+    draw_cube(vec3(x, 0.56 * sc, z), vec3(0.95 * sc, 0.44 * sc, 0.48 * sc), None, deck);
+    draw_cube(vec3(x + 0.05 * sc, 0.96 * sc, z), vec3(0.32 * sc, 0.22 * sc, 0.08 * sc), None, flag);
+}
+
+fn draw_unit_3d(
+    cx: f32,
+    cz: f32,
+    yaw: f32,
+    sc: f32,
+    kind: BattalionKind,
+    color: [u8; 3],
+    moving: bool,
+    fighting: bool,
+    anim_t: f32,
+    phase: f32,
+) {
+    let (sy, cy) = yaw.sin_cos();
+    let pt = |lx: f32, ly: f32, lz: f32| -> Vec3 {
+        vec3(cx + lx * cy + lz * sy, ly, cz - lx * sy + lz * cy)
+    };
+
+    let uniform = Color::from_rgba(color[0], color[1], color[2], 255);
+    let uniform_dark = Color::from_rgba(
+        (color[0] as f32 * 0.62) as u8,
+        (color[1] as f32 * 0.62) as u8,
+        (color[2] as f32 * 0.62) as u8,
+        255,
+    );
+    let boot = Color::from_rgba(36, 32, 30, 255);
+    let skin = Color::from_rgba(232, 194, 158, 255);
+    let steel = Color::from_rgba(196, 208, 222, 255);
+
+    let stride = if moving {
+        (anim_t * 9.5 + phase).sin()
+    } else {
+        0.0
+    };
+    let bob = if moving {
+        stride.abs() * 0.14 * sc
+    } else {
+        (anim_t * 2.2 + phase).sin() * 0.03 * sc
+    };
+
+    match kind {
+        BattalionKind::Infantry => {
+            let leg_l_z = stride * 0.28 * sc;
+            let leg_r_z = -stride * 0.28 * sc;
+            draw_cube(pt(-0.18 * sc, 0.42 * sc, leg_l_z), vec3(0.24 * sc, 0.84 * sc, 0.24 * sc), None, boot);
+            draw_cube(pt(0.18 * sc, 0.42 * sc, leg_r_z), vec3(0.24 * sc, 0.84 * sc, 0.24 * sc), None, boot);
+
+            // Шинель / мундир в цвете страны
+            draw_cube(pt(0.0, 1.32 * sc + bob, 0.0), vec3(0.76 * sc, 1.04 * sc, 0.52 * sc), None, uniform);
+
+            // Голова и каска / пикельхаубе 1910 года
+            draw_cube(pt(0.0, 2.08 * sc + bob, 0.0), vec3(0.46 * sc, 0.46 * sc, 0.46 * sc), None, skin);
+            draw_cube(pt(0.0, 2.38 * sc + bob, 0.0), vec3(0.56 * sc, 0.22 * sc, 0.56 * sc), None, uniform_dark);
+
+            // Винтовка со штыком
+            let (gun_start, gun_end) = if fighting {
+                (pt(0.32 * sc, 1.56 * sc + bob, 0.05 * sc), pt(0.24 * sc, 1.62 * sc + bob, 1.75 * sc))
+            } else if moving {
+                (pt(0.36 * sc, 1.25 * sc + bob, -0.10 * sc), pt(0.28 * sc, 2.15 * sc + bob, 0.95 * sc))
+            } else {
+                (pt(0.42 * sc, 0.85 * sc + bob, 0.15 * sc), pt(0.42 * sc, 2.48 * sc + bob, 0.25 * sc))
+            };
+            draw_line_3d(gun_start, gun_end, Color::from_rgba(156, 102, 54, 255));
+            let bayo_end = gun_end + (gun_end - gun_start).normalize_or_zero() * (0.45 * sc);
+            draw_line_3d(gun_end, bayo_end, steel);
+
+            if fighting {
+                let fire_cycle = (anim_t * 5.2 + phase).fract();
+                if fire_cycle < 0.24 {
+                    draw_cube(bayo_end, vec3(0.42 * sc, 0.42 * sc, 0.42 * sc), None, Color::from_rgba(255, 224, 96, 255));
+                    draw_line_3d(bayo_end, pt(0.22 * sc, 1.58 * sc, 3.6 * sc), Color::from_rgba(255, 185, 65, 230));
+                }
+                if fire_cycle > 0.15 && fire_cycle < 0.82 {
+                    let sp = (fire_cycle - 0.15) / 0.67;
+                    let sz = (0.28 + sp * 0.36) * sc;
+                    draw_cube(
+                        pt(0.22 * sc, (1.65 + sp * 1.1) * sc, (1.8 + sp * 0.7) * sc),
+                        vec3(sz, sz, sz),
+                        None,
+                        Color::from_rgba(210, 214, 220, ((1.0 - sp) * 165.0) as u8),
+                    );
+                }
+            }
+        }
+        BattalionKind::Cavalry => {
+            let horse = Color::from_rgba(128, 78, 44, 255);
+            let leg_f = stride * 0.35 * sc;
+            draw_cube(pt(-0.24 * sc, 0.45 * sc, 0.55 * sc + leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
+            draw_cube(pt(0.24 * sc, 0.45 * sc, 0.55 * sc - leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
+            draw_cube(pt(-0.24 * sc, 0.45 * sc, -0.55 * sc - leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
+            draw_cube(pt(0.24 * sc, 0.45 * sc, -0.55 * sc + leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
+            draw_cube(pt(0.0, 1.05 * sc + bob, 0.0), vec3(0.68 * sc, 0.62 * sc, 1.48 * sc), None, horse);
+            draw_cube(pt(0.0, 1.56 * sc + bob, 0.68 * sc), vec3(0.36 * sc, 0.62 * sc, 0.48 * sc), None, horse);
+            draw_cube(pt(0.0, 1.78 * sc + bob, -0.05 * sc), vec3(0.58 * sc, 0.86 * sc, 0.46 * sc), None, uniform);
+            draw_cube(pt(0.0, 2.42 * sc + bob, -0.05 * sc), vec3(0.42 * sc, 0.42 * sc, 0.42 * sc), None, skin);
+            draw_cube(pt(0.0, 2.68 * sc + bob, -0.05 * sc), vec3(0.50 * sc, 0.18 * sc, 0.50 * sc), None, uniform_dark);
+            draw_line_3d(
+                pt(0.35 * sc, 1.85 * sc + bob, 0.05 * sc),
+                pt(0.55 * sc, 2.75 * sc + bob, 0.65 * sc),
+                steel,
+            );
+        }
+        BattalionKind::Artillery => {
+            let gun_col = Color::from_rgba(92, 108, 84, 255);
+            let wheel_col = Color::from_rgba(148, 108, 56, 255);
+            draw_cube(pt(-0.56 * sc, 0.42 * sc, 0.0), vec3(0.18 * sc, 0.84 * sc, 0.84 * sc), None, wheel_col);
+            draw_cube(pt(0.56 * sc, 0.42 * sc, 0.0), vec3(0.18 * sc, 0.84 * sc, 0.84 * sc), None, wheel_col);
+            draw_cube(pt(0.0, 0.48 * sc, -0.25 * sc), vec3(0.86 * sc, 0.36 * sc, 0.95 * sc), None, gun_col);
+            let muzzle = pt(0.0, 0.92 * sc, 1.35 * sc);
+            draw_line_3d(pt(0.0, 0.68 * sc, -0.25 * sc), muzzle, steel);
+            draw_cube(pt(-0.86 * sc, 0.82 * sc, -0.20 * sc), vec3(0.48 * sc, 1.10 * sc, 0.40 * sc), None, uniform);
+            draw_cube(pt(-0.86 * sc, 1.56 * sc, -0.20 * sc), vec3(0.36 * sc, 0.36 * sc, 0.36 * sc), None, skin);
+
+            if fighting {
+                let fire_cycle = (anim_t * 3.1 + phase).fract();
+                if fire_cycle < 0.24 {
+                    draw_cube(muzzle, vec3(0.58 * sc, 0.58 * sc, 0.58 * sc), None, Color::from_rgba(255, 200, 72, 255));
+                }
+                if fire_cycle > 0.12 && fire_cycle < 0.86 {
+                    let sp = (fire_cycle - 0.12) / 0.74;
+                    let sz = (0.36 + sp * 0.48) * sc;
+                    draw_cube(
+                        pt(0.0, (1.0 + sp * 1.4) * sc, (1.45 + sp * 0.9) * sc),
+                        vec3(sz, sz, sz),
+                        None,
+                        Color::from_rgba(205, 208, 214, ((1.0 - sp) * 180.0) as u8),
+                    );
+                }
+            }
+        }
+        BattalionKind::ArmoredCar => {
+            let hull = Color::from_rgba(
+                ((color[0] as u16 + 110) / 2) as u8,
+                ((color[1] as u16 + 118) / 2) as u8,
+                ((color[2] as u16 + 126) / 2) as u8,
+                255,
+            );
+            draw_cube(pt(-0.52 * sc, 0.30 * sc, 0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
+            draw_cube(pt(0.52 * sc, 0.30 * sc, 0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
+            draw_cube(pt(-0.52 * sc, 0.30 * sc, -0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
+            draw_cube(pt(0.52 * sc, 0.30 * sc, -0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
+            draw_cube(pt(0.0, 0.68 * sc + bob * 0.5, 0.0), vec3(0.96 * sc, 0.62 * sc, 1.65 * sc), None, hull);
+            draw_cube(pt(0.0, 1.12 * sc + bob * 0.5, -0.05 * sc), vec3(0.64 * sc, 0.38 * sc, 0.64 * sc), None, uniform_dark);
+            let gun_tip = pt(0.0, 1.18 * sc + bob * 0.5, 1.25 * sc);
+            draw_line_3d(pt(0.0, 1.18 * sc + bob * 0.5, 0.15 * sc), gun_tip, steel);
+            if fighting && (anim_t * 7.0 + phase).fract() < 0.3 {
+                draw_cube(gun_tip, vec3(0.38 * sc, 0.38 * sc, 0.38 * sc), None, Color::from_rgba(255, 224, 96, 255));
+            }
+        }
+    }
+}
+
+struct GameState {
+    screen: AppScreen,
+    menu_modal: MenuModal,
+    modal_return_to_pause: bool,
+    settings: GameSettings,
+    save_slots: Vec<SaveSlotInfo>,
+    save_dir_label: String,
+    toast: Option<(String, f32)>,
+    started: bool,
+    country_select_modal: bool,
+    minor_flag_scroll: usize,
+    player: usize,
+    sim: Sim,
+    font: Option<Font>,
+
+    // Реальное время
+    paused: bool,
+    speed: u8,
+    hour_accum: f32,
+
+    // Камера и ввод
+    cam_x: f32,
+    cam_y: f32,
+    zoom: f32,
+    selected_prov: Option<usize>,
+    order_mode: bool,
+    selected_army: Option<u32>,
+    selected_marshal: Option<u32>,
+    frontline_mode: bool,
+    active_tab: u8, // 0 = нет, 1 = Стройка, 2 = Заводы, 3 = Армия, 4 = Флот и Авиация
+    build_brush: Option<BuildKind>,
+    queue_scroll: usize,
+    selected_tpl: usize,
+    editing_tpl: bool,
+    army_subtab: u8, // 0 = Дивизии/Шаблоны, 1 = Оккупация и гарнизоны
+    designer_brush: DesignerBrush,
+    rebase_wing_idx: Option<usize>,
+    nav_air_mode: u8, // 0 = Обзор, 1 = Конструктор кораблей, 2 = Конструктор самолётов
+    selected_ship_tpl: usize,
+    selected_air_tpl: usize,
+    diplomacy_target: Option<usize>,
+    show_log_drawer: bool,
+    show_alliances_drawer: bool,
+    last_alliances_mode: bool,
+    last_daynight_hour: i32,
+    was_peace_conf: bool,
+
+    used_touch: bool,
+    drag_start: Vec2,
+    drag_last: Vec2,
+    drag_started_on_ui: bool,
+    is_panning: bool,
+    mouse_down: bool,
+    pan_touch_id: Option<u64>,
+    pinch_ids: Option<(u64, u64)>,
+    pinch_dist: Option<f32>,
+    pinch_mid: Option<Vec2>,
+    tap_pos: Option<Vec2>,
+    right_click_pos: Option<Vec2>,
+
+    // Карта, 3D-декор, буфер дивизий и кэш штриховки стройки
+    anim_time: f32,
+    prov_grid: Vec<Option<usize>>,
+    prov_props: Vec<Vec<PropItem>>,
+    prov_stacks: Vec<Option<ProvDivStack>>,
+    atlas: MapAtlas,
+    last_build_sig: Vec<(usize, BuildKind)>,
+}
+
+fn ui_scale() -> f32 {
+    let sw = screen_width();
+    let sh = screen_height();
+    (sh / 460.0).min(sw / 840.0).clamp(0.75, 3.0)
+}
+
+fn shortest_dx(x1: f32, x2: f32) -> f32 {
+    let w = MAP_W as f32;
+    let mut dx = x2 - x1;
+    if dx > w * 0.5 {
+        dx -= w;
+    }
+    if dx < -w * 0.5 {
+        dx += w;
+    }
+    dx
+}
+
+fn short_name(name: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (i, ch) in name.chars().enumerate() {
+        if i >= max_chars {
+            out.push_str("..");
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn wrap_short_lines(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let wlen = word.chars().count();
+        let clen = cur.chars().count();
+        if clen == 0 {
+            cur.push_str(word);
+        } else if clen + 1 + wlen <= max_chars {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            lines.push(cur);
+            cur = word.to_string();
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    if lines.len() > max_lines {
+        let mut last = lines[max_lines - 1].clone();
+        for extra in &lines[max_lines..] {
+            last.push(' ');
+            last.push_str(extra);
+        }
+        lines.truncate(max_lines - 1);
+        lines.push(short_name(&last, max_chars));
+    }
+    lines
+}
+
+fn diplo_notice_color(kind: DiploNoticeKind) -> Color {
+    match kind {
+        DiploNoticeKind::War | DiploNoticeKind::CallToWar => Color::from_rgba(225, 74, 68, 255),
+        DiploNoticeKind::WarGoal => Color::from_rgba(244, 134, 48, 255),
+        DiploNoticeKind::WhitePeace | DiploNoticeKind::PeaceConference => GOLD,
+        DiploNoticeKind::Nap | DiploNoticeKind::Guarantee => Color::from_rgba(78, 196, 240, 255),
+        DiploNoticeKind::Alliance => Color::from_rgba(88, 214, 114, 255),
+        DiploNoticeKind::NapBroken | DiploNoticeKind::AllianceLeave | DiploNoticeKind::GuaranteeRevoked => {
+            Color::from_rgba(232, 146, 86, 255)
+        }
+    }
+}
+
+fn draw_txt(text: &str, x: f32, y: f32, size: f32, color: Color, font: Option<&Font>) {
+    draw_text_ex(
+        text,
+        x,
+        y,
+        TextParams {
+            font,
+            font_size: size.round().max(8.0) as u16,
+            color,
+            ..Default::default()
+        },
+    );
+}
+
+fn draw_txt_centered(text: &str, cx: f32, y: f32, size: f32, color: Color, font: Option<&Font>) {
+    let fsz = size.round().max(8.0) as u16;
+    let m = measure_text(text, font, fsz, 1.0);
+    draw_text_ex(
+        text,
+        cx - m.width * 0.5,
+        y,
+        TextParams {
+            font,
+            font_size: fsz,
+            color,
+            ..Default::default()
+        },
+    );
+}
+
+fn draw_hoi4_frame(x: f32, y: f32, w: f32, h: f32, s: f32) {
+    draw_rectangle(x + 4.0 * s, y + 5.0 * s, w, h, Color::from_rgba(0, 0, 0, 125));
+    draw_rectangle(x, y, w, h, Color::from_rgba(10, 13, 10, 240));
+    draw_rectangle(x + 4.0 * s, y + 4.0 * s, w - 8.0 * s, h - 8.0 * s, Color::from_rgba(17, 21, 17, 232));
+    draw_rectangle_lines(x, y, w, h, 2.0 * s, Color::from_rgba(138, 124, 86, 238));
+    draw_rectangle_lines(x + 3.0 * s, y + 3.0 * s, w - 6.0 * s, h - 6.0 * s, 1.0 * s, Color::from_rgba(62, 68, 56, 220));
+    let rc = Color::from_rgba(162, 140, 88, 235);
+    let rd = Color::from_rgba(52, 44, 28, 240);
+    for (rx, ry) in [
+        (x + 7.5 * s, y + 7.5 * s),
+        (x + w - 7.5 * s, y + 7.5 * s),
+        (x + 7.5 * s, y + h - 7.5 * s),
+        (x + w - 7.5 * s, y + h - 7.5 * s),
+    ] {
+        draw_circle(rx, ry, 2.3 * s, rd);
+        draw_circle(rx - 0.3 * s, ry - 0.3 * s, 1.5 * s, rc);
+    }
+}
+
+fn hoi4_menu_button(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    label: &str,
+    highlight: bool,
+    disabled: bool,
+    s: f32,
+    tap: Option<Vec2>,
+    font: Option<&Font>,
+) -> bool {
+    let clicked = !disabled
+        && tap
+            .map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h)
+            .unwrap_or(false);
+    let (top_c, bot_c, border_c, txt_c) = if disabled {
+        (
+            Color::from_rgba(28, 32, 28, 210),
+            Color::from_rgba(18, 21, 18, 215),
+            Color::from_rgba(62, 66, 58, 180),
+            Color::from_rgba(116, 120, 112, 200),
+        )
+    } else if highlight {
+        (
+            Color::from_rgba(66, 80, 56, 248),
+            Color::from_rgba(36, 46, 32, 248),
+            Color::from_rgba(196, 168, 92, 250),
+            Color::from_rgba(248, 232, 180, 255),
+        )
+    } else {
+        (
+            Color::from_rgba(52, 60, 50, 246),
+            Color::from_rgba(28, 34, 28, 248),
+            Color::from_rgba(118, 112, 86, 232),
+            Color::from_rgba(228, 224, 210, 255),
+        )
+    };
+    draw_rectangle(x, y, w, h, bot_c);
+    draw_rectangle(x + 1.0 * s, y + 1.0 * s, w - 2.0 * s, h * 0.48, top_c);
+    draw_line(
+        x + 2.0 * s,
+        y + 1.5 * s,
+        x + w - 2.0 * s,
+        y + 1.5 * s,
+        1.0 * s,
+        Color::from_rgba(255, 255, 240, if disabled { 16 } else { 42 }),
+    );
+    draw_rectangle_lines(x, y, w, h, 1.3 * s, border_c);
+    draw_txt_centered(label, x + w * 0.5, y + h * 0.65, 13.0 * s, txt_c, font);
+    clicked
+}
+
+fn draw_hoi4_round_icon(
+    cx: f32,
+    cy: f32,
+    r: f32,
+    kind: u8,
+    s: f32,
+    tap: Option<Vec2>,
+) -> bool {
+    let clicked = tap
+        .map(|p| (p.x - cx).powi(2) + (p.y - cy).powi(2) <= (r + 3.0 * s).powi(2))
+        .unwrap_or(false);
+    draw_circle(cx, cy + 1.5 * s, r + 1.0 * s, Color::from_rgba(0, 0, 0, 120));
+    draw_circle(cx, cy, r, Color::from_rgba(148, 120, 64, 242));
+    draw_circle(cx, cy, r - 2.2 * s, Color::from_rgba(46, 40, 26, 248));
+    draw_circle_lines(cx, cy, r - 2.2 * s, 1.0 * s, Color::from_rgba(202, 168, 92, 210));
+    let ic = Color::from_rgba(232, 206, 136, 255);
+    match kind {
+        0 => {
+            draw_rectangle(cx - 5.5 * s, cy - 5.5 * s, 11.0 * s, 11.0 * s, ic);
+            draw_rectangle(cx - 3.2 * s, cy - 5.5 * s, 6.4 * s, 4.0 * s, Color::from_rgba(46, 40, 26, 255));
+            draw_rectangle(cx - 3.6 * s, cy + 0.5 * s, 7.2 * s, 4.0 * s, Color::from_rgba(72, 58, 34, 255));
+        }
+        1 => {
+            for k in 0..6 {
+                let ang = k as f32 * std::f32::consts::TAU / 6.0;
+                draw_circle(cx + ang.cos() * 5.2 * s, cy + ang.sin() * 5.2 * s, 2.0 * s, ic);
+            }
+            draw_circle(cx, cy, 4.6 * s, ic);
+            draw_circle(cx, cy, 2.1 * s, Color::from_rgba(46, 40, 26, 255));
+        }
+        2 => {
+            draw_triangle(
+                vec2(cx, cy - 6.6 * s),
+                vec2(cx - 5.2 * s, cy + 4.4 * s),
+                vec2(cx + 5.2 * s, cy + 4.4 * s),
+                ic,
+            );
+            draw_triangle(
+                vec2(cx, cy + 6.4 * s),
+                vec2(cx - 5.8 * s, cy - 2.0 * s),
+                vec2(cx + 5.8 * s, cy - 2.0 * s),
+                ic,
+            );
+        }
+        _ => {
+            draw_circle_lines(cx, cy, 6.0 * s, 1.4 * s, ic);
+            draw_line(cx - 6.0 * s, cy, cx + 6.0 * s, cy, 1.1 * s, ic);
+            draw_line(cx, cy - 6.0 * s, cx, cy + 6.0 * s, 1.1 * s, ic);
+            draw_circle_lines(cx, cy, 3.0 * s, 1.0 * s, ic);
+        }
+    }
+    clicked
+}
+
+fn draw_iron_front_logo(x: f32, y: f32, s: f32, font: Option<&Font>) {
+    let sh_col = Color::from_rgba(6, 8, 8, 225);
+    let rim_col = Color::from_rgba(198, 200, 194, 248);
+    let main_col = Color::from_rgba(116, 120, 114, 248);
+
+    draw_rectangle(x + 2.0 * s, y + 36.0 * s, 194.0 * s, 6.0 * s, sh_col);
+    draw_rectangle(x + 2.0 * s, y + 35.0 * s, 192.0 * s, 4.0 * s, Color::from_rgba(92, 96, 90, 240));
+    draw_line(x + 2.0 * s, y + 35.0 * s, x + 194.0 * s, y + 35.0 * s, 1.2 * s, rim_col);
+    draw_rectangle(x + 2.0 * s, y + 54.0 * s, 194.0 * s, 5.0 * s, sh_col);
+    draw_rectangle(x + 2.0 * s, y + 53.0 * s, 192.0 * s, 3.5 * s, Color::from_rgba(92, 96, 90, 240));
+    draw_line(x + 2.0 * s, y + 53.0 * s, x + 194.0 * s, y + 53.0 * s, 1.1 * s, rim_col);
+
+    let sz_big = 42.0 * s;
+    for (ox, oy, col) in [(3.0, 3.0, sh_col), (-1.2, -1.2, rim_col), (0.0, 0.0, main_col)] {
+        draw_txt_centered("IRON", x + 98.0 * s + ox * s, y + 31.0 * s + oy * s, sz_big, col, font);
+    }
+    draw_rectangle(x + 68.0 * s, y + 33.0 * s, 60.0 * s, 24.0 * s, Color::from_rgba(18, 22, 18, 245));
+    draw_rectangle_lines(x + 68.0 * s, y + 33.0 * s, 60.0 * s, 24.0 * s, 1.5 * s, Color::from_rgba(186, 158, 92, 245));
+    draw_txt_centered("1910", x + 98.0 * s, y + 50.5 * s, 16.5 * s, GOLD, font);
+
+    for (ox, oy, col) in [(3.0, 3.0, sh_col), (-1.2, -1.2, rim_col), (0.0, 0.0, main_col)] {
+        draw_txt_centered("FRONT", x + 98.0 * s + ox * s, y + 92.0 * s + oy * s, sz_big, col, font);
+    }
+}
+
+fn draw_studio_shield(x: f32, y: f32, s: f32, font: Option<&Font>) {
+    let w = 98.0 * s;
+    let h = 112.0 * s;
+    let cx = x + w * 0.5;
+    let top_y = y + 34.0 * s;
+    let bot_y = y + h;
+
+    draw_rectangle(x + 2.0 * s, y + 2.0 * s, w, 34.0 * s, Color::from_rgba(8, 10, 8, 205));
+    draw_rectangle(x, y, w, 33.0 * s, Color::from_rgba(218, 220, 214, 242));
+    draw_rectangle_lines(x, y, w, 33.0 * s, 1.6 * s, Color::from_rgba(32, 42, 34, 245));
+    draw_txt_centered("IRON", cx, y + 15.5 * s, 15.0 * s, Color::from_rgba(22, 32, 26, 255), font);
+    draw_txt_centered("STUDIO 1910", cx, y + 28.0 * s, 9.6 * s, Color::from_rgba(38, 62, 46, 255), font);
+
+    let sh_h = 44.0 * s;
+    draw_rectangle(x + 6.0 * s, top_y, w - 12.0 * s, sh_h, Color::from_rgba(16, 20, 18, 245));
+    draw_triangle(
+        vec2(x + 6.0 * s, top_y + sh_h),
+        vec2(x + w - 6.0 * s, top_y + sh_h),
+        vec2(cx, bot_y + 2.0 * s),
+        Color::from_rgba(16, 20, 18, 245),
+    );
+    draw_rectangle(x + 9.0 * s, top_y + 2.0 * s, w - 18.0 * s, sh_h - 1.0 * s, Color::from_rgba(206, 212, 206, 245));
+    draw_triangle(
+        vec2(x + 9.0 * s, top_y + sh_h),
+        vec2(x + w - 9.0 * s, top_y + sh_h),
+        vec2(cx, bot_y - 2.0 * s),
+        Color::from_rgba(206, 212, 206, 245),
+    );
+    draw_rectangle(x + 13.0 * s, top_y + 5.0 * s, w - 26.0 * s, sh_h - 4.0 * s, Color::from_rgba(44, 98, 64, 250));
+    draw_triangle(
+        vec2(x + 13.0 * s, top_y + sh_h),
+        vec2(x + w - 13.0 * s, top_y + sh_h),
+        vec2(cx, bot_y - 8.0 * s),
+        Color::from_rgba(44, 98, 64, 250),
+    );
+    let ec_y = top_y + 34.0 * s;
+    draw_circle(cx, ec_y, 18.0 * s, Color::from_rgba(24, 62, 40, 240));
+    draw_circle_lines(cx, ec_y, 16.0 * s, 2.0 * s, Color::from_rgba(220, 224, 216, 245));
+    for k in 0..8 {
+        let ang = k as f32 * std::f32::consts::TAU / 8.0;
+        draw_circle(cx + ang.cos() * 17.5 * s, ec_y + ang.sin() * 17.5 * s, 2.4 * s, Color::from_rgba(220, 224, 216, 245));
+    }
+    draw_triangle(
+        vec2(cx, ec_y - 11.5 * s),
+        vec2(cx - 9.5 * s, ec_y + 7.5 * s),
+        vec2(cx + 9.5 * s, ec_y + 7.5 * s),
+        Color::from_rgba(232, 214, 152, 250),
+    );
+    draw_triangle(
+        vec2(cx, ec_y + 11.0 * s),
+        vec2(cx - 10.5 * s, ec_y - 3.5 * s),
+        vec2(cx + 10.5 * s, ec_y - 3.5 * s),
+        Color::from_rgba(232, 214, 152, 250),
+    );
+    draw_circle(cx, ec_y, 4.2 * s, Color::from_rgba(44, 98, 64, 255));
+}
+
+fn build_kind_color(kind: BuildKind) -> Color {
+    match kind {
+        BuildKind::CivFactory => Color::from_rgba(244, 152, 38, 255),     // Оранжевый
+        BuildKind::MilFactory => Color::from_rgba(82, 198, 92, 255),      // Зелёный
+        BuildKind::Infrastructure => Color::from_rgba(78, 172, 248, 255), // Голубой
+        BuildKind::Fort => Color::from_rgba(184, 194, 210, 255),          // Стальной серый
+        BuildKind::Dockyard => Color::from_rgba(46, 214, 198, 255),       // Бирюзовый
+        BuildKind::Airbase => Color::from_rgba(186, 138, 248, 255),       // Сиреневый
+    }
+}
+
+fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
+    let dark = Color::from_rgba(20, 24, 30, 255);
+    match kind {
+        BuildKind::CivFactory => {
+            let col = build_kind_color(kind);
+            let shade = Color::from_rgba(186, 108, 22, 255);
+            draw_rectangle(cx - sz * 0.44, cy - sz * 0.02, sz * 0.88, sz * 0.44, col);
+            draw_triangle(
+                vec2(cx - sz * 0.44, cy - sz * 0.02),
+                vec2(cx - sz * 0.44, cy - sz * 0.28),
+                vec2(cx - sz * 0.14, cy - sz * 0.02),
+                col,
+            );
+            draw_triangle(
+                vec2(cx - sz * 0.14, cy - sz * 0.02),
+                vec2(cx - sz * 0.14, cy - sz * 0.28),
+                vec2(cx + sz * 0.16, cy - sz * 0.02),
+                col,
+            );
+            draw_rectangle(cx + sz * 0.22, cy - sz * 0.44, sz * 0.16, sz * 0.44, shade);
+            draw_rectangle(cx + sz * 0.20, cy - sz * 0.46, sz * 0.20, sz * 0.07, col);
+            for i in 0..3 {
+                let wx = cx - sz * 0.34 + i as f32 * sz * 0.24;
+                draw_rectangle(wx, cy + sz * 0.10, sz * 0.14, sz * 0.16, dark);
+            }
+        }
+        BuildKind::MilFactory => {
+            let col = build_kind_color(kind);
+            let shade = Color::from_rgba(48, 134, 58, 255);
+            let accent = Color::from_rgba(235, 220, 120, 255);
+            draw_rectangle(cx - sz * 0.44, cy - sz * 0.04, sz * 0.88, sz * 0.46, col);
+            draw_rectangle(cx - sz * 0.38, cy - sz * 0.42, sz * 0.12, sz * 0.38, shade);
+            draw_rectangle(cx - sz * 0.20, cy - sz * 0.36, sz * 0.12, sz * 0.32, shade);
+            draw_rectangle(cx - sz * 0.04, cy - sz * 0.16, sz * 0.46, sz * 0.12, shade);
+            draw_circle(cx + sz * 0.06, cy + sz * 0.22, sz * 0.12, dark);
+            draw_circle(cx + sz * 0.06, cy + sz * 0.22, sz * 0.06, accent);
+            draw_line(cx + sz * 0.06, cy + sz * 0.20, cx + sz * 0.34, cy + sz * 0.06, (sz * 0.09).max(1.5), accent);
+        }
+        BuildKind::Infrastructure => {
+            let col = build_kind_color(kind);
+            let tie = Color::from_rgba(180, 224, 255, 255);
+            for i in 0..4 {
+                let t = i as f32 / 3.0;
+                let y = cy - sz * 0.30 + t * sz * 0.64;
+                let hw = sz * (0.18 + t * 0.24);
+                draw_line(cx - hw, y, cx + hw, y, (sz * 0.09).max(1.5), tie);
+            }
+            draw_line(cx - sz * 0.34, cy + sz * 0.40, cx - sz * 0.12, cy - sz * 0.40, (sz * 0.11).max(2.0), col);
+            draw_line(cx + sz * 0.34, cy + sz * 0.40, cx + sz * 0.12, cy - sz * 0.40, (sz * 0.11).max(2.0), col);
+        }
+        BuildKind::Fort => {
+            let col = build_kind_color(kind);
+            let shade = Color::from_rgba(116, 126, 140, 255);
+            draw_rectangle(cx - sz * 0.46, cy + sz * 0.24, sz * 0.92, sz * 0.18, shade);
+            draw_rectangle(cx - sz * 0.40, cy - sz * 0.10, sz * 0.80, sz * 0.36, col);
+            draw_rectangle(cx - sz * 0.30, cy - sz * 0.30, sz * 0.60, sz * 0.20, col);
+            draw_triangle(
+                vec2(cx - sz * 0.42, cy - sz * 0.08),
+                vec2(cx - sz * 0.30, cy - sz * 0.30),
+                vec2(cx - sz * 0.30, cy - sz * 0.08),
+                shade,
+            );
+            draw_triangle(
+                vec2(cx + sz * 0.42, cy - sz * 0.08),
+                vec2(cx + sz * 0.30, cy - sz * 0.30),
+                vec2(cx + sz * 0.30, cy - sz * 0.08),
+                shade,
+            );
+            draw_rectangle(cx - sz * 0.26, cy - sz * 0.02, sz * 0.52, sz * 0.14, dark);
+        }
+        BuildKind::Dockyard => {
+            let col = build_kind_color(kind);
+            let water = Color::from_rgba(40, 120, 165, 255);
+            draw_rectangle(cx - sz * 0.46, cy + sz * 0.24, sz * 0.92, sz * 0.18, water);
+            draw_rectangle(cx - sz * 0.36, cy - sz * 0.36, sz * 0.12, sz * 0.60, col);
+            draw_line(cx - sz * 0.36, cy - sz * 0.34, cx + sz * 0.38, cy - sz * 0.20, (sz * 0.10).max(1.8), col);
+            draw_line(cx + sz * 0.24, cy - sz * 0.22, cx + sz * 0.24, cy + sz * 0.06, (sz * 0.07).max(1.2), WHITE);
+            draw_rectangle(cx - sz * 0.16, cy + sz * 0.08, sz * 0.52, sz * 0.16, col);
+        }
+        BuildKind::Airbase => {
+            let col = build_kind_color(kind);
+            draw_rectangle(cx - sz * 0.44, cy - sz * 0.14, sz * 0.88, sz * 0.14, col);
+            draw_rectangle(cx - sz * 0.08, cy - sz * 0.36, sz * 0.16, sz * 0.72, col);
+            draw_rectangle(cx - sz * 0.24, cy + sz * 0.26, sz * 0.48, sz * 0.10, col);
+            draw_circle(cx, cy - sz * 0.36, sz * 0.08, WHITE);
+        }
+    }
+}
+
+fn draw_equip_icon(line_id: u8, cx: f32, cy: f32, sz: f32) {
+    match line_id {
+        0 => {
+            let wood = Color::from_rgba(198, 134, 68, 255);
+            let steel = Color::from_rgba(195, 206, 220, 255);
+            draw_line(cx - sz * 0.40, cy + sz * 0.26, cx - sz * 0.02, cy + sz * 0.02, (sz * 0.16).max(2.0), wood);
+            draw_line(cx - sz * 0.04, cy + sz * 0.03, cx + sz * 0.40, cy - sz * 0.26, (sz * 0.10).max(1.8), steel);
+            draw_line(cx + sz * 0.32, cy - sz * 0.22, cx + sz * 0.44, cy - sz * 0.30, (sz * 0.07).max(1.2), WHITE);
+        }
+        1 => {
+            let gun = Color::from_rgba(170, 188, 148, 255);
+            let wheel = Color::from_rgba(198, 152, 78, 255);
+            draw_line(cx - sz * 0.36, cy + sz * 0.24, cx + sz * 0.04, cy + sz * 0.08, (sz * 0.11).max(1.8), gun);
+            draw_line(cx - sz * 0.06, cy + sz * 0.06, cx + sz * 0.40, cy - sz * 0.22, (sz * 0.15).max(2.2), gun);
+            draw_circle_lines(cx + sz * 0.02, cy + sz * 0.18, sz * 0.20, (sz * 0.09).max(1.5), wheel);
+            draw_circle(cx + sz * 0.02, cy + sz * 0.18, sz * 0.06, wheel);
+        }
+        2 => {
+            let box_c = Color::from_rgba(116, 178, 198, 255);
+            let cross = Color::from_rgba(240, 245, 250, 255);
+            draw_rectangle(cx - sz * 0.34, cy - sz * 0.28, sz * 0.68, sz * 0.56, box_c);
+            draw_rectangle(cx - sz * 0.07, cy - sz * 0.18, sz * 0.14, sz * 0.36, cross);
+            draw_rectangle(cx - sz * 0.18, cy - sz * 0.07, sz * 0.36, sz * 0.14, cross);
+        }
+        _ => {
+            draw_build_icon(BuildKind::Airbase, cx, cy, sz);
+        }
+    }
+}
+
+fn draw_bat_icon(kind: BattalionKind, cx: f32, cy: f32, sz: f32) {
+    match kind {
+        BattalionKind::Infantry => {
+            // Стальная каска (пехота)
+            let helmet = Color::from_rgba(118, 168, 108, 255);
+            let rim = Color::from_rgba(168, 214, 152, 255);
+            draw_circle(cx, cy - sz * 0.02, sz * 0.34, helmet);
+            draw_rectangle(cx - sz * 0.34, cy - sz * 0.02, sz * 0.68, sz * 0.20, helmet);
+            draw_rectangle(cx - sz * 0.44, cy + sz * 0.14, sz * 0.88, sz * 0.09, rim);
+            draw_line(cx - sz * 0.22, cy + sz * 0.22, cx, cy + sz * 0.36, (sz * 0.06).max(1.2), rim);
+            draw_line(cx + sz * 0.22, cy + sz * 0.22, cx, cy + sz * 0.36, (sz * 0.06).max(1.2), rim);
+        }
+        BattalionKind::Cavalry => {
+            // Кавалерийская сабля и подкова
+            let gold_c = Color::from_rgba(235, 192, 82, 255);
+            let blade = Color::from_rgba(210, 224, 240, 255);
+            draw_line(cx - sz * 0.34, cy + sz * 0.28, cx + sz * 0.34, cy - sz * 0.30, (sz * 0.11).max(1.8), blade);
+            draw_line(cx - sz * 0.32, cy + sz * 0.12, cx - sz * 0.12, cy + sz * 0.32, (sz * 0.10).max(1.6), gold_c);
+            draw_circle_lines(cx + sz * 0.14, cy + sz * 0.16, sz * 0.18, (sz * 0.08).max(1.4), gold_c);
+        }
+        BattalionKind::Artillery => {
+            draw_equip_icon(1, cx, cy, sz);
+        }
+        BattalionKind::ArmoredCar => {
+            let hull = Color::from_rgba(155, 178, 198, 255);
+            let dark = Color::from_rgba(28, 34, 42, 255);
+            draw_rectangle(cx - sz * 0.40, cy - sz * 0.04, sz * 0.80, sz * 0.24, hull);
+            draw_rectangle(cx - sz * 0.20, cy - sz * 0.24, sz * 0.38, sz * 0.20, hull);
+            draw_line(cx + sz * 0.18, cy - sz * 0.14, cx + sz * 0.44, cy - sz * 0.14, (sz * 0.09).max(1.5), WHITE);
+            draw_circle(cx - sz * 0.24, cy + sz * 0.24, sz * 0.12, dark);
+            draw_circle(cx + sz * 0.24, cy + sz * 0.24, sz * 0.12, dark);
+            draw_circle_lines(cx - sz * 0.24, cy + sz * 0.24, sz * 0.12, 1.5, hull);
+            draw_circle_lines(cx + sz * 0.24, cy + sz * 0.24, sz * 0.12, 1.5, hull);
+        }
+    }
+}
+
+fn draw_sup_icon(kind: SupportKind, cx: f32, cy: f32, sz: f32) {
+    match kind {
+        SupportKind::Engineers => {
+            let wood = Color::from_rgba(198, 134, 68, 255);
+            let steel = Color::from_rgba(195, 206, 220, 255);
+            draw_line(cx - sz * 0.32, cy + sz * 0.32, cx + sz * 0.10, cy - sz * 0.10, (sz * 0.10).max(1.6), wood);
+            draw_rectangle(cx + sz * 0.04, cy - sz * 0.32, sz * 0.28, sz * 0.28, steel);
+        }
+        SupportKind::Recon => {
+            let col = Color::from_rgba(120, 210, 245, 255);
+            draw_circle_lines(cx - sz * 0.18, cy + sz * 0.04, sz * 0.18, (sz * 0.09).max(1.5), col);
+            draw_circle_lines(cx + sz * 0.18, cy + sz * 0.04, sz * 0.18, (sz * 0.09).max(1.5), col);
+            draw_line(cx - sz * 0.06, cy, cx + sz * 0.06, cy, (sz * 0.09).max(1.5), col);
+        }
+        SupportKind::FieldHospital => {
+            let bg = Color::from_rgba(235, 240, 245, 255);
+            let red_c = Color::from_rgba(225, 65, 65, 255);
+            draw_rectangle(cx - sz * 0.32, cy - sz * 0.32, sz * 0.64, sz * 0.64, bg);
+            draw_rectangle(cx - sz * 0.08, cy - sz * 0.22, sz * 0.16, sz * 0.44, red_c);
+            draw_rectangle(cx - sz * 0.22, cy - sz * 0.08, sz * 0.44, sz * 0.16, red_c);
+        }
+        SupportKind::Logistics => {
+            draw_equip_icon(2, cx, cy, sz);
+        }
+    }
+}
+
+fn draw_commander_portrait(x: f32, y: f32, w: f32, h: f32, accent: Color, is_marshal: bool, skill: u8) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(26, 32, 42, 255));
+    let coat = if is_marshal {
+        Color::from_rgba(62, 54, 42, 255)
+    } else {
+        Color::from_rgba(48, 58, 50, 255)
+    };
+    draw_rectangle(x + w * 0.14, y + h * 0.62, w * 0.72, h * 0.36, coat);
+    let ep_col = if is_marshal { GOLD } else { accent };
+    draw_rectangle(x + w * 0.14, y + h * 0.62, w * 0.20, h * 0.08, ep_col);
+    draw_rectangle(x + w * 0.66, y + h * 0.62, w * 0.20, h * 0.08, ep_col);
+    let cx = x + w * 0.5;
+    let skin = Color::from_rgba(226, 188, 152, 255);
+    draw_circle(cx, y + h * 0.44, w * 0.20, skin);
+    let cap_col = if is_marshal {
+        Color::from_rgba(92, 74, 46, 255)
+    } else {
+        Color::from_rgba(58, 68, 58, 255)
+    };
+    draw_rectangle(cx - w * 0.25, y + h * 0.16, w * 0.50, h * 0.16, cap_col);
+    draw_rectangle(cx - w * 0.27, y + h * 0.29, w * 0.54, h * 0.05, Color::from_rgba(28, 30, 34, 255));
+    draw_circle(cx, y + h * 0.23, w * 0.05, ep_col);
+    let stars = (skill as usize).min(5);
+    for i in 0..stars {
+        draw_rectangle(x + 2.0 + i as f32 * (w * 0.16), y + 2.0, w * 0.11, w * 0.11, GOLD);
+    }
+}
+
+fn format_manpower_hoi4(mp_k: f32) -> String {
+    if mp_k >= 1000.0 {
+        format!("{:.2}M", mp_k / 1000.0)
+    } else {
+        format!("{:.0}K", mp_k)
+    }
+}
+
+fn draw_topbar_icon(kind: u8, cx: f32, cy: f32, sz: f32) {
+    match kind {
+        0 => {
+            // Полит. власть (колонна / капитолий)
+            let col = Color::from_rgba(222, 186, 98, 255);
+            draw_triangle(
+                vec2(cx, cy - sz * 0.44),
+                vec2(cx - sz * 0.44, cy - sz * 0.14),
+                vec2(cx + sz * 0.44, cy - sz * 0.14),
+                col,
+            );
+            for i in -1..=1 {
+                draw_rectangle(cx + i as f32 * sz * 0.24 - sz * 0.06, cy - sz * 0.10, sz * 0.12, sz * 0.40, col);
+            }
+            draw_rectangle(cx - sz * 0.44, cy + sz * 0.30, sz * 0.88, sz * 0.12, col);
+        }
+        1 => {
+            // Стабильность (весы)
+            let col = Color::from_rgba(148, 198, 232, 255);
+            draw_line(cx, cy - sz * 0.38, cx, cy + sz * 0.36, (sz * 0.10).max(1.5), col);
+            draw_line(cx - sz * 0.40, cy - sz * 0.18, cx + sz * 0.40, cy - sz * 0.18, (sz * 0.10).max(1.5), col);
+            draw_rectangle(cx - sz * 0.44, cy + sz * 0.02, sz * 0.24, sz * 0.12, col);
+            draw_rectangle(cx + sz * 0.20, cy + sz * 0.02, sz * 0.24, sz * 0.12, col);
+            draw_rectangle(cx - sz * 0.26, cy + sz * 0.32, sz * 0.52, sz * 0.10, col);
+        }
+        2 => {
+            // Поддержка войны (щит + пламя/меч)
+            let col = Color::from_rgba(235, 162, 72, 255);
+            let red = Color::from_rgba(218, 86, 68, 255);
+            draw_triangle(
+                vec2(cx, cy - sz * 0.44),
+                vec2(cx - sz * 0.34, cy + sz * 0.16),
+                vec2(cx + sz * 0.34, cy + sz * 0.16),
+                red,
+            );
+            draw_circle(cx, cy + sz * 0.14, sz * 0.28, col);
+            draw_circle(cx, cy + sz * 0.18, sz * 0.14, Color::from_rgba(255, 224, 128, 255));
+        }
+        3 => {
+            // Людские ресурсы (солдаты)
+            let col = Color::from_rgba(218, 206, 178, 255);
+            draw_circle(cx - sz * 0.14, cy - sz * 0.22, sz * 0.15, col);
+            draw_rectangle(cx - sz * 0.32, cy - sz * 0.04, sz * 0.36, sz * 0.42, col);
+            draw_circle(cx + sz * 0.20, cy - sz * 0.16, sz * 0.12, Color::from_rgba(165, 155, 134, 255));
+            draw_rectangle(cx + sz * 0.06, cy + sz * 0.02, sz * 0.28, sz * 0.36, Color::from_rgba(165, 155, 134, 255));
+        }
+        4 => {
+            // Фабрики
+            draw_build_icon(BuildKind::CivFactory, cx, cy, sz);
+        }
+        5 => {
+            // Флот / корабли
+            let col = Color::from_rgba(92, 214, 222, 255);
+            draw_rectangle(cx - sz * 0.40, cy + sz * 0.06, sz * 0.80, sz * 0.22, col);
+            draw_rectangle(cx - sz * 0.18, cy - sz * 0.22, sz * 0.36, sz * 0.28, Color::from_rgba(164, 232, 238, 255));
+            draw_line(cx - sz * 0.44, cy + sz * 0.34, cx + sz * 0.44, cy + sz * 0.34, 1.5, Color::from_rgba(68, 152, 214, 220));
+        }
+        _ => {
+            // Опыт армии (золотая звезда)
+            let col = Color::from_rgba(132, 234, 138, 255);
+            draw_triangle(
+                vec2(cx, cy - sz * 0.44),
+                vec2(cx - sz * 0.32, cy + sz * 0.34),
+                vec2(cx + sz * 0.32, cy + sz * 0.34),
+                col,
+            );
+            draw_triangle(
+                vec2(cx, cy + sz * 0.42),
+                vec2(cx - sz * 0.38, cy - sz * 0.12),
+                vec2(cx + sz * 0.38, cy - sz * 0.12),
+                col,
+            );
+        }
+    }
+}
+
+fn draw_hoi4_pill(x: f32, y: f32, w: f32, h: f32, icon_kind: u8, val: &str, val_col: Color, s: f32, font: Option<&Font>) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(14, 17, 22, 245));
+    draw_rectangle(x, y, w, 2.0 * s, Color::from_rgba(32, 38, 46, 255));
+    draw_rectangle_lines(x, y, w, h, 1.0 * s, Color::from_rgba(78, 86, 98, 230));
+    draw_topbar_icon(icon_kind, x + 11.0 * s, y + h * 0.5, 14.0 * s);
+    draw_txt(val, x + 22.0 * s, y + h * 0.72, 12.0 * s, val_col, font);
+}
+
+fn draw_leader_portrait(x: f32, y: f32, w: f32, h: f32, country_col: [u8; 3], tag: &str) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(24, 28, 36, 255));
+    // Фон-драпировка в приглушённых тонах державы
+    draw_rectangle(
+        x + 2.0,
+        y + 2.0,
+        w - 4.0,
+        h - 4.0,
+        Color::from_rgba(
+            (country_col[0] as f32 * 0.25) as u8 + 16,
+            (country_col[1] as f32 * 0.25) as u8 + 16,
+            (country_col[2] as f32 * 0.25) as u8 + 20,
+            255,
+        ),
+    );
+    let cx = x + w * 0.5;
+    let is_republic = matches!(tag, "ФРА" | "FRA" | "США" | "USA" | "БРА" | "BRA" | "АРГ" | "ARG" | "МЕК" | "MEX");
+    let coat = if is_republic {
+        Color::from_rgba(32, 36, 44, 255)
+    } else {
+        Color::from_rgba(
+            (country_col[0] as f32 * 0.45) as u8 + 18,
+            (country_col[1] as f32 * 0.45) as u8 + 18,
+            (country_col[2] as f32 * 0.45) as u8 + 18,
+            255,
+        )
+    };
+    // Плечи / мундир
+    draw_rectangle(x + w * 0.12, y + h * 0.62, w * 0.76, h * 0.36, coat);
+    // Золотые эполеты и орденская лента для монархов, галстук/манишка для республик
+    if !is_republic {
+        draw_rectangle(x + w * 0.12, y + h * 0.62, w * 0.22, h * 0.08, GOLD);
+        draw_rectangle(x + w * 0.66, y + h * 0.62, w * 0.22, h * 0.08, GOLD);
+        draw_line(
+            x + w * 0.24,
+            y + h * 0.66,
+            x + w * 0.72,
+            y + h * 0.96,
+            (w * 0.09).max(3.0),
+            Color::from_rgba(country_col[0], country_col[1], country_col[2], 225),
+        );
+        draw_circle(x + w * 0.34, y + h * 0.80, w * 0.06, GOLD);
+        draw_circle(x + w * 0.46, y + h * 0.82, w * 0.05, Color::from_rgba(220, 230, 240, 255));
+    } else {
+        draw_triangle(
+            vec2(cx - w * 0.12, y + h * 0.62),
+            vec2(cx + w * 0.12, y + h * 0.62),
+            vec2(cx, y + h * 0.86),
+            Color::from_rgba(232, 236, 242, 255),
+        );
+        draw_line(cx, y + h * 0.64, cx, y + h * 0.84, (w * 0.05).max(2.0), Color::from_rgba(145, 42, 42, 255));
+    }
+    // Шея и лицо
+    let skin = Color::from_rgba(228, 192, 158, 255);
+    draw_rectangle(cx - w * 0.09, y + h * 0.54, w * 0.18, h * 0.10, skin);
+    draw_circle(cx, y + h * 0.40, w * 0.22, skin);
+    // Причёска / волосы и усы-борода эпохи 1910 года
+    let hair = Color::from_rgba(72, 54, 42, 255);
+    draw_rectangle(cx - w * 0.22, y + h * 0.18, w * 0.44, h * 0.12, hair);
+    // Глаза
+    draw_circle(cx - w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
+    draw_circle(cx + w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
+    // Усы (почти у всех лидеров 1910 года!)
+    draw_rectangle(cx - w * 0.11, y + h * 0.45, w * 0.22, h * 0.04, hair);
+    if matches!(tag, "РУС" | "RUS" | "БРИ" | "ВБР" | "GBR" | "АВВ" | "АВГ" | "AUH" | "ОСМ" | "OTT") {
+        draw_rectangle(cx - w * 0.10, y + h * 0.49, w * 0.20, h * 0.07, hair);
+    }
+    draw_rectangle_lines(x, y, w, h, 1.8, GOLD);
+}
+
+fn draw_ship_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &ShipTemplate) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(16, 28, 42, 255));
+    // Чертёжная сетка HoI4
+    let grid_c = Color::from_rgba(38, 66, 92, 95);
+    for i in 1..8 {
+        let gx = x + w * (i as f32 / 8.0);
+        draw_line(gx, y, gx, y + h, 1.0, grid_c);
+    }
+    for j in 1..4 {
+        let gy = y + h * (j as f32 / 4.0);
+        draw_line(x, gy, x + w, gy, 1.0, grid_c);
+    }
+    let cy = y + h * 0.64;
+    let hull_col = Color::from_rgba(124, 152, 178, 255);
+    let deck_col = Color::from_rgba(164, 188, 210, 255);
+    let gun_col = Color::from_rgba(235, 198, 108, 255);
+
+    let (hl, hh) = match tpl.hull {
+        ShipKind::Destroyer => (w * 0.56, h * 0.14),
+        ShipKind::Cruiser => (w * 0.72, h * 0.18),
+        ShipKind::Battleship => (w * 0.84, h * 0.22),
+    };
+    let lx = x + (w - hl) * 0.5;
+    // Корпус и нос корабля
+    draw_rectangle(lx + hl * 0.08, cy, hl * 0.82, hh, hull_col);
+    draw_triangle(
+        vec2(lx + hl * 0.90, cy),
+        vec2(lx + hl, cy),
+        vec2(lx + hl * 0.90, cy + hh),
+        hull_col,
+    );
+    draw_triangle(
+        vec2(lx, cy + hh * 0.2),
+        vec2(lx + hl * 0.08, cy),
+        vec2(lx + hl * 0.08, cy + hh),
+        hull_col,
+    );
+    // Бронепояс
+    if tpl.armor != ShipArmor::Unarmored {
+        let ac = if tpl.armor == ShipArmor::DreadnoughtBelt {
+            Color::from_rgba(235, 168, 56, 255)
+        } else {
+            Color::from_rgba(120, 205, 225, 255)
+        };
+        draw_rectangle(lx + hl * 0.14, cy + hh * 0.45, hl * 0.68, hh * 0.35, ac);
+    }
+    // Надстройка и трубы (по мощности двигателя)
+    draw_rectangle(lx + hl * 0.34, cy - h * 0.20, hl * 0.26, h * 0.20, deck_col);
+    let funnels = match tpl.engine {
+        ShipEngine::SteamI => 1,
+        ShipEngine::TurbineII => 2,
+        ShipEngine::SuperTurbineIII => 3,
+    };
+    for fi in 0..funnels {
+        let fx = lx + hl * (0.37 + fi as f32 * 0.08);
+        draw_rectangle(fx, cy - h * 0.36, hl * 0.045, h * 0.17, Color::from_rgba(88, 102, 118, 255));
+    }
+    // Башни главного калибра
+    let turrets = match tpl.gun {
+        ShipGun::Light102 => 1,
+        ShipGun::Medium152 => 2,
+        ShipGun::Heavy305 => 3,
+    };
+    let positions = [0.74f32, 0.20f32, 0.62f32];
+    for ti in 0..turrets {
+        let tx = lx + hl * positions[ti];
+        draw_rectangle(tx, cy - h * 0.10, hl * 0.09, h * 0.10, gun_col);
+        let dir = if ti == 1 { -1.0 } else { 1.0 };
+        draw_line(tx + hl * 0.045, cy - h * 0.06, tx + hl * 0.045 + dir * hl * 0.11, cy - h * 0.11, 2.2, gun_col);
+    }
+    // Мачта с дальномером
+    if tpl.spec == ShipSpec::FireControl {
+        let mx = lx + hl * 0.58;
+        draw_line(mx, cy - h * 0.20, mx, cy - h * 0.46, 2.0, GOLD);
+        draw_line(mx - 8.0, cy - h * 0.40, mx + 8.0, cy - h * 0.40, 2.0, GOLD);
+    }
+    // Ватерлиния
+    draw_line(x + 4.0, cy + hh + 2.0, x + w - 4.0, cy + hh + 2.0, 2.0, Color::from_rgba(62, 152, 212, 180));
+    draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(74, 146, 198, 220));
+}
+
+fn draw_air_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &AirTemplate) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(20, 24, 42, 255));
+    let grid_c = Color::from_rgba(58, 66, 108, 95);
+    for i in 1..8 {
+        let gx = x + w * (i as f32 / 8.0);
+        draw_line(gx, y, gx, y + h, 1.0, grid_c);
+    }
+    for j in 1..4 {
+        let gy = y + h * (j as f32 / 4.0);
+        draw_line(x, gy, x + w, gy, 1.0, grid_c);
+    }
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.52;
+    let body_col = Color::from_rgba(182, 196, 216, 255);
+    let wing_col = Color::from_rgba(142, 174, 218, 255);
+    let wep_col = Color::from_rgba(242, 188, 72, 255);
+
+    match tpl.frame {
+        AirframeKind::Biplane => {
+            // Вид сверху биплана 1910 года
+            draw_rectangle(cx - w * 0.30, cy - h * 0.15, w * 0.60, h * 0.16, wing_col);
+            draw_rectangle(cx - w * 0.04, cy - h * 0.28, w * 0.08, h * 0.62, body_col);
+            draw_rectangle(cx - w * 0.14, cy + h * 0.24, w * 0.28, h * 0.10, wing_col);
+            draw_line(cx - w * 0.10, cy - h * 0.30, cx + w * 0.10, cy - h * 0.30, 2.5, GOLD);
+        }
+        AirframeKind::HeavyPlane => {
+            // Двухмоторный бомбардировщик (как «Илья Муромец»)
+            draw_rectangle(cx - w * 0.40, cy - h * 0.14, w * 0.80, h * 0.18, wing_col);
+            draw_rectangle(cx - w * 0.05, cy - h * 0.30, w * 0.10, h * 0.66, body_col);
+            draw_rectangle(cx - w * 0.18, cy + h * 0.26, w * 0.36, h * 0.10, wing_col);
+            // Два мотора на крыльях
+            draw_rectangle(cx - w * 0.20, cy - h * 0.22, w * 0.07, h * 0.20, Color::from_rgba(92, 102, 118, 255));
+            draw_rectangle(cx + w * 0.13, cy - h * 0.22, w * 0.07, h * 0.20, Color::from_rgba(92, 102, 118, 255));
+        }
+        AirframeKind::Zeppelin => {
+            // Жёсткий дирижабль «Цеппелин»
+            draw_rectangle(cx - w * 0.34, cy - h * 0.22, w * 0.68, h * 0.42, body_col);
+            draw_circle(cx - w * 0.34, cy - h * 0.01, h * 0.21, body_col);
+            draw_circle(cx + w * 0.34, cy - h * 0.01, h * 0.21, body_col);
+            draw_rectangle(cx - w * 0.14, cy + h * 0.20, w * 0.28, h * 0.12, Color::from_rgba(98, 112, 132, 255));
+            draw_triangle(
+                vec2(cx - w * 0.36, cy - h * 0.22),
+                vec2(cx - w * 0.22, cy - h * 0.22),
+                vec2(cx - w * 0.36, cy - h * 0.36),
+                wing_col,
+            );
+        }
+    }
+    // Значки вооружения
+    match tpl.weapon {
+        AirWeapon::SingleMg | AirWeapon::TwinMg => {
+            draw_line(cx - 5.0, cy - h * 0.28, cx - 5.0, cy - h * 0.42, 2.0, wep_col);
+            if tpl.weapon == AirWeapon::TwinMg {
+                draw_line(cx + 5.0, cy - h * 0.28, cx + 5.0, cy - h * 0.42, 2.0, wep_col);
+            }
+        }
+        AirWeapon::LightBombs | AirWeapon::HeavyBombs => {
+            let cnt = if tpl.weapon == AirWeapon::HeavyBombs { 3 } else { 2 };
+            for bi in 0..cnt {
+                let bx = cx - 14.0 + bi as f32 * 14.0;
+                draw_circle(bx, cy + h * 0.08, 4.0, wep_col);
+            }
+        }
+    }
+    draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(148, 122, 224, 220));
+}
+
+
+fn draw_country_flag_box(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    col: [u8; 3],
+    tag: &str,
+    selected: bool,
+    s: f32,
+    font: Option<&Font>,
+) {
+    let c_main = Color::from_rgba(col[0], col[1], col[2], 255);
+    let c_dark = Color::from_rgba(
+        (col[0] as f32 * 0.55) as u8,
+        (col[1] as f32 * 0.55) as u8,
+        (col[2] as f32 * 0.55) as u8,
+        255,
+    );
+    let c_light = Color::from_rgba(
+        (col[0] as u16 + 50).min(255) as u8,
+        (col[1] as u16 + 50).min(255) as u8,
+        (col[2] as u16 + 50).min(255) as u8,
+        255,
+    );
+    draw_rectangle(x, y, w, h, c_main);
+    draw_rectangle(x, y, w, h * 0.30, c_light);
+    draw_rectangle(x, y + h * 0.70, w, h * 0.30, c_dark);
+    draw_rectangle(x, y + h * 0.30, w, h * 0.40, Color::from_rgba(14, 17, 22, 165));
+    let font_sz = (h * 0.54).clamp(8.5 * s, 14.5 * s);
+    let tx = x + (w - tag.chars().count() as f32 * font_sz * 0.56).max(2.0 * s) * 0.5;
+    draw_txt(tag, tx, y + h * 0.67, font_sz, WHITE, font);
+    draw_rectangle_lines(
+        x,
+        y,
+        w,
+        h,
+        if selected { 2.0 * s } else { 1.0 * s },
+        if selected { GOLD } else { Color::from_rgba(128, 114, 78, 220) },
+    );
+}
+
+fn draw_other_countries_silhouette(x: f32, y: f32, w: f32, h: f32) {
+    draw_rectangle(x, y, w, h, Color::from_rgba(24, 28, 34, 255));
+    draw_rectangle(x + 2.0, y + 2.0, w - 4.0, h - 4.0, Color::from_rgba(38, 42, 48, 255));
+    let cx = x + w * 0.5;
+    let sil = Color::from_rgba(16, 18, 22, 245);
+    draw_rectangle(x + w * 0.14, y + h * 0.64, w * 0.72, h * 0.34, sil);
+    draw_circle(cx, y + h * 0.64, w * 0.36, sil);
+    draw_rectangle(cx - w * 0.10, y + h * 0.50, w * 0.20, h * 0.16, sil);
+    draw_circle(cx, y + h * 0.36, w * 0.22, sil);
+    draw_rectangle_lines(x, y, w, h, 1.5, Color::from_rgba(130, 120, 92, 220));
+}
+
+fn draw_loading_screen(progress: f32, status: &str, quote: &str, font: Option<&Font>) {
+    let sw = screen_width();
+    let sh = screen_height();
+    let s = ui_scale();
+
+    clear_background(Color::from_rgba(14, 21, 32, 255));
+    let grid_step = (36.0 * s).max(20.0);
+    let grid_col = Color::from_rgba(26, 38, 56, 155);
+    let mut gx = 0.0;
+    while gx < sw {
+        draw_line(gx, 0.0, gx, sh, 1.0, grid_col);
+        gx += grid_step;
+    }
+    let mut gy = 0.0;
+    while gy < sh {
+        draw_line(0.0, gy, sw, gy, 1.0, grid_col);
+        gy += grid_step;
+    }
+
+    let pad = 12.0 * s;
+    draw_rectangle_lines(pad, pad, sw - pad * 2.0, sh - pad * 2.0, 1.8 * s, Color::from_rgba(168, 138, 72, 200));
+
+    let cx = sw * 0.5;
+    let cy = sh * 0.38;
+    let r = (sh * 0.19).min(sw * 0.16).clamp(48.0, 125.0);
+
+    draw_circle(cx, cy, r, Color::from_rgba(24, 38, 56, 235));
+    draw_circle_lines(cx, cy, r, 2.5 * s, Color::from_rgba(196, 160, 74, 240));
+    draw_circle_lines(cx, cy, r * 0.72, 1.2 * s, Color::from_rgba(104, 134, 164, 140));
+    draw_line(cx - r * 1.15, cy, cx + r * 1.15, cy, 1.4 * s, Color::from_rgba(186, 152, 72, 165));
+    draw_line(cx, cy - r * 1.15, cx, cy + r * 1.15, 1.4 * s, Color::from_rgba(186, 152, 72, 165));
+
+    let cannon = Color::from_rgba(148, 162, 178, 255);
+    draw_line(cx - r * 0.92, cy - r * 0.78, cx + r * 0.92, cy + r * 0.78, (r * 0.14).max(5.0), cannon);
+    draw_line(cx + r * 0.92, cy - r * 0.78, cx - r * 0.92, cy + r * 0.78, (r * 0.14).max(5.0), cannon);
+
+    let sw_sh = r * 0.88;
+    let sh_sh = r * 0.96;
+    draw_rectangle(cx - sw_sh * 0.5, cy - sh_sh * 0.48, sw_sh * 0.5, sh_sh * 0.48, Color::from_rgba(142, 32, 38, 255));
+    draw_rectangle(cx, cy - sh_sh * 0.48, sw_sh * 0.5, sh_sh * 0.48, Color::from_rgba(32, 58, 96, 255));
+    draw_rectangle(cx - sw_sh * 0.5, cy, sw_sh * 0.5, sh_sh * 0.34, Color::from_rgba(32, 58, 96, 255));
+    draw_rectangle(cx, cy, sw_sh * 0.5, sh_sh * 0.34, Color::from_rgba(142, 32, 38, 255));
+    draw_triangle(
+        vec2(cx - sw_sh * 0.5, cy + sh_sh * 0.34),
+        vec2(cx + sw_sh * 0.5, cy + sh_sh * 0.34),
+        vec2(cx, cy + sh_sh * 0.60),
+        Color::from_rgba(112, 30, 42, 255),
+    );
+    draw_rectangle_lines(cx - sw_sh * 0.5, cy - sh_sh * 0.48, sw_sh, sh_sh * 0.82, 2.4 * s, GOLD);
+    draw_rectangle(cx - r * 0.09, cy - r * 0.28, r * 0.18, r * 0.56, Color::from_rgba(22, 24, 28, 255));
+    draw_rectangle(cx - r * 0.28, cy - r * 0.09, r * 0.56, r * 0.18, Color::from_rgba(22, 24, 28, 255));
+    draw_circle(cx, cy, r * 0.10, GOLD);
+
+    let title = "IRON FRONT: 1910";
+    let title_sz = (28.0 * s).clamp(18.0, 46.0);
+    let title_w = title.chars().count() as f32 * title_sz * 0.56;
+    draw_txt(title, cx - title_w * 0.5, cy + r + 32.0 * s, title_sz, GOLD, font);
+
+    let bar_w = (sw * 0.72).min(620.0 * s);
+    let bar_h = 20.0 * s;
+    let bar_x = (sw - bar_w) * 0.5;
+    let bar_y = sh * 0.82;
+
+    if font.is_some() && !quote.is_empty() {
+        let q_lines = wrap_short_lines(quote, 64, 2);
+        let q_sz = 13.0 * s;
+        for (i, ql) in q_lines.iter().enumerate() {
+            let qw = ql.chars().count() as f32 * q_sz * 0.48;
+            draw_txt(
+                ql,
+                (cx - qw * 0.5).max(bar_x),
+                bar_y - 34.0 * s + i as f32 * 16.0 * s,
+                q_sz,
+                Color::from_rgba(216, 206, 182, 235),
+                font,
+            );
+        }
+    }
+
+    draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(18, 24, 34, 248));
+    let p_clamped = progress.clamp(0.0, 1.0);
+    let fill_w = (bar_w - 4.0 * s) * p_clamped;
+    if fill_w > 1.0 {
+        draw_rectangle(
+            bar_x + 2.0 * s,
+            bar_y + 2.0 * s,
+            fill_w,
+            bar_h - 4.0 * s,
+            Color::from_rgba(196, 154, 62, 255),
+        );
+        draw_rectangle(
+            bar_x + 2.0 * s,
+            bar_y + 2.0 * s,
+            fill_w,
+            (bar_h - 4.0 * s) * 0.35,
+            Color::from_rgba(232, 198, 108, 180),
+        );
+    }
+    draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.5 * s, Color::from_rgba(176, 144, 78, 240));
+
+    let pct_str = format!("{:.0}%", p_clamped * 100.0);
+    draw_txt(&pct_str, bar_x + bar_w - 38.0 * s, bar_y + bar_h + 18.0 * s, 13.0 * s, GOLD, font);
+    draw_txt(status, bar_x, bar_y + bar_h + 18.0 * s, 13.0 * s, WHITE, font);
+}
+
+impl GameState {
+    fn from_parts(
+        font: Option<Font>,
+        sim: Sim,
+        prov_grid: Vec<Option<usize>>,
+        prov_props: Vec<Vec<PropItem>>,
+        atlas: MapAtlas,
+    ) -> Self {
+        let prov_stacks = vec![None; sim.provinces.len()];
+        let settings = load_settings();
+        let save_slots = list_save_slots();
+        let save_dir_label = save_dir_display();
+        Self {
+            screen: AppScreen::MainMenu,
+            menu_modal: MenuModal::None,
+            modal_return_to_pause: false,
+            settings,
+            save_slots,
+            save_dir_label,
+            toast: None,
+            started: false,
+            country_select_modal: false,
+            minor_flag_scroll: 0,
+            player: 0,
+            sim,
+            font,
+            paused: true,
+            speed: 2,
+            hour_accum: 0.0,
+            cam_x: MAP_W as f32 * 0.58,
+            cam_y: MAP_H as f32 * 0.22,
+            zoom: 2.3,
+            selected_prov: None,
+            order_mode: false,
+            selected_army: None,
+            selected_marshal: None,
+            frontline_mode: false,
+            active_tab: 0,
+            build_brush: None,
+            queue_scroll: 0,
+            selected_tpl: 0,
+            editing_tpl: false,
+            army_subtab: 0,
+            designer_brush: DesignerBrush::Bat(BattalionKind::Infantry),
+            rebase_wing_idx: None,
+            nav_air_mode: 0,
+            selected_ship_tpl: 0,
+            selected_air_tpl: 0,
+            diplomacy_target: None,
+            show_log_drawer: false,
+            show_alliances_drawer: false,
+            last_alliances_mode: false,
+            last_daynight_hour: -1,
+            was_peace_conf: false,
+            used_touch: false,
+            drag_start: Vec2::ZERO,
+            drag_last: Vec2::ZERO,
+            drag_started_on_ui: false,
+            is_panning: false,
+            mouse_down: false,
+            pan_touch_id: None,
+            pinch_ids: None,
+            pinch_dist: None,
+            pinch_mid: None,
+            tap_pos: None,
+            right_click_pos: None,
+            anim_time: 0.0,
+            prov_grid,
+            prov_props,
+            prov_stacks,
+            atlas,
+            last_build_sig: Vec::new(),
+        }
+    }
+
+    fn center_camera_on_country(&mut self, cid: usize) {
+        let cap = self
+            .sim
+            .provinces
+            .iter()
+            .filter(|p| p.owner == cid)
+            .max_by_key(|p| p.used_slots() * 10 + p.infrastructure as u32);
+        if let Some(p) = cap {
+            let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+            self.cam_x = px.rem_euclid(MAP_W as f32);
+            let half_h = (screen_height() * 0.5) / self.zoom.max(0.55);
+            if half_h >= MAP_H as f32 * 0.5 {
+                self.cam_y = MAP_H as f32 * 0.5;
+            } else {
+                self.cam_y = py.clamp(half_h, MAP_H as f32 - half_h);
+            }
+        }
+    }
+
+    fn sync_build_overlay(&mut self) {
+        let sig: Vec<(usize, BuildKind)> = self.sim.countries[self.player]
+            .build_queue
+            .iter()
+            .map(|o| (o.province, o.kind))
+            .collect();
+        if sig != self.last_build_sig {
+            self.atlas
+                .update_build_overlay(&self.sim.countries[self.player].build_queue, &self.prov_grid);
+            self.last_build_sig = sig;
+        }
+    }
+
+    fn show_toast(&mut self, msg: impl Into<String>) {
+        self.toast = Some((msg.into(), 2.8));
+    }
+
+    fn refresh_save_slots(&mut self) {
+        self.save_slots = list_save_slots();
+    }
+
+    fn save_to_slot(&mut self, slot_id: &str, silent_auto: bool) {
+        self.sim.player_id = self.player;
+        match self.sim.save_to_slot(slot_id) {
+            Ok(_) => {
+                self.refresh_save_slots();
+                if silent_auto {
+                    self.show_toast(format!(
+                        "Автосохранение ({:04}-{:02}-{:02})",
+                        self.sim.year, self.sim.month, self.sim.day
+                    ));
+                } else {
+                    let lbl = SAVE_SLOTS
+                        .iter()
+                        .find(|(id, _)| *id == slot_id)
+                        .map(|(_, l)| *l)
+                        .unwrap_or(slot_id);
+                    self.show_toast(format!("Игра сохранена: {lbl}"));
+                }
+            }
+            Err(e) => {
+                self.show_toast(format!("Ошибка сохранения: {e}"));
+            }
+        }
+    }
+
+    fn load_from_slot(&mut self, slot_id: &str) {
+        match Sim::load_from_slot(slot_id, &self.prov_grid) {
+            Ok(loaded_sim) => {
+                let p = loaded_sim.player_id.min(loaded_sim.countries.len().saturating_sub(1));
+                let tag = loaded_sim.countries[p].tag;
+                let y = loaded_sim.year;
+                let m = loaded_sim.month;
+                let d = loaded_sim.day;
+                self.prov_stacks = vec![None; loaded_sim.provinces.len()];
+                self.sim = loaded_sim;
+                self.player = p;
+                self.screen = AppScreen::InGame;
+                self.menu_modal = MenuModal::None;
+                self.modal_return_to_pause = false;
+                self.started = true;
+                self.country_select_modal = false;
+                self.paused = true;
+                self.hour_accum = 0.0;
+                self.active_tab = 0;
+                self.selected_prov = None;
+                self.order_mode = false;
+                self.frontline_mode = false;
+                self.selected_army = None;
+                self.selected_marshal = None;
+                self.build_brush = None;
+                self.editing_tpl = false;
+                self.rebase_wing_idx = None;
+                self.diplomacy_target = None;
+                self.last_daynight_hour = -1;
+                self.last_build_sig.clear();
+                self.was_peace_conf = self.sim.peace_conf.is_some();
+                self.sim.map_dirty = true;
+                self.center_camera_on_country(p);
+                self.refresh_save_slots();
+                self.show_toast(format!("Загружено: {tag} ({y:04}-{m:02}-{d:02})"));
+            }
+            Err(e) => {
+                self.show_toast(format!("Ошибка загрузки: {e}"));
+            }
+        }
+    }
+
+    fn close_modal_back(&mut self) {
+        if self.modal_return_to_pause && self.screen == AppScreen::InGame {
+            self.menu_modal = MenuModal::PauseMenu;
+            self.modal_return_to_pause = false;
+        } else {
+            self.menu_modal = MenuModal::None;
+            self.modal_return_to_pause = false;
+        }
+    }
+
+    fn sync_daynight(&mut self) {
+        if !self.settings.daynight_enabled {
+            return;
+        }
+        // На высокой скорости игры обновляем ночную маску реже: она пересчитывается целиком (32 768 пикселей)
+        let step = match self.speed {
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 6,
+            _ => 12,
+        };
+        let key = (self.sim.month as i32) * 1000 + (self.sim.day as i32) * 32 + (self.sim.hour as i32 / step);
+        if key != self.last_daynight_hour {
+            self.atlas
+                .update_daynight(self.sim.hour as f32, self.sim.month, self.sim.day);
+            self.last_daynight_hour = key;
+        }
+    }
+
+    fn is_over_ui(&self, p: Vec2) -> bool {
+        if self.screen == AppScreen::MainMenu
+            || self.menu_modal != MenuModal::None
+            || (!self.started && self.country_select_modal)
+        {
+            return true;
+        }
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        if p.y <= 64.0 * s {
+            return true;
+        }
+        if !self.started && p.y <= 104.0 * s && p.x >= sw * 0.5 - 300.0 * s && p.x <= sw * 0.5 + 300.0 * s {
+            return true;
+        }
+        if self.started && self.active_tab == 1 && p.x <= 446.0 * s && p.y >= 82.0 * s && p.y <= 474.0 * s {
+            return true;
+        }
+        if self.started && self.active_tab == 2 && p.x <= 434.0 * s && p.y >= 82.0 * s && p.y <= 454.0 * s {
+            return true;
+        }
+        if self.started && self.active_tab == 3 {
+            let max_w = if self.editing_tpl { 560.0 * s } else { 448.0 * s };
+            if p.x <= max_w && p.y >= 82.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
+        }
+        if self.started && self.active_tab == 4 {
+            let max_w = if self.nav_air_mode > 0 { 544.0 * s } else { 448.0 * s };
+            if p.x <= max_w && p.y >= 66.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
+        }
+        if self.started && (self.active_tab == 5 || self.active_tab == 6 || self.sim.peace_conf.is_some()) {
+            if p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
+        }
+        // Всплывающие дипломатические уведомления справа сбоку
+        if self.started && !self.sim.diplo_notices.is_empty() {
+            let max_bottom = if self.show_alliances_drawer {
+                sh - 226.0 * s
+            } else if self.show_log_drawer {
+                sh - 150.0 * s
+            } else {
+                sh - 44.0 * s
+            };
+            let mut ny = 162.0 * s;
+            let nh = 56.0 * s;
+            for _ in self.sim.diplo_notices.iter().rev() {
+                if ny + nh > max_bottom {
+                    break;
+                }
+                if p.x >= sw - 284.0 * s && p.x <= sw - 8.0 * s && p.y >= ny && p.y <= ny + nh {
+                    return true;
+                }
+                ny += nh + 4.0 * s;
+            }
+        }
+        if p.x >= sw - 54.0 * s && p.y >= 68.0 * s && p.y <= 160.0 * s {
+            return true;
+        }
+        if self.active_tab == 0 && self.selected_prov.is_some() && p.x <= 340.0 * s && p.y >= sh - 234.0 * s {
+            return true;
+        }
+        // Кнопки и шторки «АЛЬЯНСЫ» и «ХРОНИКА» в правом нижнем углу
+        if p.x >= sw - 248.0 * s && p.y >= sh - 38.0 * s {
+            return true;
+        }
+        if self.show_log_drawer && p.x >= sw - 304.0 * s && p.y >= sh - 152.0 * s {
+            return true;
+        }
+        if self.show_alliances_drawer && p.x >= sw - 336.0 * s && p.y >= sh - 228.0 * s {
+            return true;
+        }
+        if self.started && self.active_tab == 0 && self.sim.peace_conf.is_none() {
+            let (bx, bw) = self.commander_bar_rect(sw, s);
+            if p.x >= bx && p.x <= bx + bw && p.y >= sh - 70.0 * s {
+                return true;
+            }
+            if self.selected_army.is_some() || self.selected_marshal.is_some() {
+                let cw = self.cmd_bar_width(sw, bx, bw, s);
+                if p.x >= bx && p.x <= bx + cw && p.y >= sh - 108.0 * s {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn commander_bar_rect(&self, sw: f32, s: f32) -> (f32, f32) {
+        let min_x = if self.active_tab == 0 && self.selected_prov.is_some() { 342.0 * s } else { 10.0 * s };
+        let max_r = (sw - 252.0 * s).max(min_x + 120.0 * s);
+        let max_w = (max_r - min_x).max(114.0 * s);
+
+        let mut visible_cards = 0usize;
+        for m in self.sim.marshals.iter().filter(|m| m.owner == self.player) {
+            visible_cards += 1;
+            if !m.collapsed {
+                visible_cards += self
+                    .sim
+                    .armies
+                    .iter()
+                    .filter(|a| a.owner == self.player && a.marshal_id == Some(m.id))
+                    .count();
+            }
+        }
+        visible_cards += self
+            .sim
+            .armies
+            .iter()
+            .filter(|a| a.owner == self.player && a.marshal_id.is_none())
+            .count();
+
+        let needed_w = if visible_cards == 0 {
+            106.0 * s
+        } else {
+            106.0 * s + visible_cards as f32 * 60.0 * s + 6.0 * s
+        };
+        let bar_w = needed_w.min(max_w);
+        let bar_x = if self.active_tab == 0 && self.selected_prov.is_some() {
+            min_x
+        } else {
+            (min_x + (max_w - bar_w) * 0.5).max(min_x)
+        };
+        (bar_x, bar_w)
+    }
+
+    fn cmd_bar_width(&self, sw: f32, bar_x: f32, bar_w: f32, s: f32) -> f32 {
+        bar_w.max(430.0 * s).min(sw - bar_x - 128.0 * s).max(296.0 * s)
+    }
+
+    fn camera_tilt(&self) -> f32 {
+        let (min_z, _) = self.zoom_bounds();
+        let start = (min_z * 2.1).max(1.55);
+        let end = (min_z * 5.0).max(3.8);
+        let t = ((self.zoom - start) / (end - start).max(0.1)).clamp(0.0, 1.0);
+        let smooth = t * t * (3.0 - 2.0 * t);
+        0.015 + smooth * 0.80
+    }
+
+    fn camera_3d(&self) -> Camera3D {
+        let sh = screen_height().max(1.0);
+        let tilt = self.camera_tilt();
+        let half_fov_tan = (45.0_f32 * 0.5).to_radians().tan();
+        let dist = (sh / self.zoom) / (2.0 * half_fov_tan);
+        let height = dist * tilt.cos();
+        let back_z = dist * tilt.sin();
+        Camera3D {
+            position: vec3(self.cam_x, height, self.cam_y + back_z),
+            target: vec3(self.cam_x, 0.0, self.cam_y),
+            up: vec3(0.0, 1.0, 0.0),
+            projection: Projection::Perspective,
+            ..Default::default()
+        }
+    }
+
+    fn project_3d(vp: &Mat4, wx: f32, wy: f32, wz: f32) -> Option<Vec2> {
+        let clip = *vp * Vec4::new(wx, wy, wz, 1.0);
+        if clip.w <= 0.001 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        if ndc.z < -1.0 || ndc.z > 1.0 {
+            return None;
+        }
+        let sx = (ndc.x + 1.0) * 0.5 * screen_width();
+        let sy = (1.0 - ndc.y) * 0.5 * screen_height();
+        Some(vec2(sx, sy))
+    }
+
+    fn screen_to_world(&self, sx: f32, sy: f32) -> Option<Vec2> {
+        let sw = screen_width().max(1.0);
+        let sh = screen_height().max(1.0);
+        let ndc_x = (sx / sw) * 2.0 - 1.0;
+        let ndc_y = 1.0 - (sy / sh) * 2.0;
+        let inv = self.camera_3d().matrix().inverse();
+        let p_near4 = inv * Vec4::new(ndc_x, ndc_y, -1.0, 1.0);
+        let p_far4 = inv * Vec4::new(ndc_x, ndc_y, 1.0, 1.0);
+        if p_near4.w.abs() < 1e-6 || p_far4.w.abs() < 1e-6 {
+            return None;
+        }
+        let p_near = p_near4.truncate() / p_near4.w;
+        let p_far = p_far4.truncate() / p_far4.w;
+        let dir = p_far - p_near;
+        if dir.y.abs() < 1e-6 {
+            return None;
+        }
+        let t = -p_near.y / dir.y;
+        if t < 0.0 {
+            return None;
+        }
+        let hit = p_near + dir * t;
+        Some(vec2(hit.x, hit.z))
+    }
+
+    fn province_at_screen(&self, sx: f32, sy: f32) -> Option<usize> {
+        let w = self.screen_to_world(sx, sy)?;
+        if w.y < 0.0 || w.y >= MAP_H as f32 {
+            return None;
+        }
+        let wx = (w.x.rem_euclid(MAP_W as f32) as usize).min(MAP_W - 1);
+        let wy = (w.y as usize).min(MAP_H - 1);
+        self.prov_grid[wy * MAP_W + wx]
+    }
+
+    fn update_simulation(&mut self, dt: f32) {
+        if let Some((_, ref mut tl)) = self.toast {
+            *tl -= dt;
+            if *tl <= 0.0 {
+                self.toast = None;
+            }
+        }
+        if self.screen != AppScreen::InGame || self.menu_modal != MenuModal::None {
+            return;
+        }
+        self.sim.player_id = self.player;
+        self.sim.update_diplo_notices(dt);
+        if self.sim.peace_conf.is_some() {
+            if !self.was_peace_conf {
+                self.paused = true;
+                self.active_tab = 0;
+                self.was_peace_conf = true;
+            }
+            return;
+        } else {
+            self.was_peace_conf = false;
+        }
+        if !self.started || self.paused {
+            return;
+        }
+        let hours_per_sec = match self.speed {
+            1 => 2.0,
+            2 => 6.0,
+            3 => 16.0,
+            4 => 40.0,
+            _ => 96.0,
+        };
+        self.hour_accum += dt * hours_per_sec;
+        let mut steps = 0;
+        while self.hour_accum >= 1.0 && steps < 12 {
+            self.hour_accum -= 1.0;
+            let prev_month = self.sim.month;
+            self.sim.tick_hour(self.player);
+            if self.sim.month != prev_month {
+                let should_auto = match self.settings.autosave_mode {
+                    1 => true,                    // каждый месяц (как в HoI4)
+                    2 => self.sim.month % 3 == 1, // раз в 3 месяца
+                    3 => self.sim.month == 1,     // раз в год
+                    _ => false,
+                };
+                if should_auto {
+                    self.save_to_slot("autosave", true);
+                }
+            }
+            steps += 1;
+        }
+    }
+
+    fn zoom_bounds(&self) -> (f32, f32) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let min_zoom = (sh / MAP_H as f32).max(sw / MAP_W as f32).max(0.55);
+        (min_zoom, min_zoom * 14.0)
+    }
+
+    fn handle_input(&mut self, dt: f32) {
+        let s = ui_scale();
+        let (min_zoom, max_zoom) = self.zoom_bounds();
+        self.tap_pos = None;
+        self.right_click_pos = None;
+
+        if is_key_pressed(KeyCode::Escape) {
+            match self.screen {
+                AppScreen::MainMenu => {
+                    if self.menu_modal != MenuModal::None {
+                        self.menu_modal = MenuModal::None;
+                        self.modal_return_to_pause = false;
+                    }
+                }
+                AppScreen::CountrySelect => {
+                    if self.menu_modal != MenuModal::None {
+                        self.menu_modal = MenuModal::None;
+                    } else {
+                        self.screen = AppScreen::MainMenu;
+                        self.country_select_modal = false;
+                        self.refresh_save_slots();
+                    }
+                }
+                AppScreen::InGame => {
+                    if self.menu_modal != MenuModal::None {
+                        self.close_modal_back();
+                    } else if self.active_tab != 0 {
+                        self.active_tab = 0;
+                        self.build_brush = None;
+                        self.rebase_wing_idx = None;
+                        self.editing_tpl = false;
+                    } else {
+                        self.refresh_save_slots();
+                        self.menu_modal = MenuModal::PauseMenu;
+                        self.modal_return_to_pause = false;
+                    }
+                }
+            }
+        }
+
+        if self.screen != AppScreen::MainMenu
+            && self.menu_modal == MenuModal::None
+            && !(!self.started && self.country_select_modal)
+        {
+            let pan_speed = 320.0 / self.zoom;
+            if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) { self.cam_y -= pan_speed * dt; }
+            if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) { self.cam_y += pan_speed * dt; }
+            if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) { self.cam_x -= pan_speed * dt; }
+            if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) { self.cam_x += pan_speed * dt; }
+
+            let (_, wy) = mouse_wheel();
+            if wy != 0.0 {
+                self.zoom = (self.zoom * if wy > 0.0 { 1.15 } else { 0.87 }).clamp(min_zoom, max_zoom);
+            }
+            if is_key_pressed(KeyCode::Equal) { self.zoom = (self.zoom * 1.2).clamp(min_zoom, max_zoom); }
+            if is_key_pressed(KeyCode::Minus) { self.zoom = (self.zoom * 0.83).clamp(min_zoom, max_zoom); }
+        }
+
+        let all_touches = touches();
+        if !all_touches.is_empty() {
+            self.used_touch = true;
+            let active: Vec<&Touch> = all_touches
+                .iter()
+                .filter(|t| !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled))
+                .collect();
+
+            if active.len() >= 2 {
+                let p0 = active[0].position;
+                let p1 = active[1].position;
+                let dist = p0.distance(p1).max(1.0);
+                let mid = (p0 + p1) * 0.5;
+                let pair = (active[0].id, active[1].id);
+                if self.pinch_ids == Some(pair) {
+                    if let (Some(prev_dist), Some(prev_mid)) = (self.pinch_dist, self.pinch_mid) {
+                        let factor = (dist / prev_dist).clamp(0.80, 1.25);
+                        self.zoom = (self.zoom * factor).clamp(min_zoom, max_zoom);
+                        let delta = mid - prev_mid;
+                        let max_step = screen_width().max(screen_height()) * 0.25;
+                        if delta.length() < max_step {
+                            self.cam_x -= delta.x / self.zoom;
+                            self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                        }
+                    }
+                }
+                self.pinch_ids = Some(pair);
+                self.pinch_dist = Some(dist);
+                self.pinch_mid = Some(mid);
+                self.pan_touch_id = None;
+                self.is_panning = true;
+            } else if active.len() == 1 {
+                let t = active[0];
+                if self.pinch_dist.is_some() || self.pan_touch_id != Some(t.id) {
+                    // Новый палец или смена ID пальца (например, после пинча / случайного касания) —
+                    // просто перепривязываем точку отсчёта без скачка камеры
+                    self.pinch_ids = None;
+                    self.pinch_dist = None;
+                    self.pinch_mid = None;
+                    self.pan_touch_id = Some(t.id);
+                    self.drag_start = t.position;
+                    self.drag_last = t.position;
+                    if t.phase == TouchPhase::Started {
+                        self.drag_started_on_ui = self.is_over_ui(t.position);
+                        self.is_panning = false;
+                    }
+                } else {
+                    let delta = t.position - self.drag_last;
+                    let max_step = screen_width().max(screen_height()) * 0.25;
+                    if delta.length() > max_step {
+                        // Защита от выброса координат тачскрина в одном кадре
+                        self.drag_last = t.position;
+                    } else {
+                        if !self.drag_started_on_ui
+                            && !self.is_panning
+                            && t.position.distance(self.drag_start) > 12.0 * s
+                        {
+                            self.is_panning = true;
+                        }
+                        if self.is_panning {
+                            self.cam_x -= delta.x / self.zoom;
+                            self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                        }
+                        self.drag_last = t.position;
+                    }
+                }
+            } else {
+                if !self.is_panning {
+                    if let Some(ended) = all_touches.iter().find(|t| t.phase == TouchPhase::Ended) {
+                        self.tap_pos = Some(ended.position);
+                    }
+                }
+                self.pan_touch_id = None;
+                self.pinch_ids = None;
+                self.pinch_dist = None;
+                self.pinch_mid = None;
+                self.is_panning = false;
+                self.drag_started_on_ui = false;
+            }
+        } else {
+            self.pan_touch_id = None;
+            self.pinch_ids = None;
+            self.pinch_dist = None;
+            self.pinch_mid = None;
+            if self.used_touch {
+                self.is_panning = false;
+                self.drag_started_on_ui = false;
+            }
+        }
+        if !self.used_touch {
+            let m = vec2(mouse_position().0, mouse_position().1);
+            if is_mouse_button_pressed(MouseButton::Left) {
+                self.mouse_down = true;
+                self.drag_start = m;
+                self.drag_last = m;
+                self.drag_started_on_ui = self.is_over_ui(m);
+                self.is_panning = false;
+            }
+            if self.mouse_down && is_mouse_button_down(MouseButton::Left) {
+                let delta = m - self.drag_last;
+                if !self.drag_started_on_ui && !self.is_panning && m.distance(self.drag_start) > 8.0 {
+                    self.is_panning = true;
+                }
+                if self.is_panning {
+                    self.cam_x -= delta.x / self.zoom;
+                    self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                }
+                self.drag_last = m;
+            }
+            if is_mouse_button_released(MouseButton::Left) {
+                if self.mouse_down && !self.is_panning {
+                    self.tap_pos = Some(m);
+                }
+                self.mouse_down = false;
+                self.is_panning = false;
+            }
+            if is_mouse_button_pressed(MouseButton::Right) {
+                self.right_click_pos = Some(m);
+            }
+        }
+
+        if self.screen == AppScreen::MainMenu {
+            // Плавный дрейф камеры над Европой, Средиземноморьем и Атлантикой
+            let t = self.anim_time;
+            self.zoom = (min_zoom * 2.15 + 0.14 * (t * 0.08).sin()).clamp(min_zoom, max_zoom);
+            self.cam_x = (MAP_W as f32 * (0.525 + 0.055 * (t * 0.055).sin())).rem_euclid(MAP_W as f32);
+            self.cam_y = MAP_H as f32 * (0.255 + 0.028 * (t * 0.041).cos());
+        } else {
+            self.zoom = self.zoom.clamp(min_zoom, max_zoom);
+            self.cam_x = self.cam_x.rem_euclid(MAP_W as f32);
+        }
+        let half_h = (screen_height() * 0.5) / self.zoom;
+        if half_h >= MAP_H as f32 * 0.5 {
+            self.cam_y = MAP_H as f32 * 0.5;
+        } else {
+            self.cam_y = self.cam_y.clamp(half_h, MAP_H as f32 - half_h);
+        }
+    }
+
+    fn wrap_range(&self, vis_w: f32) -> std::ops::RangeInclusive<i32> {
+        let w = MAP_W as f32;
+        let min_w = if self.cam_x - vis_w < 0.0 { -1 } else { 0 };
+        let max_w = if self.cam_x + vis_w > w { 1 } else { 0 };
+        min_w..=max_w
+    }
+
+    fn draw_map_3d(&self) {
+        let cam3d = self.camera_3d();
+        set_camera(&cam3d);
+
+        let mut detail_alpha = ((self.zoom - 1.25) / 0.85).clamp(0.0, 1.0);
+        if self.started && self.active_tab == 1 {
+            detail_alpha = detail_alpha.max(0.90);
+        }
+        let show_build_hatch = self.started && self.active_tab == 1 && !self.last_build_sig.is_empty();
+        let half_w = MAP_W as f32 * 0.5;
+        let half_h = MAP_H as f32 * 0.5;
+        let plane_sz = vec2(half_w, half_h);
+        let layer_eps = 0.25_f32;
+
+        let vis_w = (screen_width() / self.zoom) * 0.72 + 18.0;
+        let vis_h = (screen_height() / self.zoom) * 0.85 + 18.0;
+        let wraps = self.wrap_range(vis_w);
+
+        for wrap in wraps.clone() {
+            let ox = wrap as f32 * MAP_W as f32;
+            draw_plane(
+                vec3(ox + half_w, 0.0, half_h),
+                plane_sz,
+                Some(&self.atlas.country_tex),
+                WHITE,
+            );
+            if detail_alpha > 0.01 {
+                let a = (detail_alpha * 255.0).round() as u8;
+                draw_plane(
+                    vec3(ox + half_w, layer_eps, half_h),
+                    plane_sz,
+                    Some(&self.atlas.prov_tex),
+                    Color::from_rgba(255, 255, 255, a),
+                );
+            }
+            if show_build_hatch {
+                draw_plane(
+                    vec3(ox + half_w, layer_eps * 2.0, half_h),
+                    plane_sz,
+                    Some(&self.atlas.build_overlay_tex),
+                    WHITE,
+                );
+            }
+            if self.settings.daynight_enabled && self.screen != AppScreen::MainMenu {
+                draw_plane(
+                    vec3(ox + half_w, layer_eps * 3.0, half_h),
+                    plane_sz,
+                    Some(&self.atlas.daynight_tex),
+                    WHITE,
+                );
+            }
+        }
+
+        let prop_grow = ((self.zoom - 2.10) / 1.25).clamp(0.0, 1.0);
+        let unit_grow = ((self.zoom - 2.25) / 1.15).clamp(0.0, 1.0);
+
+        // 1. 3D-ландшафт (появляется при приближении, с жёстким отсечением за краем экрана)
+        if prop_grow > 0.02 {
+            let p_sc = 0.45 + 0.55 * prop_grow;
+            let show_trees = self.zoom >= 2.65;
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
+                if (pz - self.cam_y).abs() > vis_h {
+                    continue;
+                }
+                for wrap in wraps.clone() {
+                    let wx = px + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    for item in &self.prov_props[pid] {
+                        if !show_trees && (item.kind == 1 || item.kind == 2) {
+                            continue;
+                        }
+                        let ix = wx + item.dx;
+                        let iz = pz + item.dz;
+                        let sc = item.scale * p_sc;
+                        match item.kind {
+                            0 => draw_house_3d(ix, iz, sc, item.variant),
+                            1 => draw_tree_3d(ix, iz, sc, true, item.variant),
+                            2 => draw_tree_3d(ix, iz, sc, false, item.variant),
+                            _ => draw_mountain_3d(ix, iz, sc, item.variant),
+                        }
+                    }
+                    if p.civ_factories + p.mil_factories > 0 {
+                        draw_factory_3d(wx + 1.8, pz - 1.3, p_sc * 0.92, self.anim_time);
+                    }
+                    if p.forts > 0 {
+                        draw_fort_3d(wx - 2.0, pz + 1.6, p_sc * 0.88);
+                    }
+                }
+            }
+
+            // 3D-корабли в портах (только после старта игры)
+            if self.started {
+                for f in &self.sim.fleets {
+                    if f.total_ships() == 0 {
+                        continue;
+                    }
+                    let p = &self.sim.provinces[f.port_province];
+                    let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
+                    if (pz - self.cam_y).abs() > vis_h {
+                        continue;
+                    }
+                    let col = self.sim.countries[f.owner].color;
+                    for wrap in wraps.clone() {
+                        let wx = px + wrap as f32 * MAP_W as f32;
+                        if (wx - self.cam_x).abs() > vis_w {
+                            continue;
+                        }
+                        draw_ship_3d(wx + 2.6, pz + 2.2, p_sc * 0.95, col);
+                    }
+                }
+            }
+        }
+
+        // 2. 3D-дивизии (рисуются ТОЛЬКО после старта игры и на ближнем зуме!)
+        if self.started && unit_grow > 0.02 {
+            let u_sc = (0.82 + 0.38 * unit_grow) * (4.4 / self.zoom).clamp(0.70, 1.30);
+
+            for (pid, st_opt) in self.prov_stacks.iter().enumerate() {
+                let Some(st) = st_opt else { continue; };
+                let p = &self.sim.provinces[pid];
+                let (px, pz) = lonlat_to_pixel(p.lon, p.lat);
+                if (pz - self.cam_y).abs() > vis_h {
+                    continue;
+                }
+                let col = self.sim.countries[st.owner].color;
+                let fig_cnt = (st.count as usize).min(2);
+                for wrap in wraps.clone() {
+                    let wx = px + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    for fi in 0..fig_cnt {
+                        let off_x = (fi as f32 - (fig_cnt as f32 - 1.0) * 0.5) * 1.45 * u_sc;
+                        let off_z = if fi == 1 { -0.45 * u_sc } else { 0.35 * u_sc };
+                        draw_unit_3d(
+                            wx + off_x,
+                            pz + off_z,
+                            0.18,
+                            u_sc,
+                            st.vk,
+                            col,
+                            false,
+                            false,
+                            self.anim_time,
+                            (pid * 7 + fi * 13) as f32,
+                        );
+                    }
+                }
+            }
+
+            // Движущиеся и атакующие дивизии игрока: шагают по маршруту и стреляют!
+            for (di, d) in self.sim.divisions.iter().enumerate() {
+                if d.owner != self.player {
+                    continue;
+                }
+                let Some(target) = d.moving_to else { continue; };
+                let p1 = &self.sim.provinces[d.province];
+                let p2 = &self.sim.provinces[target];
+                let (x1, z1) = lonlat_to_pixel(p1.lon, p1.lat);
+                let (x2, z2) = lonlat_to_pixel(p2.lon, p2.lat);
+                let dx = shortest_dx(x1, x2);
+                let dz = z2 - z1;
+                let t = (d.move_progress / 100.0).clamp(0.05, 0.95);
+                let mx = x1 + dx * t;
+                let mz = z1 + dz * t;
+                if (mz - self.cam_y).abs() > vis_h {
+                    continue;
+                }
+                let yaw = dx.atan2(dz);
+                let hostile = self.sim.is_at_war(d.owner, p2.owner);
+                let col = self.sim.countries[d.owner].color;
+                let vk = self.sim.countries[d.owner]
+                    .templates
+                    .get(d.template_idx)
+                    .map(template_visual_kind)
+                    .unwrap_or(BattalionKind::Infantry);
+
+                for wrap in wraps.clone() {
+                    let wx = mx + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    draw_unit_3d(
+                        wx,
+                        mz,
+                        yaw,
+                        u_sc * 1.05,
+                        vk,
+                        col,
+                        true,
+                        hostile,
+                        self.anim_time,
+                        (di * 17) as f32,
+                    );
+                }
+            }
+        }
+
+        set_default_camera();
+    }
+
+    fn draw_map_overlays_2d(&mut self) {
+        let s = ui_scale();
+        let sw = screen_width();
+        let sh = screen_height();
+        let font = self.font.as_ref();
+        let vp = self.camera_3d().matrix();
+        let vis_w = (sw / self.zoom) * 0.72 + 18.0;
+        let wraps = self.wrap_range(vis_w);
+        let in_3d_units = self.zoom >= 2.35;
+
+        // Пересобираем O(N) буфер стационарных дивизий без аллокаций памяти
+        for slot in &mut self.prov_stacks {
+            *slot = None;
+        }
+        if self.started {
+            for d in &self.sim.divisions {
+                if d.owner != self.player || d.moving_to.is_some() {
+                    continue;
+                }
+                let max_org = self.sim.countries[d.owner]
+                    .templates
+                    .get(d.template_idx)
+                    .map(|t| t.max_org.max(1.0))
+                    .unwrap_or(60.0);
+                let org_r = (d.org / max_org).clamp(0.0, 1.0);
+                let hp_r = (d.hp / 100.0).clamp(0.0, 1.0);
+                let vk = self.sim.countries[d.owner]
+                    .templates
+                    .get(d.template_idx)
+                    .map(template_visual_kind)
+                    .unwrap_or(BattalionKind::Infantry);
+                if let Some(st) = &mut self.prov_stacks[d.province] {
+                    if st.owner == d.owner {
+                        st.count += 1;
+                        st.org_sum += org_r;
+                        st.hp_sum += hp_r;
+                    }
+                } else {
+                    let army_color = d.army_id.and_then(|aid| self.sim.army_color_by_id(aid));
+                    self.prov_stacks[d.province] = Some(ProvDivStack {
+                        owner: d.owner,
+                        count: 1,
+                        org_sum: org_r,
+                        hp_sum: hp_r,
+                        vk,
+                        army_color,
+                    });
+                }
+            }
+        }
+
+        // Линии фронта и стрелки батлпланов генералов и фельдмаршалов (как в HoI4!)
+        if self.started {
+            let pulse = 0.55 + 0.45 * (self.anim_time * 4.2).sin();
+            for army in &self.sim.armies {
+                if army.owner != self.player {
+                    continue;
+                }
+                let Some(enemy) = army.frontline_enemy else { continue; };
+                let border = &army.frontline_provinces;
+                if border.is_empty() {
+                    continue;
+                }
+                let is_sel = self.selected_army == Some(army.id)
+                    || (self.selected_marshal.is_some() && army.marshal_id == self.selected_marshal);
+                let base_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], if is_sel { 255 } else { 210 });
+                let glow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], if is_sel { 130 } else { 75 });
+                let line_w = if is_sel { 4.2 * s } else { 2.8 * s };
+
+                for (bi, &bp) in border.iter().enumerate() {
+                    let (x1, y1) = lonlat_to_pixel(self.sim.provinces[bp].lon, self.sim.provinces[bp].lat);
+                    for &bp2 in border.iter().skip(bi + 1) {
+                        if !self.sim.provinces[bp].neighbors.contains(&bp2) {
+                            continue;
+                        }
+                        let (x2, y2) = lonlat_to_pixel(self.sim.provinces[bp2].lon, self.sim.provinces[bp2].lat);
+                        let x2s = x1 + shortest_dx(x1, x2);
+                        for wrap in wraps.clone() {
+                            let ox = wrap as f32 * MAP_W as f32;
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, 0.28, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, x2s + ox, 0.28, y2) else { continue; };
+                            if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
+                                continue;
+                            }
+                            draw_line(s1.x, s1.y, s2.x, s2.y, line_w * 1.9, glow_col);
+                            draw_line(s1.x, s1.y, s2.x, s2.y, line_w, base_col);
+                        }
+                    }
+
+                    if let Some(&en_nb) = self.sim.provinces[bp]
+                        .neighbors
+                        .iter()
+                        .find(|&&nb| self.sim.provinces[nb].owner == enemy)
+                    {
+                        let (ex, ey) = lonlat_to_pixel(self.sim.provinces[en_nb].lon, self.sim.provinces[en_nb].lat);
+                        let exs = x1 + shortest_dx(x1, ex);
+                        let arrow_a = if army.execute_plan {
+                            (165.0 + 90.0 * pulse) as u8
+                        } else if is_sel {
+                            165
+                        } else {
+                            90
+                        };
+                        let arrow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], arrow_a);
+                        for wrap in wraps.clone() {
+                            let ox = wrap as f32 * MAP_W as f32;
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, 0.28, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, exs + ox, 0.28, ey) else { continue; };
+                            if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
+                                continue;
+                            }
+                            let reach = if army.execute_plan { 0.72 } else { 0.52 };
+                            let tip = s1.lerp(s2, reach);
+                            let dir = (tip - s1).normalize_or_zero();
+                            let perp = vec2(-dir.y, dir.x);
+                            draw_line(s1.x, s1.y, tip.x, tip.y, if army.execute_plan { 3.2 * s } else { 2.0 * s }, arrow_col);
+                            draw_triangle(
+                                tip,
+                                tip - dir * 7.5 * s + perp * 4.5 * s,
+                                tip - dir * 7.5 * s - perp * 4.5 * s,
+                                arrow_col,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Линии соседей и золотое кольцо выбранной провинции
+        if let Some(sel) = self.selected_prov {
+            let (px, py) = lonlat_to_pixel(self.sim.provinces[sel].lon, self.sim.provinces[sel].lat);
+            for wrap in wraps.clone() {
+                let ox = wrap as f32 * MAP_W as f32;
+                let Some(p1) = Self::project_3d(&vp, px + ox, 0.15, py) else { continue; };
+                for &nb in &self.sim.provinces[sel].neighbors {
+                    let (nx, ny) = lonlat_to_pixel(self.sim.provinces[nb].lon, self.sim.provinces[nb].lat);
+                    let nx_short = px + shortest_dx(px, nx);
+                    let Some(p2) = Self::project_3d(&vp, nx_short + ox, 0.15, ny) else { continue; };
+                    if (p1.x < -80.0 && p2.x < -80.0) || (p1.x > sw + 80.0 && p2.x > sw + 80.0) {
+                        continue;
+                    }
+                    let is_enemy = self.sim.is_at_war(self.sim.provinces[sel].owner, self.sim.provinces[nb].owner);
+                    let col = if is_enemy {
+                        Color::from_rgba(245, 75, 75, 220)
+                    } else {
+                        Color::from_rgba(110, 245, 140, 220)
+                    };
+                    if self.order_mode || is_enemy {
+                        draw_line(p1.x, p1.y, p2.x, p2.y, 2.0 * s, col);
+                    }
+                    if self.order_mode {
+                        draw_circle_lines(p2.x, p2.y, 11.0 * s, 2.0 * s, col);
+                    }
+                }
+                if p1.x >= -40.0 && p1.x <= sw + 40.0 && p1.y >= 40.0 * s && p1.y <= sh + 40.0 {
+                    draw_circle_lines(p1.x, p1.y, 13.0 * s, 2.4 * s, GOLD);
+                }
+            }
+        }
+
+        // Стрелки движения и атаки дивизий игрока (поддержка многошаговых маршрутов HoI4!)
+        if self.started {
+            for d in &self.sim.divisions {
+                if d.owner != self.player {
+                    continue;
+                }
+                if let Some(first_target) = d.moving_to {
+                    let mut prev_p = d.province;
+                    let total_hops = 1 + d.move_path.len();
+                    for hop_i in 0..total_hops {
+                        let next_p = if hop_i == 0 { first_target } else { d.move_path[hop_i - 1] };
+                        let (x1, y1) = lonlat_to_pixel(self.sim.provinces[prev_p].lon, self.sim.provinces[prev_p].lat);
+                        let (x2, y2) = lonlat_to_pixel(self.sim.provinces[next_p].lon, self.sim.provinces[next_p].lat);
+                        let x2_short = x1 + shortest_dx(x1, x2);
+                        let hostile = self.sim.is_at_war(d.owner, self.sim.provinces[next_p].owner);
+                        let col = if hostile {
+                            if hop_i == 0 { RED } else { Color::from_rgba(235, 92, 82, 185) }
+                        } else if hop_i == 0 {
+                            Color::from_rgba(110, 240, 138, 235)
+                        } else {
+                            Color::from_rgba(110, 240, 138, 165)
+                        };
+                        let is_last = hop_i + 1 == total_hops;
+                        for wrap in wraps.clone() {
+                            let ox = wrap as f32 * MAP_W as f32;
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, 0.2, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, x2_short + ox, 0.2, y2) else { continue; };
+                            if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
+                                continue;
+                            }
+                            draw_line(s1.x, s1.y, s2.x, s2.y, if hop_i == 0 { 2.6 * s } else { 2.0 * s }, col);
+                            if is_last {
+                                let dir = (s2 - s1).normalize_or_zero();
+                                let perp = vec2(-dir.y, dir.x);
+                                let tip = s1.lerp(s2, 0.84);
+                                draw_triangle(
+                                    tip,
+                                    tip - dir * 8.0 * s + perp * 4.5 * s,
+                                    tip - dir * 8.0 * s - perp * 4.5 * s,
+                                    col,
+                                );
+                            } else {
+                                draw_circle(s2.x, s2.y, 2.8 * s, col);
+                            }
+                        }
+                        prev_p = next_p;
+                    }
+                }
+            }
+        }
+
+        // Фишки дивизий в стиле HoI4: скрыты при выборе страны (!self.started),
+        // а после старта — быстрые и лёгкие для GPU
+        if self.started && self.active_tab != 1 {
+            let cs = s * (self.zoom / 2.2).clamp(0.66, 1.02);
+            let show_text_far = self.zoom >= 1.45;
+
+            let draw_div_counter = |pos: Vec2, owner: usize, count: u32, org_r: f32, hp_r: f32, vk: BattalionKind, selected: bool, moving: bool, army_col: Option<[u8; 3]>| {
+                let is_mine = owner == self.player;
+                let enemy = self.sim.is_at_war(self.player, owner);
+                let detailed = show_text_far || is_mine || enemy || count > 1 || moving || selected;
+
+                let bw = if detailed { 33.0 * cs } else { 18.0 * cs };
+                let bh = if detailed { 15.5 * cs } else { 11.0 * cs };
+                let y_off = if in_3d_units { 12.0 * cs } else { 0.0 };
+                let rx = pos.x - bw * 0.5;
+                let ry = pos.y - bh * 0.5 + y_off;
+                let c = self.sim.countries[owner].color;
+                let col_c = Color::from_rgba(c[0], c[1], c[2], 255);
+                let border = if selected {
+                    GOLD
+                } else if enemy {
+                    RED
+                } else if moving {
+                    Color::from_rgba(120, 245, 145, 255)
+                } else if is_mine {
+                    WHITE
+                } else {
+                    Color::from_rgba(155, 165, 180, 210)
+                };
+
+                if detailed {
+                    draw_rectangle(rx, ry, bw, bh, Color::from_rgba(18, 22, 28, 232));
+                    draw_rectangle(rx, ry, 13.5 * cs, bh - 3.4 * cs, col_c);
+                    draw_bat_icon(vk, rx + 6.8 * cs, ry + (bh - 3.4 * cs) * 0.5, 10.0 * cs);
+                    draw_txt(&format!("{}", count), rx + 16.0 * cs, ry + 10.2 * cs, 10.5 * cs, WHITE, font);
+                    let bar_w = bw - 2.0 * cs;
+                    draw_rectangle(rx + 1.0 * cs, ry + bh - 3.4 * cs, bar_w * org_r, 1.7 * cs, Color::from_rgba(84, 226, 98, 255));
+                    draw_rectangle(rx + 1.0 * cs, ry + bh - 1.7 * cs, bar_w * hp_r, 1.4 * cs, Color::from_rgba(244, 158, 42, 255));
+                } else {
+                    draw_rectangle(rx, ry, bw, bh, col_c);
+                    draw_rectangle(rx, ry + bh - 2.2 * cs, bw * org_r, 2.2 * cs, Color::from_rgba(84, 226, 98, 255));
+                }
+                if let Some(ac) = army_col {
+                    draw_rectangle(rx, ry - 2.2 * cs, bw, 2.2 * cs, Color::from_rgba(ac[0], ac[1], ac[2], 255));
+                }
+                draw_rectangle_lines(rx, ry, bw, bh, if selected || enemy { 1.3 * cs } else { 0.9 * cs }, border);
+            };
+
+            for (pid, st_opt) in self.prov_stacks.iter().enumerate() {
+                let Some(st) = st_opt else { continue; };
+                let p = &self.sim.provinces[pid];
+                let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+                let avg_org = st.org_sum / st.count as f32;
+                let avg_hp = st.hp_sum / st.count as f32;
+                let is_sel = self.selected_prov == Some(pid);
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.15, py) else { continue; };
+                    if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 44.0 * s || pos.y > sh + 20.0 {
+                        continue;
+                    }
+                    draw_div_counter(pos, st.owner, st.count, avg_org, avg_hp, st.vk, is_sel, false, st.army_color);
+                }
+            }
+
+            // Фишки движущихся дивизий игрока
+            for d in &self.sim.divisions {
+                if d.owner != self.player {
+                    continue;
+                }
+                let Some(target) = d.moving_to else { continue; };
+                let (x1, y1) = lonlat_to_pixel(self.sim.provinces[d.province].lon, self.sim.provinces[d.province].lat);
+                let (x2, y2) = lonlat_to_pixel(self.sim.provinces[target].lon, self.sim.provinces[target].lat);
+                let t = (d.move_progress / 100.0).clamp(0.05, 0.95);
+                let mx = x1 + shortest_dx(x1, x2) * t;
+                let my = y1 + (y2 - y1) * t;
+                let max_org = self.sim.countries[d.owner]
+                    .templates
+                    .get(d.template_idx)
+                    .map(|tpl| tpl.max_org.max(1.0))
+                    .unwrap_or(60.0);
+                let vk = self.sim.countries[d.owner]
+                    .templates
+                    .get(d.template_idx)
+                    .map(template_visual_kind)
+                    .unwrap_or(BattalionKind::Infantry);
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, mx + wrap as f32 * MAP_W as f32, 0.2, my) else { continue; };
+                    if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 44.0 * s || pos.y > sh + 20.0 {
+                        continue;
+                    }
+                    let ac = d.army_id.and_then(|aid| self.sim.army_color_by_id(aid));
+                    draw_div_counter(
+                        pos,
+                        d.owner,
+                        1,
+                        (d.org / max_org).clamp(0.0, 1.0),
+                        (d.hp / 100.0).clamp(0.0, 1.0),
+                        vk,
+                        false,
+                        true,
+                        ac,
+                    );
+                }
+            }
+        }
+
+        // Счётчики дивизий другой страны на границе с позициями игрока
+        if self.started && self.active_tab != 1 {
+            let mut player_border_provs = vec![false; self.sim.provinces.len()];
+            for d in &self.sim.divisions {
+                if d.owner == self.player {
+                    let has_foreign_nb = self.sim.provinces[d.province]
+                        .neighbors
+                        .iter()
+                        .any(|&nb| self.sim.provinces[nb].owner != self.player);
+                    if has_foreign_nb {
+                        player_border_provs[d.province] = true;
+                    }
+                }
+            }
+
+            let mut shown_enemy_border = vec![false; self.sim.provinces.len()];
+            let bs = s * (self.zoom / 2.3).clamp(0.65, 1.02);
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                if !player_border_provs[pid] {
+                    continue;
+                }
+                for &nb in &p.neighbors {
+                    let n_own = self.sim.provinces[nb].owner;
+                    if n_own == self.player || shown_enemy_border[nb] {
+                        continue;
+                    }
+                    let en_divs: Vec<&Division> = self
+                        .sim
+                        .divisions
+                        .iter()
+                        .filter(|ed| ed.province == nb && ed.owner == n_own)
+                        .collect();
+                    if en_divs.is_empty() {
+                        continue;
+                    }
+                    shown_enemy_border[nb] = true;
+                    let cnt = en_divs.len();
+                    let at_war = self.sim.is_at_war(self.player, n_own);
+                    let tag = self.sim.countries[n_own].tag;
+                    let col = self.sim.countries[n_own].color;
+                    let (nx, ny) = lonlat_to_pixel(self.sim.provinces[nb].lon, self.sim.provinces[nb].lat);
+                    let lbl = format!("{}:{}", tag, cnt);
+                    let bw = (38.0 + lbl.chars().count() as f32 * 4.5).max(44.0) * bs;
+                    let bh = 15.0 * bs;
+                    for wrap in wraps.clone() {
+                        let Some(pos) = Self::project_3d(&vp, nx + wrap as f32 * MAP_W as f32, 0.25, ny) else { continue; };
+                        if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 46.0 * s || pos.y > sh {
+                            continue;
+                        }
+                        let rx = pos.x - bw * 0.5;
+                        let ry = pos.y - bh * 0.5 - 10.0 * bs;
+                        draw_rectangle(rx, ry, bw, bh, Color::from_rgba(16, 20, 28, 232));
+                        draw_rectangle(rx, ry, 4.0 * bs, bh, Color::from_rgba(col[0], col[1], col[2], 255));
+                        draw_rectangle_lines(
+                            rx,
+                            ry,
+                            bw,
+                            bh,
+                            1.1 * bs,
+                            if at_war { RED } else { Color::from_rgba(235, 195, 95, 235) },
+                        );
+                        draw_txt(
+                            &lbl,
+                            rx + 6.5 * bs,
+                            ry + 11.2 * bs,
+                            10.2 * bs,
+                            if at_war { Color::from_rgba(255, 130, 120, 255) } else { WHITE },
+                            font,
+                        );
+                    }
+                }
+            }
+        }
+
+        // Подсветка провинций на карте во время мирной конференции
+        if let Some(pc) = &self.sim.peace_conf {
+            let cands = self.sim.peace_candidates(pc);
+            let pulse = 0.60 + 0.40 * (self.anim_time * 4.0).sin();
+            for (pid, is_occ) in cands {
+                let (px, py) = lonlat_to_pixel(self.sim.provinces[pid].lon, self.sim.provinces[pid].lat);
+                let claimed_opt = pc.claims.iter().find(|&&(cp, _)| cp == pid).map(|&(_, r)| r);
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.25, py) else { continue; };
+                    if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 60.0 * s || pos.y > sh {
+                        continue;
+                    }
+                    if let Some(recip) = claimed_opt {
+                        let rc = self.sim.countries[recip].color;
+                        let fill_a = (95.0 + 45.0 * pulse) as u8;
+                        draw_circle(pos.x, pos.y, 9.5 * s, Color::from_rgba(rc[0], rc[1], rc[2], fill_a));
+                        draw_circle_lines(pos.x, pos.y, 11.5 * s, 2.4 * s, GOLD);
+                    } else {
+                        let ring_col = if is_occ {
+                            Color::from_rgba(110, 235, 138, 220)
+                        } else {
+                            Color::from_rgba(245, 200, 92, 180)
+                        };
+                        draw_circle_lines(pos.x, pos.y, 9.0 * s, 1.6 * s, ring_col);
+                    }
+                }
+            }
+        }
+
+        // Плашки ячеек стройки на карте (когда открыта вкладка СТРОЙКА)
+        if self.started && self.active_tab == 1 {
+            let bs = s * (self.zoom / 2.6).clamp(0.62, 1.05);
+            let show_all = self.zoom >= 2.25;
+            let show_major = self.zoom >= 1.25;
+
+            for (pid, p) in self.sim.provinces.iter().enumerate() {
+                if p.owner != self.player {
+                    continue;
+                }
+                if self.build_brush == Some(BuildKind::Dockyard) && !p.coastal {
+                    continue;
+                }
+                let q_fac = self.sim.queued_factory_slots(self.player, pid);
+                let q_inf = self.sim.queued_kind_count(self.player, pid, BuildKind::Infrastructure) as u32;
+                let q_fort = self.sim.queued_kind_count(self.player, pid, BuildKind::Fort) as u32;
+                let q_air = self.sim.queued_kind_count(self.player, pid, BuildKind::Airbase) as u32;
+                let has_any_q = q_fac + q_inf + q_fort + q_air > 0;
+
+                if !show_all && self.build_brush != Some(BuildKind::Dockyard) {
+                    if show_major {
+                        if !has_any_q && p.total_slots() < 6 {
+                            continue;
+                        }
+                    } else if !has_any_q {
+                        continue;
+                    }
+                }
+
+                let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+                let (top_str, bot_str, is_full, is_queued, bot_col) = match self.build_brush {
+                    Some(BuildKind::Infrastructure) => {
+                        let cur = p.infrastructure as u32;
+                        let t = if q_inf > 0 { format!("{}+{}/5", cur, q_inf) } else { format!("{}/5", cur) };
+                        let pct = self.sim.infra_speed_pct(pid);
+                        let bc = if pct >= 60 {
+                            Color::from_rgba(110, 235, 130, 255)
+                        } else if pct >= 30 {
+                            Color::from_rgba(240, 200, 82, 255)
+                        } else {
+                            Color::from_rgba(240, 145, 72, 255)
+                        };
+                        (t, format!("+{}%", pct), cur + q_inf >= 5, q_inf > 0, bc)
+                    }
+                    Some(BuildKind::Fort) => {
+                        let cur = p.forts as u32;
+                        let t = if q_fort > 0 { format!("{}+{}/5", cur, q_fort) } else { format!("{}/5", cur) };
+                        (t, format!("+{}%", cur * 12), cur + q_fort >= 5, q_fort > 0, Color::from_rgba(195, 210, 228, 255))
+                    }
+                    Some(BuildKind::Airbase) => {
+                        let cur = p.airbase as u32;
+                        let t = if q_air > 0 { format!("{}+{}/5", cur, q_air) } else { format!("{}/5", cur) };
+                        (t, format!("{} зв.", cur), cur + q_air >= 5, q_air > 0, Color::from_rgba(205, 165, 255, 255))
+                    }
+                    _ => {
+                        let used = p.used_slots();
+                        let cap = p.total_slots();
+                        let t = if q_fac > 0 { format!("{}+{}/{}", used, q_fac, cap) } else { format!("{}/{}", used, cap) };
+                        let pct = self.sim.infra_speed_pct(pid);
+                        let bc = if pct >= 60 {
+                            Color::from_rgba(110, 235, 130, 255)
+                        } else if pct >= 30 {
+                            Color::from_rgba(240, 200, 82, 255)
+                        } else {
+                            Color::from_rgba(240, 145, 72, 255)
+                        };
+                        (t, format!("+{}%", pct), used + q_fac >= cap, q_fac > 0, bc)
+                    }
+                };
+
+                let bw = 46.0 * bs;
+                let bh = 23.0 * bs;
+                let border_col = if is_queued {
+                    self.build_brush.map(build_kind_color).unwrap_or(GOLD)
+                } else if is_full {
+                    Color::from_rgba(195, 72, 72, 230)
+                } else {
+                    Color::from_rgba(110, 122, 138, 215)
+                };
+                let top_col = if is_full && !is_queued {
+                    Color::from_rgba(235, 120, 110, 255)
+                } else if is_queued {
+                    GOLD
+                } else {
+                    WHITE
+                };
+
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.2, py) else { continue; };
+                    if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 44.0 * s || pos.y > sh {
+                        continue;
+                    }
+                    let rx = pos.x - bw * 0.5;
+                    let ry = pos.y - bh * 0.5;
+                    draw_rectangle(rx, ry, bw, bh, Color::from_rgba(16, 20, 26, 222));
+                    draw_rectangle(rx, ry, bw, bh * 0.48, Color::from_rgba(28, 34, 44, 210));
+                    draw_rectangle_lines(rx, ry, bw, bh, 1.1 * bs, border_col);
+
+                    draw_txt(&top_str, rx + 5.0 * bs, ry + 9.5 * bs, 9.8 * bs, top_col, font);
+                    let ix = rx + 5.5 * bs;
+                    let iy = ry + 13.5 * bs;
+                    draw_rectangle(ix, iy, 5.0 * bs, 6.5 * bs, Color::from_rgba(235, 152, 42, 235));
+                    draw_rectangle(ix + 1.4 * bs, iy + 1.0 * bs, 2.2 * bs, 4.5 * bs, Color::from_rgba(24, 28, 34, 255));
+                    draw_txt(&bot_str, rx + 13.0 * bs, ry + 20.5 * bs, 9.5 * bs, bot_col, font);
+                }
+            }
+        }
+
+        // Значки флотов в портах и авиазвеньев на аэродромах (когда открыта вкладка ФЛОТ/АВИА)
+        if self.started && self.active_tab == 4 {
+            let bs = s * (self.zoom / 2.5).clamp(0.7, 1.1);
+            for f in &self.sim.fleets {
+                if f.owner != self.player {
+                    continue;
+                }
+                let (px, py) = lonlat_to_pixel(self.sim.provinces[f.port_province].lon, self.sim.provinces[f.port_province].lat);
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.2, py) else { continue; };
+                    if pos.x < -40.0 || pos.x > sw + 40.0 {
+                        continue;
+                    }
+                    let bw = 54.0 * bs;
+                    let bh = 20.0 * bs;
+                    draw_rectangle(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, Color::from_rgba(14, 34, 48, 240));
+                    draw_rectangle_lines(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, 1.3 * bs, Color::from_rgba(46, 214, 198, 255));
+                    draw_txt(
+                        &format!("ФЛОТ {}", f.total_ships()),
+                        pos.x - bw * 0.42,
+                        pos.y + 4.0 * bs,
+                        10.5 * bs,
+                        Color::from_rgba(120, 245, 235, 255),
+                        font,
+                    );
+                }
+            }
+            for w in &self.sim.air_wings {
+                if w.owner != self.player {
+                    continue;
+                }
+                let (px, py) = lonlat_to_pixel(self.sim.provinces[w.province].lon, self.sim.provinces[w.province].lat);
+                for wrap in wraps.clone() {
+                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, 0.2, py - 8.0) else { continue; };
+                    if pos.x < -40.0 || pos.x > sw + 40.0 {
+                        continue;
+                    }
+                    draw_circle_lines(pos.x, pos.y, 18.0 * bs, 1.6 * bs, Color::from_rgba(186, 138, 248, 220));
+                    draw_build_icon(BuildKind::Airbase, pos.x, pos.y, 18.0 * bs);
+                }
+            }
+        }
+    }
+
+    fn draw_country_select_modal(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let tap = self.tap_pos;
+        let font = self.font.as_ref();
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(8, 10, 14, 155));
+
+        let win_w = (sw - 20.0 * s).min(796.0 * s);
+        let win_h = (sh - 16.0 * s).min(436.0 * s);
+        let wx = (sw - win_w) * 0.5;
+        let wy = (sh - win_h) * 0.5;
+
+        draw_rectangle(wx, wy, win_w, win_h, Color::from_rgba(18, 21, 26, 246));
+        draw_rectangle(wx, wy, win_w, 26.0 * s, Color::from_rgba(26, 30, 36, 252));
+        draw_line(wx, wy + 26.0 * s, wx + win_w, wy + 26.0 * s, 1.4 * s, Color::from_rgba(168, 138, 72, 235));
+        draw_rectangle_lines(wx, wy, win_w, win_h, 2.0 * s, Color::from_rgba(168, 138, 72, 245));
+
+        let mut back_to_main = false;
+        if ui_button(wx + 6.0 * s, wy + 3.0 * s, 82.0 * s, 20.0 * s, "← МЕНЮ", false, s, tap, font) {
+            back_to_main = true;
+        }
+        draw_txt_centered("ВЫБОР СТРАНЫ — 1910", wx + win_w * 0.5, wy + 18.5 * s, 15.0 * s, GOLD, font);
+
+        const MAJORS: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
+        let pad = 8.0 * s;
+        let gap = 5.0 * s;
+        let card_w = (win_w - pad * 2.0 - gap * 7.0) / 8.0;
+        let card_h = (win_h * 0.355).clamp(112.0 * s, 156.0 * s);
+        let top_y = wy + 32.0 * s;
+
+        let mut picked_country: Option<usize> = None;
+        let mut close_to_map = false;
+        let mut start_game = false;
+        let mut new_scroll = self.minor_flag_scroll;
+
+        for (slot_i, &cid) in MAJORS.iter().enumerate() {
+            if cid >= self.sim.countries.len() {
+                continue;
+            }
+            let cx = wx + pad + slot_i as f32 * (card_w + gap);
+            let is_sel = self.player == cid;
+            let c_col = self.sim.countries[cid].color;
+            let c_tag = self.sim.countries[cid].tag;
+            let c_name = self.sim.countries[cid].name;
+            let short_c = country_short_ru(c_tag, c_name);
+
+            let card_bg = if is_sel {
+                Color::from_rgba(46, 40, 26, 250)
+            } else {
+                Color::from_rgba(26, 30, 36, 248)
+            };
+            draw_rectangle(cx, top_y, card_w, card_h, card_bg);
+
+            let port_h = card_h * 0.62;
+            draw_leader_portrait(cx + 3.0 * s, top_y + 3.0 * s, card_w - 6.0 * s, port_h, c_col, c_tag);
+
+            let flag_y = top_y + port_h + 6.0 * s;
+            let flag_h = (card_h * 0.19).clamp(18.0 * s, 28.0 * s);
+            draw_country_flag_box(cx + 5.0 * s, flag_y, card_w - 10.0 * s, flag_h, c_col, c_tag, is_sel, s, font);
+
+            let lbl = short_name(&short_c, 12);
+            let lbl_sz = 9.8 * s;
+            let lbl_w = lbl.chars().count() as f32 * lbl_sz * 0.48;
+            draw_txt(
+                &lbl,
+                cx + ((card_w - lbl_w) * 0.5).max(3.0 * s),
+                top_y + card_h - 5.5 * s,
+                lbl_sz,
+                if is_sel { GOLD } else { WHITE },
+                font,
+            );
+
+            draw_rectangle_lines(
+                cx,
+                top_y,
+                card_w,
+                card_h,
+                if is_sel { 2.2 * s } else { 1.0 * s },
+                if is_sel { GOLD } else { Color::from_rgba(88, 94, 106, 230) },
+            );
+
+            if tap
+                .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= top_y && p.y <= top_y + card_h)
+                .unwrap_or(false)
+            {
+                picked_country = Some(cid);
+            }
+        }
+
+        // 8-я карточка: «Другие страны» (открывает выбор прямо на карте)
+        let ox = wx + pad + 7.0 * (card_w + gap);
+        draw_rectangle(ox, top_y, card_w, card_h, Color::from_rgba(24, 28, 34, 248));
+        let port_h = card_h * 0.62;
+        draw_other_countries_silhouette(ox + 3.0 * s, top_y + 3.0 * s, card_w - 6.0 * s, port_h);
+        let flag_y = top_y + port_h + 6.0 * s;
+        let flag_h = (card_h * 0.19).clamp(18.0 * s, 28.0 * s);
+        draw_rectangle(ox + 5.0 * s, flag_y, card_w - 10.0 * s, flag_h, Color::from_rgba(32, 38, 46, 255));
+        draw_rectangle_lines(ox + 5.0 * s, flag_y, card_w - 10.0 * s, flag_h, 1.0 * s, GRAY);
+        draw_txt("КАРТА", ox + (card_w - 34.0 * s) * 0.5, flag_y + flag_h * 0.68, 9.6 * s, LIGHTGRAY, font);
+        draw_txt("Другие стр.", ox + 6.0 * s, top_y + card_h - 5.5 * s, 9.6 * s, LIGHTGRAY, font);
+        draw_rectangle_lines(ox, top_y, card_w, card_h, 1.2 * s, Color::from_rgba(128, 122, 102, 230));
+        if tap
+            .map(|p| p.x >= ox && p.x <= ox + card_w && p.y >= top_y && p.y <= top_y + card_h)
+            .unwrap_or(false)
+        {
+            close_to_map = true;
+        }
+
+        // Средняя полоса: флаги остальных держав
+        let strip_y = top_y + card_h + 6.0 * s;
+        let strip_h = 30.0 * s;
+        draw_rectangle(wx + pad, strip_y, win_w - pad * 2.0, strip_h, Color::from_rgba(13, 16, 20, 242));
+        draw_rectangle_lines(wx + pad, strip_y, win_w - pad * 2.0, strip_h, 1.0 * s, Color::from_rgba(84, 78, 62, 220));
+
+        let minors: Vec<usize> = (0..self.sim.countries.len())
+            .filter(|cid| !MAJORS.contains(cid))
+            .collect();
+        let arrow_w = 22.0 * s;
+        let avail_w = (win_w - pad * 2.0 - arrow_w * 2.0 - 12.0 * s).max(40.0 * s);
+        let mf_w = 38.0 * s;
+        let mf_gap = 4.0 * s;
+        let visible_minors = ((avail_w + mf_gap) / (mf_w + mf_gap)).floor().max(1.0) as usize;
+        let max_scroll = minors.len().saturating_sub(visible_minors);
+        if new_scroll > max_scroll {
+            new_scroll = max_scroll;
+        }
+
+        if ui_button(wx + pad + 2.0 * s, strip_y + 3.0 * s, arrow_w, strip_h - 6.0 * s, "<", false, s, tap, font) {
+            new_scroll = new_scroll.saturating_sub(4);
+        }
+        if ui_button(
+            wx + win_w - pad - arrow_w - 2.0 * s,
+            strip_y + 3.0 * s,
+            arrow_w,
+            strip_h - 6.0 * s,
+            ">",
+            false,
+            s,
+            tap,
+            font,
+        ) {
+            new_scroll = (new_scroll + 4).min(max_scroll);
+        }
+
+        let mf_start_x = wx + pad + arrow_w + 6.0 * s;
+        let mf_h = strip_h - 8.0 * s;
+        for (i, &cid) in minors.iter().skip(new_scroll).take(visible_minors).enumerate() {
+            let fx = mf_start_x + i as f32 * (mf_w + mf_gap);
+            let fy = strip_y + 4.0 * s;
+            let c_col = self.sim.countries[cid].color;
+            let c_tag = self.sim.countries[cid].tag;
+            let is_sel = self.player == cid;
+            draw_country_flag_box(fx, fy, mf_w, mf_h, c_col, c_tag, is_sel, s, font);
+            if tap
+                .map(|p| p.x >= fx && p.x <= fx + mf_w && p.y >= fy && p.y <= fy + mf_h)
+                .unwrap_or(false)
+            {
+                picked_country = Some(cid);
+            }
+        }
+
+        // Нижний блок (3 колонки как в HoI4)
+        let bot_y = strip_y + strip_h + 7.0 * s;
+        let bot_h = (wy + win_h - bot_y - pad).max(110.0 * s);
+        let col_gap = 7.0 * s;
+        let col_w = (win_w - pad * 2.0 - col_gap * 2.0) / 3.0;
+
+        let sel_id = picked_country
+            .unwrap_or(self.player)
+            .min(self.sim.countries.len().saturating_sub(1));
+        let (c_tag, c_name, c_col, c_mp) = {
+            let c = &self.sim.countries[sel_id];
+            (c.tag, c.name, c.color, c.manpower)
+        };
+        let (leader_name, ideology, spirit_title) = country_leader_info(c_tag, c_name);
+        let brief_hist = country_brief_history(c_tag, c_name);
+        let (civ_f, mil_f) = self.sim.country_factories(sel_id);
+        let docks_f = self.sim.country_dockyards(sel_id);
+        let prov_cnt = self.sim.provinces.iter().filter(|p| p.owner == sel_id).count();
+        let div_cnt = self.sim.divisions.iter().filter(|d| d.owner == sel_id).count();
+        let ship_cnt: u32 = self
+            .sim
+            .fleets
+            .iter()
+            .filter(|f| f.owner == sel_id)
+            .map(|f| f.total_ships())
+            .sum();
+        let al_name = self
+            .sim
+            .country_alliance(sel_id)
+            .map(|ia| self.sim.alliances[ia].name.clone())
+            .unwrap_or_else(|| "Нейтралитет".to_string());
+
+        let parchment_bg = Color::from_rgba(198, 182, 146, 248);
+        let parchment_hdr = Color::from_rgba(174, 154, 114, 250);
+        let parchment_border = Color::from_rgba(104, 86, 54, 245);
+        let ink = Color::from_rgba(28, 22, 16, 255);
+        let ink_muted = Color::from_rgba(68, 54, 38, 255);
+
+        // Колонка 1: Информация (пергамент + портрет лидера)
+        let c1_x = wx + pad;
+        draw_rectangle(c1_x, bot_y, col_w, bot_h, parchment_bg);
+        draw_rectangle(c1_x, bot_y, col_w, 20.0 * s, parchment_hdr);
+        draw_rectangle_lines(c1_x, bot_y, col_w, bot_h, 1.5 * s, parchment_border);
+        draw_txt("ИНФОРМАЦИЯ", c1_x + 8.0 * s, bot_y + 14.5 * s, 11.2 * s, ink, font);
+
+        let mini_pw = (col_w * 0.30).clamp(50.0 * s, 72.0 * s);
+        let mini_ph = (mini_pw * 1.18).min(bot_h - 32.0 * s);
+        draw_leader_portrait(c1_x + col_w - mini_pw - 6.0 * s, bot_y + 25.0 * s, mini_pw, mini_ph, c_col, c_tag);
+
+        let tx1 = c1_x + 7.0 * s;
+        let mut ty1 = bot_y + 36.0 * s;
+        let step1 = 16.5 * s;
+        draw_txt("Правитель:", tx1, ty1, 9.6 * s, ink_muted, font);
+        ty1 += 12.0 * s;
+        draw_txt(&short_name(leader_name, 19), tx1, ty1, 11.0 * s, ink, font);
+        ty1 += step1;
+        draw_txt("Гос. строй:", tx1, ty1, 9.6 * s, ink_muted, font);
+        ty1 += 12.0 * s;
+        draw_txt(&short_name(ideology, 19), tx1, ty1, 10.6 * s, ink, font);
+        ty1 += step1;
+        draw_txt("Альянс:", tx1, ty1, 9.6 * s, ink_muted, font);
+        ty1 += 12.0 * s;
+        draw_txt(&short_name(&al_name, 19), tx1, ty1, 10.6 * s, ink, font);
+        ty1 += step1 + 2.0 * s;
+        if ty1 + 28.0 * s <= bot_y + bot_h {
+            draw_line(tx1, ty1 - 10.0 * s, c1_x + col_w - 7.0 * s, ty1 - 10.0 * s, 1.0 * s, parchment_border);
+            draw_txt(
+                &format!("Рег: {} | Фаб: {}/{}/{}", prov_cnt, civ_f, mil_f, docks_f),
+                tx1,
+                ty1 + 3.0 * s,
+                10.2 * s,
+                ink,
+                font,
+            );
+            draw_txt(
+                &format!("Див: {} | Флот: {} | Люд: {}", div_cnt, ship_cnt, format_manpower_hoi4(c_mp)),
+                tx1,
+                ty1 + 18.5 * s,
+                10.2 * s,
+                ink,
+                font,
+            );
+        }
+
+        // Колонка 2: Название державы, нац. дух и кнопки старта
+        let c2_x = c1_x + col_w + col_gap;
+        draw_rectangle(c2_x, bot_y, col_w, bot_h, Color::from_rgba(24, 28, 34, 248));
+        draw_rectangle(c2_x, bot_y, col_w, 24.0 * s, Color::from_rgba(38, 34, 26, 250));
+        draw_rectangle_lines(c2_x, bot_y, col_w, bot_h, 1.5 * s, Color::from_rgba(148, 124, 70, 235));
+
+        let title_c = short_name(c_name, 22);
+        let tc_sz = 12.0 * s;
+        let tc_w = title_c.chars().count() as f32 * tc_sz * 0.50;
+        draw_txt(&title_c, c2_x + ((col_w - tc_w) * 0.5).max(6.0 * s), bot_y + 16.5 * s, tc_sz, GOLD, font);
+
+        let med_y = bot_y + 52.0 * s;
+        let med_r = 16.5 * s;
+        let centers = [
+            (c2_x + col_w * 0.22, Color::from_rgba(196, 152, 62, 255), 0u8),
+            (c2_x + col_w * 0.50, Color::from_rgba(88, 176, 104, 255), 1u8),
+            (c2_x + col_w * 0.78, Color::from_rgba(72, 168, 224, 255), 2u8),
+        ];
+        for (mx, mcol, kind) in centers {
+            draw_circle(mx, med_y, med_r, Color::from_rgba(16, 20, 26, 255));
+            draw_circle_lines(mx, med_y, med_r, 2.0 * s, mcol);
+            match kind {
+                0 => draw_topbar_icon(0, mx, med_y, 17.0 * s),
+                1 => draw_bat_icon(BattalionKind::Infantry, mx, med_y, 18.0 * s),
+                _ => draw_topbar_icon(5, mx, med_y, 17.0 * s),
+            }
+        }
+
+        let sp_y = bot_y + 78.0 * s;
+        draw_rectangle(c2_x + 8.0 * s, sp_y, col_w - 16.0 * s, 36.0 * s, Color::from_rgba(18, 22, 28, 235));
+        draw_rectangle_lines(c2_x + 8.0 * s, sp_y, col_w - 16.0 * s, 36.0 * s, 1.0 * s, Color::from_rgba(116, 102, 68, 220));
+        draw_txt("НАЦИОНАЛЬНЫЙ ДУХ:", c2_x + 14.0 * s, sp_y + 13.0 * s, 9.4 * s, LIGHTGRAY, font);
+        draw_txt(&format!("«{}»", short_name(spirit_title, 22)), c2_x + 14.0 * s, sp_y + 28.5 * s, 11.2 * s, GOLD, font);
+
+        let btn_h = 30.0 * s;
+        let btn_y = bot_y + bot_h - btn_h - 8.0 * s;
+        let b1_w = (col_w - 20.0 * s) * 0.40;
+        let b2_w = (col_w - 20.0 * s) * 0.60;
+
+        if ui_button(c2_x + 7.0 * s, btn_y, b1_w, btn_h, "НА КАРТЕ", false, s, tap, font) {
+            close_to_map = true;
+        }
+        if ui_button(c2_x + 13.0 * s + b1_w, btn_y, b2_w, btn_h, "ВЫБРАТЬ СТРАНУ", true, s, tap, font) {
+            start_game = true;
+        }
+
+        // Колонка 3: Историческая справка (пергамент)
+        let c3_x = c2_x + col_w + col_gap;
+        draw_rectangle(c3_x, bot_y, col_w, bot_h, parchment_bg);
+        draw_rectangle(c3_x, bot_y, col_w, 20.0 * s, parchment_hdr);
+        draw_rectangle_lines(c3_x, bot_y, col_w, bot_h, 1.5 * s, parchment_border);
+        draw_txt("ИСТОРИЧЕСКАЯ СПРАВКА", c3_x + 8.0 * s, bot_y + 14.5 * s, 11.0 * s, ink, font);
+
+        let max_chars = ((col_w - 16.0 * s) / (5.6 * s)).floor().clamp(22.0, 44.0) as usize;
+        let max_lines = ((bot_h - 30.0 * s) / (14.5 * s)).floor().clamp(4.0, 10.0) as usize;
+        let h_lines = wrap_short_lines(brief_hist, max_chars, max_lines);
+        for (li, hl) in h_lines.iter().enumerate() {
+            draw_txt(hl, c3_x + 8.0 * s, bot_y + 34.0 * s + li as f32 * 14.5 * s, 10.4 * s, ink, font);
+        }
+
+        // Применяем изменения состояния после завершения всех обращений к `font`
+        self.minor_flag_scroll = new_scroll;
+        if let Some(cid) = picked_country {
+            self.player = cid;
+            self.sim.player_id = cid;
+            self.center_camera_on_country(cid);
+        }
+        if back_to_main {
+            self.screen = AppScreen::MainMenu;
+            self.country_select_modal = false;
+            self.started = false;
+            self.refresh_save_slots();
+        } else if close_to_map {
+            self.country_select_modal = false;
+        } else if start_game {
+            let target = self.player;
+            self.screen = AppScreen::InGame;
+            self.menu_modal = MenuModal::None;
+            self.started = true;
+            self.paused = true; // Время стоит на паузе при входе в игру!
+            self.hour_accum = 0.0;
+            self.country_select_modal = false;
+            self.center_camera_on_country(target);
+        }
+    }
+
+    fn draw_toast(&self) {
+        let Some((ref msg, tl)) = self.toast else {
+            return;
+        };
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let alpha = (tl.min(0.6) / 0.6).clamp(0.0, 1.0);
+        let a_bg = (232.0 * alpha) as u8;
+        let a_fg = (255.0 * alpha) as u8;
+        let fsz = 13.0 * s;
+        let m = measure_text(msg, font, fsz.round().max(8.0) as u16, 1.0);
+        let bw = (m.width + 28.0 * s).min(sw - 32.0 * s);
+        let bh = 30.0 * s;
+        let bx = (sw - bw) * 0.5;
+        let by = if self.screen == AppScreen::MainMenu {
+            sh - 46.0 * s
+        } else {
+            70.0 * s
+        };
+        draw_rectangle(bx, by, bw, bh, Color::from_rgba(16, 20, 16, a_bg));
+        draw_rectangle_lines(bx, by, bw, bh, 1.4 * s, Color::from_rgba(196, 168, 92, a_fg));
+        draw_txt_centered(msg, sw * 0.5, by + bh * 0.66, fsz, Color::from_rgba(248, 232, 180, a_fg), font);
+    }
+
+    fn draw_main_menu(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = if self.menu_modal == MenuModal::None {
+            self.tap_pos
+        } else {
+            None
+        };
+
+        // Тёплая сепийно-оливковая атмосфера поверх живой панорамы карты 1910
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(38, 34, 22, 108));
+        for i in 0..4 {
+            let t = i as f32;
+            let a = (58 - i * 13) as u8;
+            let bh = (22.0 + t * 18.0) * s;
+            let bw = (24.0 + t * 22.0) * s;
+            draw_rectangle(0.0, 0.0, sw, bh, Color::from_rgba(8, 10, 8, a));
+            draw_rectangle(0.0, sh - bh, sw, bh, Color::from_rgba(8, 10, 8, a));
+            draw_rectangle(0.0, 0.0, bw, sh, Color::from_rgba(8, 10, 8, (a as f32 * 0.85) as u8));
+            draw_rectangle(sw - bw, 0.0, bw, sh, Color::from_rgba(8, 10, 8, (a as f32 * 0.85) as u8));
+        }
+
+        draw_iron_front_logo(22.0 * s, 20.0 * s, s, font);
+        draw_studio_shield(sw - 116.0 * s, 16.0 * s, s, font);
+
+        let panel_w = (sw * 0.305).clamp(246.0 * s, 290.0 * s);
+        let panel_h = (sh - 24.0 * s).min(368.0 * s);
+        let px = (sw - panel_w) * 0.5;
+        let py = (sh - panel_h) * 0.5 + 8.0 * s;
+        draw_hoi4_frame(px, py, panel_w, panel_h, s);
+
+        let has_save = self.save_slots.iter().any(|sl| sl.exists);
+        let latest_slot = self
+            .save_slots
+            .iter()
+            .filter(|sl| sl.exists)
+            .max_by_key(|sl| (sl.saved_ts, sl.mtime_secs, sl.year, sl.month, sl.day, sl.hour))
+            .map(|sl| sl.slot_id);
+
+        let bx = px + 12.0 * s;
+        let bw = panel_w - 24.0 * s;
+        let bh = ((panel_h - 134.0 * s) / 7.0).clamp(26.0 * s, 34.0 * s);
+        let gap = 4.0 * s;
+        let mut by = py + 12.0 * s;
+
+        let mut act: u8 = 0;
+        if hoi4_menu_button(bx, by, bw, bh, "Продолжить", has_save, !has_save, s, tap, font) {
+            act = 1;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Одиночная игра", !has_save, false, s, tap, font) {
+            act = 2;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Загрузить игру", false, false, s, tap, font) {
+            act = 3;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Сетевая игра", false, false, s, tap, font) {
+            act = 4;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Настройки", false, false, s, tap, font) {
+            act = 5;
+        }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Авторы", false, false, s, tap, font) {
+            act = 6;
+        }
+        by += bh + 20.0 * s;
+        if hoi4_menu_button(bx, by, bw, bh, "Выход", false, false, s, tap, font) {
+            act = 7;
+        }
+
+        let icon_y = by + bh + 24.0 * s;
+        let icon_r = 14.5 * s;
+        let icon_gap = 38.0 * s;
+        let start_ix = px + panel_w * 0.5 - icon_gap * 1.5;
+        for (i, mapped_act) in [3u8, 5u8, 6u8, 2u8].iter().enumerate() {
+            if draw_hoi4_round_icon(start_ix + i as f32 * icon_gap, icon_y, icon_r, i as u8, s, tap) {
+                act = *mapped_act;
+            }
+        }
+
+        draw_txt_centered(
+            "Iron Front v1.1.0 (1209)",
+            px + panel_w * 0.5,
+            py + panel_h - 11.0 * s,
+            10.5 * s,
+            Color::from_rgba(186, 184, 170, 225),
+            font,
+        );
+
+        match act {
+            1 => {
+                if let Some(sid) = latest_slot {
+                    self.load_from_slot(sid);
+                } else {
+                    self.show_toast("Сохранений пока нет");
+                }
+            }
+            2 => {
+                self.screen = AppScreen::CountrySelect;
+                self.country_select_modal = true;
+                self.menu_modal = MenuModal::None;
+                self.started = false;
+            }
+            3 => {
+                self.refresh_save_slots();
+                self.modal_return_to_pause = false;
+                self.menu_modal = MenuModal::LoadSave { can_save: false };
+            }
+            4 => {
+                self.show_toast("Сетевой режим появится в будущих обновлениях");
+            }
+            5 => {
+                self.modal_return_to_pause = false;
+                self.menu_modal = MenuModal::Settings;
+            }
+            6 => {
+                self.modal_return_to_pause = false;
+                self.menu_modal = MenuModal::Credits;
+            }
+            7 => {
+                let _ = save_settings(&self.settings);
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_credits_modal(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 188));
+        let ww = (sw - 36.0 * s).min(600.0 * s);
+        let wh = (sh - 28.0 * s).min(388.0 * s);
+        let wx = (sw - ww) * 0.5;
+        let wy = (sh - wh) * 0.5;
+        draw_hoi4_frame(wx, wy, ww, wh, s);
+
+        draw_rectangle(wx + 4.0 * s, wy + 4.0 * s, ww - 8.0 * s, 28.0 * s, Color::from_rgba(28, 34, 26, 248));
+        draw_line(wx + 4.0 * s, wy + 32.0 * s, wx + ww - 4.0 * s, wy + 32.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+        draw_txt_centered("АВТОРЫ И РАЗРАБОТЧИКИ", wx + ww * 0.5, wy + 23.0 * s, 14.5 * s, GOLD, font);
+
+        let entries: [(&str, &str, Color); 6] = [
+            (
+                "Владислав Долгов",
+                "Автор идеи, геймдизайнер и человек, который просит «ещё больше провинций».",
+                Color::from_rgba(224, 178, 72, 255),
+            ),
+            (
+                "Gemini",
+                "Главный архитектор кода, карт, границ и ночных сборок APK.",
+                Color::from_rgba(92, 178, 246, 255),
+            ),
+            (
+                "Гидроген",
+                "Отдел водородного ускорения и оптимизаций.",
+                Color::from_rgba(116, 224, 232, 255),
+            ),
+            (
+                "Гелиум",
+                "Отвечает за то, чтобы FPS держался на лету и не падал на землю.",
+                Color::from_rgba(162, 228, 128, 255),
+            ),
+            (
+                "Неон",
+                "Неоновая подсветка, интерфейсы и стиль кнопок.",
+                Color::from_rgba(232, 128, 242, 255),
+            ),
+            (
+                "Клод Сонет 5.5 («Сонет»)",
+                "Лирический аудитор багов и поэт borrow checker.",
+                Color::from_rgba(238, 146, 98, 255),
+            ),
+        ];
+
+        let mut cy = wy + 40.0 * s;
+        let row_h = ((wh - 108.0 * s) / 6.0).clamp(36.0 * s, 46.0 * s);
+        for (name, role, col) in &entries {
+            draw_rectangle(wx + 14.0 * s, cy, ww - 28.0 * s, row_h - 4.0 * s, Color::from_rgba(24, 30, 24, 238));
+            draw_rectangle(wx + 14.0 * s, cy, 4.0 * s, row_h - 4.0 * s, *col);
+            draw_rectangle_lines(wx + 14.0 * s, cy, ww - 28.0 * s, row_h - 4.0 * s, 1.0 * s, Color::from_rgba(78, 84, 70, 200));
+            draw_txt(name, wx + 25.0 * s, cy + 15.0 * s, 12.6 * s, *col, font);
+            let max_c = ((ww - 56.0 * s) / (5.8 * s)).floor().clamp(36.0, 92.0) as usize;
+            let role_short = short_name(role, max_c);
+            draw_txt(&role_short, wx + 25.0 * s, cy + 30.0 * s, 10.6 * s, Color::from_rgba(218, 216, 204, 240), font);
+            cy += row_h;
+        }
+
+        draw_txt_centered(
+            "Сделано для Android (Rust + macroquad). Отдельное спасибо GitHub Actions и терпению смартфона.",
+            wx + ww * 0.5,
+            wy + wh - 46.0 * s,
+            10.0 * s,
+            Color::from_rgba(176, 174, 158, 230),
+            font,
+        );
+
+        let close = hoi4_menu_button(
+            wx + ww * 0.5 - 78.0 * s,
+            wy + wh - 36.0 * s,
+            156.0 * s,
+            26.0 * s,
+            "ЗАКРЫТЬ",
+            false,
+            false,
+            s,
+            tap,
+            font,
+        );
+        if close {
+            self.close_modal_back();
+        }
+    }
+
+    fn draw_settings_modal(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 188));
+        let ww = (sw - 40.0 * s).min(520.0 * s);
+        let wh = (sh - 32.0 * s).min(308.0 * s);
+        let wx = (sw - ww) * 0.5;
+        let wy = (sh - wh) * 0.5;
+        draw_hoi4_frame(wx, wy, ww, wh, s);
+
+        draw_rectangle(wx + 4.0 * s, wy + 4.0 * s, ww - 8.0 * s, 28.0 * s, Color::from_rgba(28, 34, 26, 248));
+        draw_line(wx + 4.0 * s, wy + 32.0 * s, wx + ww - 4.0 * s, wy + 32.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+        draw_txt_centered("НАСТРОЙКИ", wx + ww * 0.5, wy + 23.0 * s, 14.5 * s, GOLD, font);
+
+        let mut new_autosave: Option<u8> = None;
+        let mut toggle_dn = false;
+        let mut toggle_eco = false;
+
+        let r1_y = wy + 48.0 * s;
+        draw_txt("Автосохранение:", wx + 18.0 * s, r1_y + 18.0 * s, 12.6 * s, WHITE, font);
+        let opts: [(u8, &str); 4] = [
+            (0, "Выкл"),
+            (1, "Месяц"),
+            (2, "3 мес."),
+            (3, "Год"),
+        ];
+        let bw = ((ww - 36.0 * s) - 18.0 * s) / 4.0;
+        for (i, (mode, lbl)) in opts.iter().enumerate() {
+            let bx = wx + 18.0 * s + i as f32 * (bw + 6.0 * s);
+            if hoi4_menu_button(
+                bx,
+                r1_y + 28.0 * s,
+                bw,
+                28.0 * s,
+                lbl,
+                self.settings.autosave_mode == *mode,
+                false,
+                s,
+                tap,
+                font,
+            ) {
+                new_autosave = Some(*mode);
+            }
+        }
+
+        let r2_y = r1_y + 72.0 * s;
+        draw_txt("Цикл дня и ночи на карте:", wx + 18.0 * s, r2_y + 19.0 * s, 12.6 * s, WHITE, font);
+        if hoi4_menu_button(
+            wx + ww - 134.0 * s,
+            r2_y,
+            116.0 * s,
+            28.0 * s,
+            if self.settings.daynight_enabled { "ВКЛ" } else { "ВЫКЛ" },
+            self.settings.daynight_enabled,
+            false,
+            s,
+            tap,
+            font,
+        ) {
+            toggle_dn = true;
+        }
+
+        let r3_y = r2_y + 42.0 * s;
+        draw_txt("Экономный режим FPS (батарея):", wx + 18.0 * s, r3_y + 19.0 * s, 12.6 * s, WHITE, font);
+        if hoi4_menu_button(
+            wx + ww - 134.0 * s,
+            r3_y,
+            116.0 * s,
+            28.0 * s,
+            if self.settings.eco_fps { "ВКЛ" } else { "ВЫКЛ" },
+            self.settings.eco_fps,
+            false,
+            s,
+            tap,
+            font,
+        ) {
+            toggle_eco = true;
+        }
+
+        let dir_hint = format!("Папка: {}", short_name(&self.save_dir_label, 52));
+        draw_txt(
+            &dir_hint,
+            wx + 18.0 * s,
+            wy + wh - 48.0 * s,
+            10.2 * s,
+            Color::from_rgba(168, 170, 158, 220),
+            font,
+        );
+
+        let close = hoi4_menu_button(
+            wx + ww * 0.5 - 78.0 * s,
+            wy + wh - 36.0 * s,
+            156.0 * s,
+            26.0 * s,
+            "НАЗАД",
+            false,
+            false,
+            s,
+            tap,
+            font,
+        );
+
+        let mut changed = false;
+        if let Some(m) = new_autosave {
+            self.settings.autosave_mode = m;
+            changed = true;
+        }
+        if toggle_dn {
+            self.settings.daynight_enabled = !self.settings.daynight_enabled;
+            changed = true;
+        }
+        if toggle_eco {
+            self.settings.eco_fps = !self.settings.eco_fps;
+            changed = true;
+        }
+        if changed {
+            if let Err(e) = save_settings(&self.settings) {
+                self.show_toast(format!("Настройки (в памяти): {e}"));
+            } else {
+                self.show_toast(format!("Сохранено (автосохр.: {})", self.settings.autosave_label()));
+            }
+        }
+        if close {
+            self.close_modal_back();
+        }
+    }
+
+    fn draw_load_save_modal(&mut self, can_save: bool) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 188));
+        let ww = (sw - 28.0 * s).min(640.0 * s);
+        let wh = (sh - 24.0 * s).min(386.0 * s);
+        let wx = (sw - ww) * 0.5;
+        let wy = (sh - wh) * 0.5;
+        draw_hoi4_frame(wx, wy, ww, wh, s);
+
+        draw_rectangle(wx + 4.0 * s, wy + 4.0 * s, ww - 8.0 * s, 28.0 * s, Color::from_rgba(28, 34, 26, 248));
+        draw_line(wx + 4.0 * s, wy + 32.0 * s, wx + ww - 4.0 * s, wy + 32.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));
+        let title = if can_save { "СОХРАНЕНИЕ И ЗАГРУЗКА" } else { "ЗАГРУЗИТЬ ИГРУ" };
+        draw_txt_centered(title, wx + ww * 0.5, wy + 23.0 * s, 14.5 * s, GOLD, font);
+
+        let mut do_load: Option<&'static str> = None;
+        let mut do_save: Option<&'static str> = None;
+        let mut do_del: Option<&'static str> = None;
+
+        let card_h = ((wh - 102.0 * s) / 4.0).clamp(52.0 * s, 68.0 * s);
+        let mut cy = wy + 40.0 * s;
+
+        for info in &self.save_slots {
+            draw_rectangle(wx + 12.0 * s, cy, ww - 24.0 * s, card_h - 6.0 * s, Color::from_rgba(24, 30, 24, 240));
+            draw_rectangle_lines(
+                wx + 12.0 * s,
+                cy,
+                ww - 24.0 * s,
+                card_h - 6.0 * s,
+                1.2 * s,
+                if info.exists {
+                    Color::from_rgba(156, 136, 82, 235)
+                } else {
+                    Color::from_rgba(74, 80, 68, 200)
+                },
+            );
+
+            let fx = wx + 20.0 * s;
+            let fy = cy + 9.0 * s;
+            let fw = 52.0 * s;
+            let fh = card_h - 24.0 * s;
+            if info.exists && info.player_id < self.sim.countries.len() {
+                let col = self.sim.countries[info.player_id].color;
+                draw_country_flag_box(fx, fy, fw, fh, col, &info.tag, false, s, font);
+            } else {
+                draw_rectangle(fx, fy, fw, fh, Color::from_rgba(32, 36, 32, 220));
+                draw_rectangle_lines(fx, fy, fw, fh, 1.0 * s, Color::from_rgba(88, 92, 82, 180));
+                draw_txt_centered("—", fx + fw * 0.5, fy + fh * 0.65, 13.0 * s, GRAY, font);
+            }
+
+            let tx = fx + fw + 10.0 * s;
+            draw_txt(info.label, tx, cy + 18.0 * s, 12.2 * s, GOLD, font);
+            if info.exists {
+                let line1 = format!(
+                    "{}  •  {:04}-{:02}-{:02} {:02}:00",
+                    short_name(&info.country_name, 20),
+                    info.year,
+                    info.month,
+                    info.day,
+                    info.hour
+                );
+                let line2 = format!("Рег.: {}   Див.: {}", info.owner_provs, info.owner_divs);
+                draw_txt(&line1, tx, cy + 34.0 * s, 10.8 * s, WHITE, font);
+                draw_txt(&line2, tx, cy + 48.0 * s, 10.2 * s, Color::from_rgba(182, 184, 170, 235), font);
+            } else {
+                draw_txt("Пустой слот", tx, cy + 36.0 * s, 11.2 * s, Color::from_rgba(138, 142, 132, 215), font);
+            }
+
+            let btn_h = 26.0 * s;
+            let btn_y = cy + (card_h - 6.0 * s - btn_h) * 0.5;
+            let mut rx = wx + ww - 20.0 * s;
+
+            if info.exists {
+                rx -= 28.0 * s;
+                if hoi4_menu_button(rx, btn_y, 28.0 * s, btn_h, "✕", false, false, s, tap, font) {
+                    do_del = Some(info.slot_id);
+                }
+                rx -= 6.0 * s;
+                rx -= 88.0 * s;
+                if hoi4_menu_button(rx, btn_y, 88.0 * s, btn_h, "ЗАГРУЗ.", true, false, s, tap, font) {
+                    do_load = Some(info.slot_id);
+                }
+                rx -= 6.0 * s;
+            }
+            if can_save && info.slot_id != "autosave" {
+                rx -= 88.0 * s;
+                if hoi4_menu_button(rx, btn_y, 88.0 * s, btn_h, "СОХР.", false, false, s, tap, font) {
+                    do_save = Some(info.slot_id);
+                }
+            }
+
+            cy += card_h;
+        }
+
+        draw_txt_centered(
+            "Автосохранение срабатывает 1-го числа месяца (настраивается в «Настройках»).",
+            wx + ww * 0.5,
+            wy + wh - 46.0 * s,
+            10.0 * s,
+            Color::from_rgba(176, 174, 158, 225),
+            font,
+        );
+
+        let close = hoi4_menu_button(
+            wx + ww * 0.5 - 78.0 * s,
+            wy + wh - 36.0 * s,
+            156.0 * s,
+            26.0 * s,
+            "НАЗАД",
+            false,
+            false,
+            s,
+            tap,
+            font,
+        );
+
+        if let Some(sid) = do_save {
+            self.save_to_slot(sid, false);
+        } else if let Some(sid) = do_load {
+            self.load_from_slot(sid);
+        } else if let Some(sid) = do_del {
+            match delete_save_slot(sid) {
+                Ok(_) => {
+                    self.refresh_save_slots();
+                    self.show_toast("Сохранение удалено");
+                }
+                Err(e) => self.show_toast(format!("Не удалось удалить: {e}")),
+            }
+        } else if close {
+            self.close_modal_back();
+        }
+    }
+
+    fn draw_pause_menu(&mut self) {
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let font = self.font.as_ref();
+        let tap = self.tap_pos;
+
+        draw_rectangle(0.0, 0.0, sw, sh, Color::from_rgba(6, 8, 6, 168));
+        let pw = (sw * 0.30).clamp(242.0 * s, 282.0 * s);
+        let ph = (sh - 28.0 * s).min(352.0 * s);
+        let px = (sw - pw) * 0.5;
+        let py = (sh - ph) * 0.5;
+        draw_hoi4_frame(px, py, pw, ph, s);
+
+        draw_txt_centered("ПАУЗА", px + pw * 0.5, py + 24.0 * s, 15.0 * s, GOLD, font);
+
+        let bx = px + 14.0 * s;
+        let bw = pw - 28.0 * s;
+        let bh = ((ph - 98.0 * s) / 7.0).clamp(26.0 * s, 32.0 * s);
+        let gap = 4.0 * s;
+        let mut by = py + 34.0 * s;
+
+        let mut act: u8 = 0;
+        if hoi4_menu_button(bx, by, bw, bh, "Продолжить", true, false, s, tap, font) { act = 1; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Сохранить игру", false, false, s, tap, font) { act = 2; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Загрузить игру", false, false, s, tap, font) { act = 3; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Настройки", false, false, s, tap, font) { act = 4; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "Авторы", false, false, s, tap, font) { act = 5; }
+        by += bh + gap;
+        if hoi4_menu_button(bx, by, bw, bh, "В главное меню", false, false, s, tap, font) { act = 6; }
+        by += bh + 12.0 * s;
+        if hoi4_menu_button(bx, by, bw, bh, "Выход", false, false, s, tap, font) { act = 7; }
+
+        match act {
+            1 => {
+                self.menu_modal = MenuModal::None;
+                self.modal_return_to_pause = false;
+            }
+            2 => {
+                self.refresh_save_slots();
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::LoadSave { can_save: true };
+            }
+            3 => {
+                self.refresh_save_slots();
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::LoadSave { can_save: false };
+            }
+            4 => {
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::Settings;
+            }
+            5 => {
+                self.modal_return_to_pause = true;
+                self.menu_modal = MenuModal::Credits;
+            }
+            6 => {
+                self.screen = AppScreen::MainMenu;
+                self.menu_modal = MenuModal::None;
+                self.modal_return_to_pause = false;
+                self.started = false;
+                self.country_select_modal = false;
+                self.paused = true;
+                self.active_tab = 0;
+                self.selected_prov = None;
+                self.build_brush = None;
+                self.order_mode = false;
+                self.frontline_mode = false;
+                self.editing_tpl = false;
+                self.rebase_wing_idx = None;
+                self.diplomacy_target = None;
+                self.refresh_save_slots();
+            }
+            7 => {
+                let _ = save_settings(&self.settings);
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_hud_and_actions(&mut self) {
+        if self.screen == AppScreen::MainMenu {
+            self.draw_main_menu();
+            match self.menu_modal {
+                MenuModal::Credits => self.draw_credits_modal(),
+                MenuModal::Settings => self.draw_settings_modal(),
+                MenuModal::LoadSave { can_save } => self.draw_load_save_modal(can_save),
+                _ => {}
+            }
+            self.draw_toast();
+            return;
+        }
+        if !self.started && self.country_select_modal {
+            self.draw_country_select_modal();
+            self.draw_toast();
+            return;
+        }
+        let sw = screen_width();
+        let sh = screen_height();
+        let s = ui_scale();
+        let tap = if self.menu_modal == MenuModal::None { self.tap_pos } else { None };
+        let font = self.font.as_ref();
+        let mut ui_hit = false;
+
+        if self.started && self.menu_modal == MenuModal::None {
+            if is_key_pressed(KeyCode::Space) { self.paused = !self.paused; }
+            if is_key_pressed(KeyCode::Key1) { self.speed = 1; }
+            if is_key_pressed(KeyCode::Key2) { self.speed = 2; }
+            if is_key_pressed(KeyCode::Key3) { self.speed = 3; }
+            if is_key_pressed(KeyCode::Key4) { self.speed = 4; }
+            if is_key_pressed(KeyCode::Key5) { self.speed = 5; }
+        }
+
+        // ===== ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ HEARTS OF IRON IV =====
+        let top_h = 62.0 * s;
+        draw_rectangle(0.0, 0.0, sw, top_h, Color::from_rgba(22, 26, 32, 246));
+        draw_rectangle(0.0, 0.0, sw, 29.0 * s, Color::from_rgba(16, 19, 24, 248));
+        draw_line(0.0, 29.0 * s, sw, 29.0 * s, 1.0 * s, Color::from_rgba(62, 68, 78, 220));
+        draw_line(0.0, top_h, sw, top_h, 2.0 * s, Color::from_rgba(168, 138, 72, 235));
+
+        let (civ_f, mil_f) = self.sim.country_factories(self.player);
+        let docks_f = self.sim.country_dockyards(self.player);
+        let free_mil_top = self.sim.free_mil(self.player);
+        let total_div = self.sim.divisions.iter().filter(|d| d.owner == self.player).count();
+        let total_ships: u32 = self
+            .sim
+            .fleets
+            .iter()
+            .filter(|f| f.owner == self.player)
+            .map(|f| f.total_ships())
+            .sum();
+        let pc = &self.sim.countries[self.player];
+
+        // Флаг державы слева в бронзовой рамке HoI4 (на оба ряда)
+        let fx = 5.0 * s;
+        let fy = 4.0 * s;
+        let fw = 64.0 * s;
+        let fh = 53.0 * s;
+        let c_main = Color::from_rgba(pc.color[0], pc.color[1], pc.color[2], 255);
+        let c_dark = Color::from_rgba(
+            (pc.color[0] as f32 * 0.55) as u8,
+            (pc.color[1] as f32 * 0.55) as u8,
+            (pc.color[2] as f32 * 0.55) as u8,
+            255,
+        );
+        let c_light = Color::from_rgba(
+            (pc.color[0] as u16 + 50).min(255) as u8,
+            (pc.color[1] as u16 + 50).min(255) as u8,
+            (pc.color[2] as u16 + 50).min(255) as u8,
+            255,
+        );
+        draw_rectangle(fx, fy, fw, fh, c_main);
+        draw_rectangle(fx, fy, fw, fh * 0.30, c_light);
+        draw_rectangle(fx, fy + fh * 0.70, fw, fh * 0.30, c_dark);
+        draw_rectangle(fx, fy + fh * 0.33, fw, fh * 0.34, Color::from_rgba(14, 17, 22, 165));
+        draw_txt(pc.tag, fx + 15.0 * s, fy + fh * 0.57, 15.5 * s, WHITE, font);
+        let flag_border = if self.active_tab == 5 { WHITE } else { Color::from_rgba(176, 144, 78, 255) };
+        draw_rectangle_lines(fx, fy, fw, fh, if self.active_tab == 5 { 2.4 * s } else { 2.0 * s }, flag_border);
+        if self.started {
+            let flag_hit = tap
+                .map(|p| p.x >= fx && p.x <= fx + fw && p.y >= fy && p.y <= fy + fh)
+                .unwrap_or(false);
+            if flag_hit {
+                self.active_tab = if self.active_tab == 5 { 0 } else { 5 };
+                self.build_brush = None;
+                self.rebase_wing_idx = None;
+                self.editing_tpl = false;
+                ui_hit = true;
+            }
+        }
+
+        // 1-й ряд HoI4: капсулы ПВ | Стабильность | Подд. войны | Люди | Фабрики | Флот | Опыт
+        let mut px_cur = 74.0 * s;
+        let py_top = 3.5 * s;
+        let ph_top = 22.5 * s;
+        let right_guard = sw - 268.0 * s;
+
+        let pills: [(u8, f32, String, Color); 7] = [
+            (0, 62.0, format!("{:.0}", pc.pp), WHITE),
+            (1, 58.0, format!("{:.0}%", pc.stability), Color::from_rgba(165, 220, 255, 255)),
+            (2, 58.0, format!("{:.0}%", pc.war_support), Color::from_rgba(248, 200, 112, 255)),
+            (3, 72.0, format_manpower_hoi4(pc.manpower), Color::from_rgba(232, 232, 220, 255)),
+            (4, 86.0, format!("{}/{}/{}", civ_f, mil_f, docks_f), Color::from_rgba(250, 198, 92, 255)),
+            (5, 56.0, format!("{}", total_ships), Color::from_rgba(115, 232, 236, 255)),
+            (6, 56.0, format!("{:.0}", pc.army_xp), Color::from_rgba(138, 238, 148, 255)),
+        ];
+        for (ik, pw_base, val_s, vcol) in &pills {
+            let pw = *pw_base * s;
+            if px_cur + pw <= right_guard {
+                draw_hoi4_pill(px_cur, py_top, pw, ph_top, *ik, val_s, *vcol, s, font);
+                px_cur += pw + 4.0 * s;
+            }
+        }
+        // Компактный счётчик дивизий и складов, если хватает ширины экрана
+        if px_cur + 115.0 * s <= right_guard {
+            draw_txt(
+                &format!("ДИВ:{}  ВИНТ:{:.0}", total_div, pc.rifles),
+                px_cur + 4.0 * s,
+                py_top + 15.5 * s,
+                11.0 * s,
+                LIGHTGRAY,
+                font,
+            );
+        }
+
+        // Правый блок HoI4: Дата + Пауза/Пуск + 5 полосок скорости
+        let rx_top = sw - 262.0 * s;
+        draw_rectangle(rx_top, 3.0 * s, 257.0 * s, 55.0 * s, Color::from_rgba(14, 17, 22, 245));
+        draw_rectangle_lines(rx_top, 3.0 * s, 257.0 * s, 55.0 * s, 1.2 * s, Color::from_rgba(146, 122, 68, 235));
+        let date_str = format!("{:04}-{:02}-{:02}  {:02}:00", self.sim.year, self.sim.month, self.sim.day, self.sim.hour);
+        draw_txt(&date_str, rx_top + 10.0 * s, 21.5 * s, 14.5 * s, GOLD, font);
+
+        if self.started {
+            if ui_button(
+                rx_top + 178.0 * s,
+                6.0 * s,
+                74.0 * s,
+                22.0 * s,
+                if self.paused { "▶ ПУСК" } else { "❚❚ ПАУЗА" },
+                !self.paused,
+                s,
+                tap,
+                font,
+            ) {
+                self.paused = !self.paused;
+                ui_hit = true;
+            }
+            for sp in 1..=5u8 {
+                let bx = rx_top + 8.0 * s + (sp as f32 - 1.0) * 49.0 * s;
+                let by = 33.0 * s;
+                let bw = 45.0 * s;
+                let bh = 20.0 * s;
+                let active_bar = !self.paused && sp <= self.speed;
+                let clicked = tap
+                    .map(|p| p.x >= bx && p.x <= bx + bw && p.y >= by && p.y <= by + bh)
+                    .unwrap_or(false);
+                let bg = if active_bar {
+                    Color::from_rgba(68, 176, 84, 245)
+                } else if sp <= self.speed {
+                    Color::from_rgba(162, 124, 46, 235)
+                } else {
+                    Color::from_rgba(32, 38, 46, 245)
+                };
+                draw_rectangle(bx, by, bw, bh, bg);
+                draw_rectangle_lines(bx, by, bw, bh, 1.0 * s, if sp == self.speed { GOLD } else { GRAY });
+                draw_txt(&format!("x{}", sp), bx + 14.0 * s, by + 14.5 * s, 11.2 * s, WHITE, font);
+                if clicked {
+                    self.speed = sp;
+                    ui_hit = true;
+                }
+            }
+
+            // 2-й ряд HoI4: металлические кнопки-вкладки с иконками (СТРОЙКА | ЗАВОДЫ | АРМИЯ | ФЛОТ/АВИА)
+            let tb_y = 32.0 * s;
+            let tb_h = 26.0 * s;
+            let draw_hoi4_tab = |x: f32, w: f32, label: &str, active: bool, icon_id: u8| -> bool {
+                let clicked = tap
+                    .map(|p| p.x >= x && p.x <= x + w && p.y >= tb_y && p.y <= tb_y + tb_h)
+                    .unwrap_or(false);
+                let bg = if active {
+                    Color::from_rgba(132, 102, 42, 248)
+                } else {
+                    Color::from_rgba(34, 40, 50, 248)
+                };
+                draw_rectangle(x, tb_y, w, tb_h, bg);
+                draw_rectangle(x, tb_y, w, 2.0 * s, if active { GOLD } else { Color::from_rgba(72, 80, 94, 255) });
+                draw_rectangle_lines(x, tb_y, w, tb_h, 1.1 * s, if active { GOLD } else { Color::from_rgba(88, 96, 110, 240) });
+                match icon_id {
+                    1 => draw_build_icon(BuildKind::CivFactory, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
+                    2 => draw_equip_icon(0, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
+                    3 => draw_bat_icon(BattalionKind::Infantry, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
+                    _ => draw_topbar_icon(5, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
+                }
+                draw_txt(label, x + 25.0 * s, tb_y + 17.5 * s, 11.6 * s, WHITE, font);
+                clicked
+            };
+
+            if draw_hoi4_tab(74.0 * s, 96.0 * s, "СТРОЙКА", self.active_tab == 1, 1) {
+                if self.active_tab == 1 && self.sim.peace_conf.is_none() {
+                    self.active_tab = 0;
+                    self.build_brush = None;
+                } else {
+                    self.active_tab = 1;
+                    self.rebase_wing_idx = None;
+                    if self.build_brush.is_none() {
+                        self.build_brush = Some(BuildKind::CivFactory);
+                    }
+                }
+                ui_hit = true;
+            }
+            let prod_lbl = if free_mil_top > 0 {
+                format!("ЗАВОДЫ +{}", free_mil_top)
+            } else {
+                "ЗАВОДЫ".to_string()
+            };
+            if draw_hoi4_tab(174.0 * s, 108.0 * s, &prod_lbl, self.active_tab == 2, 2) {
+                self.active_tab = if self.active_tab == 2 { 0 } else { 2 };
+                self.build_brush = None;
+                self.rebase_wing_idx = None;
+                ui_hit = true;
+            }
+            if draw_hoi4_tab(286.0 * s, 94.0 * s, "АРМИЯ", self.active_tab == 3, 3) {
+                self.active_tab = if self.active_tab == 3 { 0 } else { 3 };
+                self.build_brush = None;
+                self.rebase_wing_idx = None;
+                ui_hit = true;
+            }
+            if draw_hoi4_tab(384.0 * s, 118.0 * s, "ФЛОТ / АВИА", self.active_tab == 4, 4) {
+                self.active_tab = if self.active_tab == 4 { 0 } else { 4 };
+                self.build_brush = None;
+                self.rebase_wing_idx = None;
+                ui_hit = true;
+            }
+            // Кнопка «МЕНЮ» (x = 506..572 — чётко до блока часов sw - 262 даже при ширине 840)
+            if 572.0 * s <= right_guard + 6.0 * s {
+                let mx = 506.0 * s;
+                let mw = 66.0 * s;
+                let clicked = tap
+                    .map(|p| p.x >= mx && p.x <= mx + mw && p.y >= tb_y && p.y <= tb_y + tb_h)
+                    .unwrap_or(false);
+                draw_rectangle(mx, tb_y, mw, tb_h, Color::from_rgba(40, 44, 38, 248));
+                draw_rectangle(mx, tb_y, mw, 2.0 * s, Color::from_rgba(168, 138, 72, 235));
+                draw_rectangle_lines(mx, tb_y, mw, tb_h, 1.1 * s, Color::from_rgba(128, 118, 86, 240));
+                for li in 0..3 {
+                    let ly = tb_y + (8.0 + li as f32 * 5.0) * s;
+                    draw_line(mx + 6.0 * s, ly, mx + 15.0 * s, ly, 1.4 * s, GOLD);
+                }
+                draw_txt("МЕНЮ", mx + 20.0 * s, tb_y + 17.5 * s, 10.8 * s, WHITE, font);
+                if clicked {
+                    self.menu_modal = MenuModal::PauseMenu;
+                    self.modal_return_to_pause = false;
+                    self.save_slots = list_save_slots();
+                    ui_hit = true;
+                }
+            }
+
+            // ===== КОМПАКТНАЯ НИЖНЯЯ ПАНЕЛЬ КОМАНДОВАНИЯ HoI4 (СВОРАЧИВАЕМЫЕ ФЕЛЬДМАРШАЛЫ) =====
+            {
+                let cmd_tap = if self.active_tab != 0 || self.sim.peace_conf.is_some() { None } else { tap };
+                let (bar_x, bar_w) = self.commander_bar_rect(sw, s);
+                let bar_r = bar_x + bar_w;
+                let bar_y = sh - 66.0 * s;
+                let bar_h = 58.0 * s;
+
+                draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(16, 20, 26, 240));
+                draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.3 * s, Color::from_rgba(148, 128, 76, 235));
+
+                if ui_button(bar_x + 4.0 * s, bar_y + 4.0 * s, 44.0 * s, 24.0 * s, "+ГЕН", false, s, cmd_tap, font) {
+                    let aid = self.sim.create_army(self.player);
+                    self.selected_army = Some(aid);
+                    self.selected_marshal = None;
+                    self.frontline_mode = false;
+                    ui_hit = true;
+                }
+                if ui_button(bar_x + 4.0 * s, bar_y + 30.0 * s, 44.0 * s, 24.0 * s, "+ФМ", false, s, cmd_tap, font) {
+                    let mid = self.sim.create_marshal(self.player);
+                    self.selected_marshal = Some(mid);
+                    self.selected_army = None;
+                    self.frontline_mode = false;
+                    ui_hit = true;
+                }
+                if ui_button(bar_x + 51.0 * s, bar_y + 4.0 * s, 48.0 * s, 50.0 * s, "АВТО", false, s, cmd_tap, font) {
+                    if let Some(mid) = self.sim.auto_organize_armies(self.player) {
+                        self.selected_marshal = Some(mid);
+                        self.selected_army = None;
+                    }
+                    ui_hit = true;
+                }
+
+                let mut cx = bar_x + 104.0 * s;
+                let card_w = 56.0 * s;
+                let card_h = 50.0 * s;
+
+                let my_marshals: Vec<FieldMarshal> = self
+                    .sim
+                    .marshals
+                    .iter()
+                    .filter(|m| m.owner == self.player)
+                    .cloned()
+                    .collect();
+                let my_armies: Vec<Army> = self
+                    .sim
+                    .armies
+                    .iter()
+                    .filter(|a| a.owner == self.player)
+                    .cloned()
+                    .collect();
+
+                let mut toggle_collapse_mid: Option<u32> = None;
+
+                // Сначала фельдмаршалы + их генералы (если фельдмаршал не свёрнут!)
+                for fm in &my_marshals {
+                    if cx + card_w > bar_r - 2.0 * s {
+                        break;
+                    }
+                    let is_sel = self.selected_marshal == Some(fm.id);
+                    let a_cnt = self.sim.marshal_army_count(fm.id);
+                    let col = Color::from_rgba(fm.color[0], fm.color[1], fm.color[2], 255);
+
+                    // Кнопка сворачивания генералов прямо на карточке фельдмаршала (правый верхний угол)
+                    let col_bx = cx + card_w - 15.0 * s;
+                    let col_by = bar_y + 4.0 * s;
+                    let col_bs = 15.0 * s;
+                    let collapse_clicked = a_cnt > 0
+                        && cmd_tap
+                            .map(|p| p.x >= col_bx && p.x <= col_bx + col_bs && p.y >= col_by && p.y <= col_by + col_bs)
+                            .unwrap_or(false);
+
+                    let card_clicked = !collapse_clicked
+                        && cmd_tap
+                            .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
+                            .unwrap_or(false);
+
+                    draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, true, fm.skill);
+                    draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
+                    draw_txt(&format!("ФМ {}/5", a_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, GOLD, font);
+                    if fm.execute_plan {
+                        draw_rectangle(cx + 2.0 * s, bar_y + 22.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
+                        draw_txt(">", cx + 4.5 * s, bar_y + 31.0 * s, 10.2 * s, WHITE, font);
+                    }
+                    if a_cnt > 0 {
+                        draw_rectangle(col_bx, col_by, col_bs, col_bs, Color::from_rgba(32, 38, 48, 245));
+                        draw_rectangle_lines(col_bx, col_by, col_bs, col_bs, 1.0 * s, GOLD);
+                        draw_txt(if fm.collapsed { "+" } else { "-" }, col_bx + 4.0 * s, col_by + 12.0 * s, 12.0 * s, GOLD, font);
+                    }
+                    draw_rectangle_lines(cx, bar_y + 4.0 * s, card_w, card_h, if is_sel { 2.2 * s } else { 1.4 * s }, GOLD);
+
+                    if collapse_clicked {
+                        toggle_collapse_mid = Some(fm.id);
+                        ui_hit = true;
+                    } else if card_clicked {
+                        if is_sel {
+                            self.selected_marshal = None;
+                            self.frontline_mode = false;
+                        } else {
+                            self.selected_marshal = Some(fm.id);
+                            self.selected_army = None;
+                            self.frontline_mode = false;
+                        }
+                        ui_hit = true;
+                    }
+                    cx += card_w + 4.0 * s;
+
+                    // Генералы этого фельдмаршала (скрываются при сворачивании!)
+                    if !fm.collapsed {
+                        for army in my_armies.iter().filter(|a| a.marshal_id == Some(fm.id)) {
+                            if cx + card_w > bar_r - 2.0 * s {
+                                break;
+                            }
+                            let is_a_sel = self.selected_army == Some(army.id);
+                            let d_cnt = self.sim.army_division_count(army.id);
+                            let acol = Color::from_rgba(army.color[0], army.color[1], army.color[2], 255);
+                            let clicked = cmd_tap
+                                .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
+                                .unwrap_or(false);
+
+                            draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, acol, false, army.skill);
+                            draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, acol);
+                            draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
+                            draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
+                            draw_rectangle(cx + card_w - 14.0 * s, bar_y + card_h - 9.0 * s, 12.0 * s, 11.0 * s, Color::from_rgba(150, 118, 42, 235));
+                            draw_txt("Ф", cx + card_w - 11.5 * s, bar_y + card_h, 9.5 * s, WHITE, font);
+                            if army.execute_plan {
+                                draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
+                                draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
+                            } else if army.frontline_enemy.is_some() {
+                                draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, acol);
+                            }
+                            draw_rectangle_lines(
+                                cx,
+                                bar_y + 4.0 * s,
+                                card_w,
+                                card_h,
+                                if is_a_sel { 2.2 * s } else { 1.1 * s },
+                                if is_a_sel { WHITE } else { acol },
+                            );
+                            if clicked {
+                                if is_a_sel {
+                                    self.selected_army = None;
+                                    self.frontline_mode = false;
+                                } else {
+                                    self.selected_army = Some(army.id);
+                                    self.selected_marshal = None;
+                                    self.frontline_mode = false;
+                                }
+                                ui_hit = true;
+                            }
+                            cx += card_w + 4.0 * s;
+                        }
+                    }
+                }
+
+                // Неприкреплённые генералы
+                for army in my_armies.iter().filter(|a| a.marshal_id.is_none()) {
+                    if cx + card_w > bar_r - 2.0 * s {
+                        break;
+                    }
+                    let is_sel = self.selected_army == Some(army.id);
+                    let d_cnt = self.sim.army_division_count(army.id);
+                    let col = Color::from_rgba(army.color[0], army.color[1], army.color[2], 255);
+                    let clicked = cmd_tap
+                        .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
+                        .unwrap_or(false);
+
+                    draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, false, army.skill);
+                    draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, col);
+                    draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
+                    draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
+                    if army.execute_plan {
+                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
+                        draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
+                    } else if army.frontline_enemy.is_some() {
+                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, col);
+                    }
+                    draw_rectangle_lines(
+                        cx,
+                        bar_y + 4.0 * s,
+                        card_w,
+                        card_h,
+                        if is_sel { 2.2 * s } else { 1.1 * s },
+                        if is_sel { WHITE } else { col },
+                    );
+                    if clicked {
+                        if is_sel {
+                            self.selected_army = None;
+                            self.frontline_mode = false;
+                        } else {
+                            self.selected_army = Some(army.id);
+                            self.selected_marshal = None;
+                            self.frontline_mode = false;
+                        }
+                        ui_hit = true;
+                    }
+                    cx += card_w + 4.0 * s;
+                }
+
+                if let Some(mid) = toggle_collapse_mid {
+                    self.sim.toggle_marshal_collapse(self.player, mid);
+                }
+
+                // Панель приказов над выбранным генералом или фельдмаршалом (компактная!)
+                let cmd_w = self.cmd_bar_width(sw, bar_x, bar_w, s);
+                let cmd_r = bar_x + cmd_w;
+                if let Some(aid) = self.selected_army {
+                    if let Some(army) = self.sim.armies.iter().find(|a| a.id == aid && a.owner == self.player).cloned() {
+                        let oy = bar_y - 38.0 * s;
+                        draw_rectangle(bar_x, oy, cmd_w, 34.0 * s, Color::from_rgba(20, 26, 34, 244));
+                        draw_rectangle_lines(bar_x, oy, cmd_w, 34.0 * s, 1.2 * s, Color::from_rgba(army.color[0], army.color[1], army.color[2], 255));
+
+                        let front_lbl = army
+                            .frontline_enemy
+                            .map(|ec| format!("ФРОНТ:{}", self.sim.countries[ec].tag))
+                            .unwrap_or_else(|| "ФРОНТ".to_string());
+                        let mut ox = bar_x + 4.0 * s;
+                        if ui_button(ox, oy + 4.0 * s, 74.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, cmd_tap, font) {
+                            self.frontline_mode = !self.frontline_mode;
+                            self.order_mode = false;
+                            ui_hit = true;
+                        }
+                        ox += 77.0 * s;
+                        if ui_button(
+                            ox,
+                            oy + 4.0 * s,
+                            64.0 * s,
+                            26.0 * s,
+                            if army.execute_plan { "■ СТОП" } else { "▶ ПЛАН" },
+                            army.execute_plan,
+                            s,
+                            cmd_tap,
+                            font,
+                        ) {
+                            self.sim.toggle_army_plan(self.player, aid);
+                            ui_hit = true;
+                        }
+                        ox += 67.0 * s;
+                        if ui_button(ox, oy + 4.0 * s, 60.0 * s, 26.0 * s, "+СВОБ.", false, s, cmd_tap, font) {
+                            self.sim.assign_unassigned_to_army(self.player, aid);
+                            ui_hit = true;
+                        }
+                        ox += 63.0 * s;
+                        if let Some(spid) = self.selected_prov.filter(|&pid| self.sim.provinces[pid].owner == self.player) {
+                            if ox + 50.0 * s <= cmd_r - 62.0 * s {
+                                if ui_button(ox, oy + 4.0 * s, 50.0 * s, 26.0 * s, "+РЕГ.", false, s, cmd_tap, font) {
+                                    self.sim.assign_province_divs_to_army(self.player, spid, aid);
+                                    ui_hit = true;
+                                }
+                                ox += 53.0 * s;
+                            }
+                        }
+                        let grp_lbl = if army.marshal_id.is_some() { "ИЗ ФМ" } else { "В ФМ" };
+                        if ox + 48.0 * s <= cmd_r - 62.0 * s {
+                            if ui_button(ox, oy + 4.0 * s, 48.0 * s, 26.0 * s, grp_lbl, army.marshal_id.is_some(), s, cmd_tap, font) {
+                                if army.marshal_id.is_some() {
+                                    self.sim.attach_army_to_marshal(self.player, aid, None);
+                                } else {
+                                    let target_fm = self
+                                        .sim
+                                        .marshals
+                                        .iter()
+                                        .find(|m| m.owner == self.player && self.sim.marshal_army_count(m.id) < MAX_MARSHAL_ARMIES)
+                                        .map(|m| m.id)
+                                        .unwrap_or_else(|| self.sim.create_marshal(self.player));
+                                    self.sim.attach_army_to_marshal(self.player, aid, Some(target_fm));
+                                }
+                                ui_hit = true;
+                            }
+                            ox += 51.0 * s;
+                        }
+                        if army.frontline_enemy.is_some() && ox + 50.0 * s <= cmd_r - 62.0 * s {
+                            if ui_button(ox, oy + 4.0 * s, 50.0 * s, 26.0 * s, "СНЯТЬ", false, s, cmd_tap, font) {
+                                self.sim.set_army_frontline(self.player, aid, None, None);
+                                ui_hit = true;
+                            }
+                        }
+                        if ui_danger_button(cmd_r - 58.0 * s, oy + 4.0 * s, 54.0 * s, 26.0 * s, "УДАЛ.", s, cmd_tap, font) {
+                            self.sim.delete_army(self.player, aid);
+                            self.selected_army = None;
+                            self.frontline_mode = false;
+                            ui_hit = true;
+                        }
+                    } else {
+                        self.selected_army = None;
+                    }
+                } else if let Some(mid) = self.selected_marshal {
+                    if let Some(fm) = self.sim.marshals.iter().find(|m| m.id == mid && m.owner == self.player).cloned() {
+                        let oy = bar_y - 38.0 * s;
+                        draw_rectangle(bar_x, oy, cmd_w, 34.0 * s, Color::from_rgba(24, 22, 18, 244));
+                        draw_rectangle_lines(bar_x, oy, cmd_w, 34.0 * s, 1.3 * s, GOLD);
+
+                        let front_lbl = fm
+                            .frontline_enemy
+                            .map(|ec| format!("ФР.ГР:{}", self.sim.countries[ec].tag))
+                            .unwrap_or_else(|| "ФРОНТ ГР.".to_string());
+                        let mut ox = bar_x + 4.0 * s;
+                        if ui_button(ox, oy + 4.0 * s, 80.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, cmd_tap, font) {
+                            self.frontline_mode = !self.frontline_mode;
+                            self.order_mode = false;
+                            ui_hit = true;
+                        }
+                        ox += 83.0 * s;
+                        if ui_button(
+                            ox,
+                            oy + 4.0 * s,
+                            68.0 * s,
+                            26.0 * s,
+                            if fm.execute_plan { "■ СТОП" } else { "▶ ПЛАН" },
+                            fm.execute_plan,
+                            s,
+                            cmd_tap,
+                            font,
+                        ) {
+                            self.sim.toggle_marshal_plan(self.player, mid);
+                            ui_hit = true;
+                        }
+                        ox += 71.0 * s;
+                        if ui_button(
+                            ox,
+                            oy + 4.0 * s,
+                            74.0 * s,
+                            26.0 * s,
+                            if fm.collapsed { "РАЗВЕРН." } else { "СВЕРНУТЬ" },
+                            fm.collapsed,
+                            s,
+                            cmd_tap,
+                            font,
+                        ) {
+                            self.sim.toggle_marshal_collapse(self.player, mid);
+                            ui_hit = true;
+                        }
+                        ox += 77.0 * s;
+                        if fm.frontline_enemy.is_some() && ox + 50.0 * s <= cmd_r - 62.0 * s {
+                            if ui_button(ox, oy + 4.0 * s, 50.0 * s, 26.0 * s, "СНЯТЬ", false, s, cmd_tap, font) {
+                                self.sim.set_marshal_frontline(self.player, mid, None, None);
+                                ui_hit = true;
+                            }
+                        }
+                        if ui_danger_button(cmd_r - 58.0 * s, oy + 4.0 * s, 54.0 * s, 26.0 * s, "УДАЛ.", s, cmd_tap, font) {
+                            self.sim.delete_marshal(self.player, mid);
+                            self.selected_marshal = None;
+                            self.frontline_mode = false;
+                            ui_hit = true;
+                        }
+                    } else {
+                        self.selected_marshal = None;
+                    }
+                }
+            }
+
+            // ===== ВКЛАДКА 1: СТРОИТЕЛЬСТВО =====
+            if self.active_tab == 1 {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = 432.0 * s;
+                let dh = 382.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 245));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+
+                let cg = self.sim.consumer_goods_civ(self.player);
+                let avail = self.sim.available_civ(self.player);
+                draw_txt("СТРОИТЕЛЬСТВО", dx + 10.0 * s, dy + 20.0 * s, 15.5 * s, GOLD, font);
+                if ui_button(dx + dw - 34.0 * s, dy + 5.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    self.build_brush = None;
+                    ui_hit = true;
+                }
+
+                draw_txt(
+                    &format!("Гражд.: {}  |  Ширпотреб: {}  |  На стройку: {}", civ_f, cg, avail),
+                    dx + 10.0 * s,
+                    dy + 38.0 * s,
+                    12.5 * s,
+                    LIGHTGRAY,
+                    font,
+                );
+
+                let kinds = [
+                    (BuildKind::CivFactory, "Фабр."),
+                    (BuildKind::MilFactory, "Воен."),
+                    (BuildKind::Dockyard, "Верфь"),
+                    (BuildKind::Infrastructure, "Инфр."),
+                    (BuildKind::Airbase, "Аэро"),
+                    (BuildKind::Fort, "Бунк."),
+                ];
+                for (k_i, (kind, label_s)) in kinds.iter().enumerate() {
+                    let bx = dx + 6.0 * s + k_i as f32 * 70.5 * s;
+                    let by = dy + 45.0 * s;
+                    let bw = 67.5 * s;
+                    let bh = 44.0 * s;
+                    let is_act = self.build_brush == Some(*kind);
+                    let accent = build_kind_color(*kind);
+                    let clicked = tap
+                        .map(|p| p.x >= bx && p.x <= bx + bw && p.y >= by && p.y <= by + bh)
+                        .unwrap_or(false);
+                    let bg = if is_act {
+                        Color::from_rgba(52, 64, 78, 250)
+                    } else {
+                        Color::from_rgba(30, 36, 46, 245)
+                    };
+                    draw_rectangle(bx, by, bw, bh, bg);
+                    draw_rectangle(bx, by, bw, 3.0 * s, accent);
+                    draw_rectangle_lines(bx, by, bw, bh, if is_act { 2.0 * s } else { 1.0 * s }, if is_act { accent } else { GRAY });
+                    draw_build_icon(*kind, bx + bw * 0.5, by + 18.0 * s, 20.0 * s);
+                    draw_txt(label_s, bx + 14.0 * s, by + 40.0 * s, 11.0 * s, WHITE, font);
+
+                    if clicked {
+                        self.build_brush = if is_act { None } else { Some(*kind) };
+                        ui_hit = true;
+                    }
+                }
+
+                if let Some(bk) = self.build_brush {
+                    let accent = build_kind_color(bk);
+                    let hint = if bk == BuildKind::Dockyard {
+                        "Военная верфь — только в регионах с выходом к морю"
+                    } else {
+                        "Кликайте по своим провинциям на карте для постройки"
+                    };
+                    draw_rectangle(dx + 8.0 * s, dy + 94.0 * s, dw - 16.0 * s, 22.0 * s, Color::from_rgba(24, 34, 44, 245));
+                    draw_rectangle(dx + 8.0 * s, dy + 94.0 * s, 4.0 * s, 22.0 * s, accent);
+                    draw_txt(
+                        &format!("{}: {}", bk.short_label(), hint),
+                        dx + 16.0 * s,
+                        dy + 109.0 * s,
+                        11.3 * s,
+                        accent,
+                        font,
+                    );
+                } else {
+                    draw_txt(
+                        "Выберите значок постройки выше и кликайте по карте",
+                        dx + 10.0 * s,
+                        dy + 109.0 * s,
+                        11.8 * s,
+                        GRAY,
+                        font,
+                    );
+                }
+
+                let q_len = self.sim.countries[self.player].build_queue.len();
+                let visible = 4usize;
+                if self.queue_scroll > q_len.saturating_sub(visible) {
+                    self.queue_scroll = q_len.saturating_sub(visible);
+                }
+
+                draw_line(dx + 8.0 * s, dy + 121.0 * s, dx + dw - 8.0 * s, dy + 121.0 * s, 1.0 * s, DARKGRAY);
+                draw_txt(
+                    &format!("ОЧЕРЕДЬ ({}/{})", q_len, MAX_BUILD_QUEUE),
+                    dx + 10.0 * s,
+                    dy + 135.0 * s,
+                    12.5 * s,
+                    GOLD,
+                    font,
+                );
+                if q_len > visible {
+                    if ui_button(dx + dw - 134.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, "<<", false, s, tap, font) {
+                        self.queue_scroll = self.queue_scroll.saturating_sub(4);
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + dw - 102.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, " ^", false, s, tap, font) {
+                        self.queue_scroll = self.queue_scroll.saturating_sub(1);
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + dw - 70.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, " v", false, s, tap, font) {
+                        if self.queue_scroll + visible < q_len {
+                            self.queue_scroll += 1;
+                        }
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + dw - 38.0 * s, dy + 123.0 * s, 28.0 * s, 18.0 * s, ">>", false, s, tap, font) {
+                        self.queue_scroll = (self.queue_scroll + 4).min(q_len.saturating_sub(visible));
+                        ui_hit = true;
+                    }
+                }
+
+                if q_len == 0 {
+                    draw_txt("Очередь пуста — фабрики простаивают.", dx + 10.0 * s, dy + 164.0 * s, 13.0 * s, GRAY, font);
+                } else {
+                    let mut used_vec = Vec::with_capacity(q_len);
+                    let mut rem_civ = avail;
+                    for _ in 0..q_len {
+                        let u = rem_civ.min(15);
+                        rem_civ = rem_civ.saturating_sub(u);
+                        used_vec.push(u);
+                    }
+
+                    let mut count_cmd: Option<(usize, i32)> = None;
+                    let mut move_cmd: Option<(usize, i32)> = None;
+                    let mut cancel_idx: Option<usize> = None;
+
+                    let end = (self.queue_scroll + visible).min(q_len);
+                    for (row_i, idx) in (self.queue_scroll..end).enumerate() {
+                        let order = &self.sim.countries[self.player].build_queue[idx];
+                        let used = used_vec[idx];
+                        let pct = (order.progress / order.cost * 100.0).clamp(0.0, 100.0);
+                        let days_txt = match self.sim.estimate_build_days(order, used) {
+                            Some(d) => format!("~{} дн.", d),
+                            None => "Ждёт фаб.".to_string(),
+                        };
+                        let pname = short_name(self.sim.provinces[order.province].name, 20);
+                        let rx0 = dx + 6.0 * s;
+                        let rw = dw - 12.0 * s;
+                        let ry = dy + 144.0 * s + row_i as f32 * 56.0 * s;
+
+                        draw_rectangle(rx0, ry, rw, 52.0 * s, Color::from_rgba(26, 32, 42, 235));
+                        draw_rectangle_lines(rx0, ry, rw, 52.0 * s, 1.0 * s, Color::from_rgba(70, 78, 92, 255));
+
+                        let ibx = rx0 + 4.0 * s;
+                        let iby = ry + 6.0 * s;
+                        draw_rectangle(ibx, iby, 34.0 * s, 40.0 * s, Color::from_rgba(16, 20, 26, 255));
+                        draw_rectangle_lines(ibx, iby, 34.0 * s, 40.0 * s, 1.0 * s, build_kind_color(order.kind));
+                        draw_build_icon(order.kind, ibx + 16.0 * s, iby + 18.0 * s, 23.0 * s);
+                        let cnt_s = format!("{}", order.count);
+                        let badge_w = if order.count >= 10 { 19.0 * s } else { 14.0 * s };
+                        draw_rectangle(ibx + 34.0 * s - badge_w, iby + 25.0 * s, badge_w, 15.0 * s, Color::from_rgba(10, 12, 16, 235));
+                        draw_txt(&cnt_s, ibx + 36.0 * s - badge_w, iby + 37.0 * s, 12.5 * s, WHITE, font);
+
+                        let pmx = rx0 + 41.0 * s;
+                        if ui_button(pmx, ry + 5.0 * s, 20.0 * s, 20.0 * s, "+", false, s, tap, font) {
+                            count_cmd = Some((idx, 1));
+                            ui_hit = true;
+                        }
+                        if ui_button(pmx, ry + 27.0 * s, 20.0 * s, 20.0 * s, "-", false, s, tap, font) {
+                            count_cmd = Some((idx, -1));
+                            ui_hit = true;
+                        }
+
+                        let mx = rx0 + 66.0 * s;
+                        draw_txt(&format!("{}. {}", idx + 1, pname), mx, ry + 15.0 * s, 11.8 * s, WHITE, font);
+                        draw_txt(
+                            &days_txt,
+                            mx + 198.0 * s,
+                            ry + 15.0 * s,
+                            11.2 * s,
+                            if used > 0 { Color::from_rgba(145, 240, 155, 255) } else { ORANGE },
+                            font,
+                        );
+
+                        for slot in 0..15u32 {
+                            let sx = mx + slot as f32 * 11.5 * s;
+                            let sy = ry + 20.0 * s;
+                            let col = if slot < used {
+                                Color::from_rgba(244, 158, 42, 255)
+                            } else {
+                                Color::from_rgba(45, 52, 64, 255)
+                            };
+                            draw_rectangle(sx, sy, 9.0 * s, 10.5 * s, col);
+                        }
+                        draw_txt(&format!("{}/15", used), mx + 178.0 * s, ry + 29.5 * s, 11.2 * s, GOLD, font);
+
+                        draw_rectangle(mx, ry + 36.0 * s, 254.0 * s, 11.0 * s, Color::from_rgba(38, 44, 54, 255));
+                        draw_rectangle(mx, ry + 36.0 * s, 254.0 * s * (pct / 100.0), 11.0 * s, Color::from_rgba(78, 175, 96, 255));
+                        draw_txt(&format!("{:.0}%", pct), mx + 226.0 * s, ry + 45.5 * s, 10.5 * s, WHITE, font);
+
+                        if ui_button(rx0 + 332.0 * s, ry + 6.0 * s, 26.0 * s, 40.0 * s, "^", false, s, tap, font) {
+                            move_cmd = Some((idx, -1));
+                            ui_hit = true;
+                        }
+                        if ui_button(rx0 + 361.0 * s, ry + 6.0 * s, 26.0 * s, 40.0 * s, "v", false, s, tap, font) {
+                            move_cmd = Some((idx, 1));
+                            ui_hit = true;
+                        }
+                        if ui_button(rx0 + 390.0 * s, ry + 6.0 * s, 26.0 * s, 40.0 * s, "X", false, s, tap, font) {
+                            cancel_idx = Some(idx);
+                            ui_hit = true;
+                        }
+                    }
+
+                    if let Some((ci, dlt)) = count_cmd {
+                        self.sim.adjust_building_count(self.player, ci, dlt);
+                    }
+                    if let Some((mi, dlt)) = move_cmd {
+                        self.sim.move_building(self.player, mi, dlt);
+                    }
+                    if let Some(ci) = cancel_idx {
+                        self.sim.cancel_building(self.player, ci);
+                    }
+                }
+            }
+            // ===== ВКЛАДКА 2: ПРОИЗВОДСТВО / ЗАВОДЫ =====
+            else if self.active_tab == 2 && self.sim.peace_conf.is_none() {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = 420.0 * s;
+                let dh = 364.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 245));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+
+                let free_m = self.sim.free_mil(self.player);
+                let assigned_m = self.sim.assigned_mil(self.player);
+                let c = &self.sim.countries[self.player];
+                let lr = c.line_rifles;
+                let la = c.line_artillery;
+                let ls = c.line_support;
+                let lp = c.line_planes;
+                let er = c.eff_rifles;
+                let ea = c.eff_artillery;
+                let es = c.eff_support;
+                let ep = c.eff_planes;
+                let sr = c.rifles;
+                let sa = c.artillery;
+                let ss = c.support;
+                let sp_stock = c.planes;
+
+                draw_txt("ВОЕННОЕ ПРОИЗВОДСТВО", dx + 10.0 * s, dy + 20.0 * s, 15.5 * s, GOLD, font);
+                if ui_button(dx + dw - 34.0 * s, dy + 5.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    ui_hit = true;
+                }
+
+                let free_col = if free_m > 0 { Color::from_rgba(110, 245, 130, 255) } else { LIGHTGRAY };
+                draw_txt(
+                    &format!("Воен. заводы: работает {} из {}  |  Свободно: {}", assigned_m, mil_f, free_m),
+                    dx + 10.0 * s,
+                    dy + 38.0 * s,
+                    12.8 * s,
+                    free_col,
+                    font,
+                );
+
+                let rows: [(u8, &str, u32, f32, f32, f32); 4] = [
+                    (0, "Винтовки", lr, er, lr as f32 * 4.5 * er, sr),
+                    (1, "Артиллерия", la, ea, la as f32 * 0.85 * ea, sa),
+                    (2, "Поддержка", ls, es, ls as f32 * 1.4 * es, ss),
+                    (3, "Аэропланы", lp, ep, lp as f32 * 0.45 * ep, sp_stock),
+                ];
+
+                let mut adj_cmd: Option<(u8, i32)> = None;
+                for (idx, (line_id, name, assigned, eff, daily, stock)) in rows.iter().enumerate() {
+                    let ry = dy + 48.0 * s + idx as f32 * 76.0 * s;
+                    draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 70.0 * s, Color::from_rgba(26, 32, 42, 240));
+                    draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 70.0 * s, 1.0 * s, Color::from_rgba(74, 84, 100, 255));
+
+                    draw_rectangle(dx + 14.0 * s, ry + 5.0 * s, 28.0 * s, 28.0 * s, Color::from_rgba(18, 22, 28, 255));
+                    draw_equip_icon(*line_id, dx + 28.0 * s, ry + 19.0 * s, 22.0 * s);
+
+                    draw_txt(name, dx + 48.0 * s, ry + 16.0 * s, 13.0 * s, WHITE, font);
+                    draw_txt(
+                        &format!("+{:.1}/д  |  Склад: {:.0}", daily, stock),
+                        dx + 252.0 * s,
+                        ry + 16.0 * s,
+                        11.8 * s,
+                        if *stock >= 20.0 { Color::from_rgba(140, 240, 150, 255) } else { ORANGE },
+                        font,
+                    );
+
+                    draw_txt(&format!("Эфф: {:.0}%", eff * 100.0), dx + 48.0 * s, ry + 32.0 * s, 11.0 * s, LIGHTGRAY, font);
+                    draw_rectangle(dx + 112.0 * s, ry + 24.0 * s, 140.0 * s, 9.0 * s, Color::from_rgba(38, 44, 54, 255));
+                    let eff_col = if *eff >= 0.75 {
+                        Color::from_rgba(85, 205, 105, 255)
+                    } else {
+                        Color::from_rgba(215, 175, 55, 255)
+                    };
+                    draw_rectangle(dx + 112.0 * s, ry + 24.0 * s, 140.0 * s * eff.clamp(0.0, 1.0), 9.0 * s, eff_col);
+
+                    let shown_slots = (*assigned).min(15);
+                    for slot in 0..15u32 {
+                        let sx = dx + 14.0 * s + slot as f32 * 13.5 * s;
+                        let sy = ry + 41.0 * s;
+                        let col = if slot < shown_slots {
+                            Color::from_rgba(84, 198, 96, 255)
+                        } else {
+                            Color::from_rgba(45, 52, 64, 255)
+                        };
+                        draw_rectangle(sx, sy, 11.0 * s, 16.0 * s, col);
+                    }
+                    if *assigned > 15 {
+                        draw_txt(&format!("+{}", assigned - 15), dx + 220.0 * s, ry + 54.0 * s, 11.8 * s, GOLD, font);
+                    } else {
+                        draw_txt(&format!("{} зав.", assigned), dx + 220.0 * s, ry + 54.0 * s, 11.5 * s, GOLD, font);
+                    }
+
+                    if ui_button(dx + 272.0 * s, ry + 37.0 * s, 30.0 * s, 25.0 * s, "-5", false, s, tap, font) {
+                        adj_cmd = Some((*line_id, -5));
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + 305.0 * s, ry + 37.0 * s, 30.0 * s, 25.0 * s, " -", false, s, tap, font) {
+                        adj_cmd = Some((*line_id, -1));
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + 338.0 * s, ry + 37.0 * s, 30.0 * s, 25.0 * s, " +", false, s, tap, font) {
+                        adj_cmd = Some((*line_id, 1));
+                        ui_hit = true;
+                    }
+                    if ui_button(dx + 371.0 * s, ry + 37.0 * s, 32.0 * s, 25.0 * s, "+5", false, s, tap, font) {
+                        adj_cmd = Some((*line_id, 5));
+                        ui_hit = true;
+                    }
+                }
+                if let Some((lid, dlt)) = adj_cmd {
+                    self.sim.adjust_prod_line(self.player, lid, dlt);
+                }
+            }
+            // ===== ВКЛАДКА 3: АРМИЯ И КОНСТРУКТОР ШАБЛОНОВ HoI4 (КАСКИ, ПОЛКИ, ШИРИНА ФРОНТА) =====
+            else if self.active_tab == 3 && self.sim.peace_conf.is_none() {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = if self.army_subtab == 0 && self.editing_tpl { 548.0 * s } else { 434.0 * s };
+                let dh = 384.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 246));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+
+                let axp = self.sim.countries[self.player].army_xp;
+                let (occ_cnt, occ_res, occ_comp, occ_gar) = self.sim.country_occupation_stats(self.player);
+                draw_txt("АРМИЯ И ОККУПАЦИЯ", dx + 10.0 * s, dy + 19.0 * s, 14.2 * s, GOLD, font);
+                if ui_button(
+                    dx + 162.0 * s,
+                    dy + 4.0 * s,
+                    90.0 * s,
+                    22.0 * s,
+                    "ДИВИЗИИ",
+                    self.army_subtab == 0,
+                    s,
+                    tap,
+                    font,
+                ) {
+                    self.army_subtab = 0;
+                    ui_hit = true;
+                }
+                let occ_btn_lbl = if occ_cnt > 0 {
+                    format!("ГАРНИЗОН ({})", occ_cnt)
+                } else {
+                    "ГАРНИЗОН".to_string()
+                };
+                if ui_button(
+                    dx + 256.0 * s,
+                    dy + 4.0 * s,
+                    108.0 * s,
+                    22.0 * s,
+                    &occ_btn_lbl,
+                    self.army_subtab == 1,
+                    s,
+                    tap,
+                    font,
+                ) {
+                    self.army_subtab = 1;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+                if dw > 460.0 * s {
+                    draw_txt(
+                        &format!("Опыт: {:.1}", axp),
+                        dx + dw - 118.0 * s,
+                        dy + 19.0 * s,
+                        12.5 * s,
+                        Color::from_rgba(120, 235, 145, 255),
+                        font,
+                    );
+                }
+                if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+
+                if self.army_subtab == 1 {
+                    // ===== ОККУПИРОВАННЫЕ ТЕРРИТОРИИ, СОПРОТИВЛЕНИЕ, ПОДЧИНЕНИЕ И ГАРНИЗОН =====
+                    let cur_law = self.sim.countries[self.player].occupation_law;
+                    draw_txt("ЗАКОН ОККУПАЦИИ (ГАРНИЗОНЫ HoI4)", dx + 10.0 * s, dy + 42.0 * s, 12.0 * s, GOLD, font);
+                    let laws = OccupationLaw::all();
+                    for (li, law) in laws.iter().enumerate() {
+                        let col_i = li % 3;
+                        let row_i = li / 3;
+                        let lx = dx + 8.0 * s + col_i as f32 * 140.0 * s;
+                        let ly = dy + 48.0 * s + row_i as f32 * 28.0 * s;
+                        if ui_button(lx, ly, 136.0 * s, 24.0 * s, law.label(), cur_law == *law, s, tap, font) {
+                            self.sim.set_occupation_law(self.player, *law);
+                            ui_hit = true;
+                        }
+                    }
+                    draw_txt(
+                        &format!(
+                            "Закон: {} | Гарн: x{:.2} | Подавл: -{:.0}% | Подч: +{:.2}/д",
+                            cur_law.label(),
+                            cur_law.garrison_mult(),
+                            cur_law.resistance_reduction(),
+                            cur_law.compliance_gain()
+                        ),
+                        dx + 10.0 * s,
+                        dy + 118.0 * s,
+                        11.0 * s,
+                        Color::from_rgba(130, 225, 245, 255),
+                        font,
+                    );
+                    draw_line(dx + 8.0 * s, dy + 126.0 * s, dx + dw - 8.0 * s, dy + 126.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt(
+                        &format!(
+                            "Ненац. регионов: {} | Ср. сопр: {:.0}% | Ср. подч: {:.0}% | Гарн: {:.0}%",
+                            occ_cnt,
+                            occ_res,
+                            occ_comp,
+                            occ_gar * 100.0
+                        ),
+                        dx + 10.0 * s,
+                        dy + 142.0 * s,
+                        11.5 * s,
+                        if occ_res >= 40.0 { ORANGE } else { WHITE },
+                        font,
+                    );
+
+                    let mut occ_list: Vec<(usize, String, f32, f32, f32)> = self
+                        .sim
+                        .provinces
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| p.owner == self.player && !p.is_core(self.player))
+                        .map(|(pid, p)| (pid, short_name(p.name, 18), p.resistance, p.compliance, p.garrison_fill))
+                        .collect();
+                    occ_list.sort_by(|a, b| {
+                        let a_ready = a.3 >= 80.0 && a.2 <= 20.0;
+                        let b_ready = b.3 >= 80.0 && b.2 <= 20.0;
+                        b_ready
+                            .cmp(&a_ready)
+                            .then_with(|| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal))
+                    });
+
+                    if occ_list.is_empty() {
+                        draw_txt("Все ваши регионы являются национальными территориями.", dx + 10.0 * s, dy + 174.0 * s, 12.0 * s, Color::from_rgba(120, 235, 145, 255), font);
+                        draw_txt("После захвата чужих регионов здесь появятся их гарнизоны,", dx + 10.0 * s, dy + 194.0 * s, 11.4 * s, LIGHTGRAY, font);
+                        draw_txt("уровень сопротивления и шкала подчинения.", dx + 10.0 * s, dy + 210.0 * s, 11.4 * s, LIGHTGRAY, font);
+                    } else {
+                        let mut integ_pid: Option<usize> = None;
+                        for (row_i, (pid, pname, res, comp, gfill)) in occ_list.iter().take(4).enumerate() {
+                            let ry = dy + 152.0 * s + row_i as f32 * 54.0 * s;
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 49.0 * s, Color::from_rgba(26, 32, 42, 238));
+                            draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 49.0 * s, 1.0 * s, Color::from_rgba(78, 86, 100, 255));
+                            draw_txt(pname, dx + 14.0 * s, ry + 15.0 * s, 12.0 * s, WHITE, font);
+                            draw_txt(
+                                &format!("Гарн: {:.0}%", gfill * 100.0),
+                                dx + 210.0 * s,
+                                ry + 15.0 * s,
+                                11.2 * s,
+                                if *gfill >= 0.85 { Color::from_rgba(120, 235, 145, 255) } else { ORANGE },
+                                font,
+                            );
+
+                            // Полосы сопротивления (красная) и подчинения (голубая)
+                            draw_txt(&format!("Сопр: {:.0}%", res), dx + 14.0 * s, ry + 31.0 * s, 10.5 * s, Color::from_rgba(245, 120, 110, 255), font);
+                            draw_rectangle(dx + 84.0 * s, ry + 23.0 * s, 110.0 * s, 8.0 * s, Color::from_rgba(40, 44, 52, 255));
+                            draw_rectangle(dx + 84.0 * s, ry + 23.0 * s, 110.0 * s * (res / 100.0).clamp(0.0, 1.0), 8.0 * s, Color::from_rgba(225, 72, 68, 255));
+
+                            draw_txt(&format!("Подч: {:.0}%", comp), dx + 14.0 * s, ry + 44.0 * s, 10.5 * s, Color::from_rgba(105, 220, 245, 255), font);
+                            draw_rectangle(dx + 84.0 * s, ry + 36.0 * s, 110.0 * s, 8.0 * s, Color::from_rgba(40, 44, 52, 255));
+                            draw_rectangle(dx + 84.0 * s, ry + 36.0 * s, 110.0 * s * (comp / 100.0).clamp(0.0, 1.0), 8.0 * s, Color::from_rgba(68, 200, 238, 255));
+
+                            let can_core = *comp >= 80.0 && *res <= 20.0;
+                            if ui_button(
+                                dx + 292.0 * s,
+                                ry + 10.0 * s,
+                                126.0 * s,
+                                28.0 * s,
+                                if can_core { "НАЦИОН. (50 ПВ)" } else { "НУЖНО 80% ПОДЧ." },
+                                can_core,
+                                s,
+                                tap,
+                                font,
+                            ) {
+                                integ_pid = Some(*pid);
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(ipid) = integ_pid {
+                            self.sim.integrate_province(self.player, ipid);
+                        }
+                    }
+                } else {
+                // Полоса выбора шаблонов + кнопка "+ НОВЫЙ (10)"
+                let tpl_count = self.sim.countries[self.player].templates.len();
+                if self.selected_tpl >= tpl_count {
+                    self.selected_tpl = 0;
+                }
+                let tab_w = ((dw - 96.0 * s) / tpl_count.max(1) as f32).min(126.0 * s);
+                for ti in 0..tpl_count {
+                    let tname = short_name(&self.sim.countries[self.player].templates[ti].name, 12);
+                    let bx = dx + 8.0 * s + ti as f32 * (tab_w + 4.0 * s);
+                    if ui_button(bx, dy + 28.0 * s, tab_w, 25.0 * s, &tname, self.selected_tpl == ti, s, tap, font) {
+                        self.selected_tpl = ti;
+                        ui_hit = true;
+                    }
+                }
+                if ui_button(dx + dw - 84.0 * s, dy + 28.0 * s, 76.0 * s, 25.0 * s, "+ НОВЫЙ", false, s, tap, font) {
+                    if let Some(new_i) = self.sim.create_new_template(self.player) {
+                        self.selected_tpl = new_i;
+                        self.editing_tpl = true;
+                    }
+                    ui_hit = true;
+                }
+
+                if self.editing_tpl {
+                    // ===== ПОЛНЫЙ РЕДАКТОР ШАБЛОНА HoI4 (СЕТКА 4x4 + ПОДДЕРЖКА + ХАРАКТЕРИСТИКИ) =====
+                    let palette: [(DesignerBrush, &str); 9] = [
+                        (DesignerBrush::Bat(BattalionKind::Infantry), "Каска"),
+                        (DesignerBrush::Bat(BattalionKind::Cavalry), "Кав."),
+                        (DesignerBrush::Bat(BattalionKind::Artillery), "Пушка"),
+                        (DesignerBrush::Bat(BattalionKind::ArmoredCar), "Броня"),
+                        (DesignerBrush::Sup(SupportKind::Engineers), "Сап."),
+                        (DesignerBrush::Sup(SupportKind::Recon), "Разв."),
+                        (DesignerBrush::Sup(SupportKind::FieldHospital), "Госп."),
+                        (DesignerBrush::Sup(SupportKind::Logistics), "Снаб."),
+                        (DesignerBrush::Erase, "Убрать"),
+                    ];
+                    let pw = (dw - 16.0 * s) / 9.0;
+                    for (pi, (br, blbl)) in palette.iter().enumerate() {
+                        let bx = dx + 8.0 * s + pi as f32 * pw;
+                        let by = dy + 58.0 * s;
+                        let bw = pw - 2.5 * s;
+                        let bh = 38.0 * s;
+                        let is_sel = self.designer_brush == *br;
+                        let clicked = tap
+                            .map(|p| p.x >= bx && p.x <= bx + bw && p.y >= by && p.y <= by + bh)
+                            .unwrap_or(false);
+                        let bg = if is_sel {
+                            Color::from_rgba(68, 92, 62, 250)
+                        } else {
+                            Color::from_rgba(30, 36, 46, 245)
+                        };
+                        draw_rectangle(bx, by, bw, bh, bg);
+                        draw_rectangle_lines(bx, by, bw, bh, if is_sel { 1.8 * s } else { 1.0 * s }, if is_sel { GOLD } else { GRAY });
+                        match *br {
+                            DesignerBrush::Bat(bk) => draw_bat_icon(bk, bx + bw * 0.5, by + 14.0 * s, 17.0 * s),
+                            DesignerBrush::Sup(sk) => draw_sup_icon(sk, bx + bw * 0.5, by + 14.0 * s, 17.0 * s),
+                            DesignerBrush::Erase => {
+                                draw_txt(" X", bx + bw * 0.28, by + 18.0 * s, 14.0 * s, RED, font);
+                            }
+                        }
+                        draw_txt(blbl, bx + 5.0 * s, by + 34.0 * s, 10.0 * s, WHITE, font);
+                        if clicked {
+                            self.designer_brush = *br;
+                            ui_hit = true;
+                        }
+                    }
+
+                    // Левая колонка: 4 слота рот поддержки
+                    let tpl_snap = self.sim.countries[self.player].templates[self.selected_tpl].clone();
+                    draw_txt("ПОДД.", dx + 14.0 * s, dy + 111.0 * s, 10.5 * s, GOLD, font);
+                    let mut sup_click: Option<usize> = None;
+                    for si in 0..4usize {
+                        let sx = dx + 10.0 * s;
+                        let sy = dy + 116.0 * s + si as f32 * 48.0 * s;
+                        let sw_box = 54.0 * s;
+                        let sh_box = 44.0 * s;
+                        let clicked = tap
+                            .map(|p| p.x >= sx && p.x <= sx + sw_box && p.y >= sy && p.y <= sy + sh_box)
+                            .unwrap_or(false);
+                        draw_rectangle(sx, sy, sw_box, sh_box, Color::from_rgba(26, 34, 44, 240));
+                        draw_rectangle_lines(sx, sy, sw_box, sh_box, 1.1 * s, Color::from_rgba(92, 132, 168, 255));
+                        if let Some(sk) = tpl_snap.support[si] {
+                            draw_sup_icon(sk, sx + sw_box * 0.5, sy + 17.0 * s, 19.0 * s);
+                            draw_txt(sk.short_label(), sx + 12.0 * s, sy + 39.0 * s, 10.0 * s, WHITE, font);
+                        } else {
+                            draw_txt("+", sx + 21.0 * s, sy + 27.0 * s, 16.0 * s, GRAY, font);
+                        }
+                        if clicked {
+                            sup_click = Some(si);
+                            ui_hit = true;
+                        }
+                    }
+
+                    // Центральная сетка 4x4: боевые полки
+                    draw_txt("БОЕВЫЕ БАТАЛЬОНЫ (4x4) — НАЖМИТЕ НА ЯЧЕЙКУ", dx + 74.0 * s, dy + 111.0 * s, 10.5 * s, GOLD, font);
+                    let mut grid_click: Option<usize> = None;
+                    for gi in 0..16usize {
+                        let col_i = gi % 4;
+                        let row_i = gi / 4;
+                        let gx = dx + 74.0 * s + col_i as f32 * 64.0 * s;
+                        let gy = dy + 116.0 * s + row_i as f32 * 48.0 * s;
+                        let gw_box = 60.0 * s;
+                        let gh_box = 44.0 * s;
+                        let clicked = tap
+                            .map(|p| p.x >= gx && p.x <= gx + gw_box && p.y >= gy && p.y <= gy + gh_box)
+                            .unwrap_or(false);
+                        let filled = tpl_snap.grid[gi].is_some();
+                        draw_rectangle(
+                            gx,
+                            gy,
+                            gw_box,
+                            gh_box,
+                            if filled { Color::from_rgba(32, 42, 36, 245) } else { Color::from_rgba(24, 28, 36, 220) },
+                        );
+                        draw_rectangle_lines(
+                            gx,
+                            gy,
+                            gw_box,
+                            gh_box,
+                            1.1 * s,
+                            if filled { Color::from_rgba(120, 175, 115, 255) } else { Color::from_rgba(65, 72, 85, 255) },
+                        );
+                        if let Some(bk) = tpl_snap.grid[gi] {
+                            draw_bat_icon(bk, gx + gw_box * 0.5, gy + 16.0 * s, 21.0 * s);
+                            draw_txt(
+                                &format!("{} ш.{}", bk.short_label(), bk.width()),
+                                gx + 7.0 * s,
+                                gy + 39.0 * s,
+                                9.8 * s,
+                                WHITE,
+                                font,
+                            );
+                        } else {
+                            draw_txt("+", gx + 24.0 * s, gy + 27.0 * s, 16.0 * s, DARKGRAY, font);
+                        }
+                        if clicked {
+                            grid_click = Some(gi);
+                            ui_hit = true;
+                        }
+                    }
+
+                    if let Some(si) = sup_click {
+                        match self.designer_brush {
+                            DesignerBrush::Sup(sk) => {
+                                self.sim.set_template_support_slot(self.player, self.selected_tpl, si, Some(sk));
+                            }
+                            DesignerBrush::Erase => {
+                                self.sim.set_template_support_slot(self.player, self.selected_tpl, si, None);
+                            }
+                            DesignerBrush::Bat(_) => {
+                                self.sim.push_log("Слева слоты рот поддержки (Сапёры, Разведка, Госпиталь, Снабжение)!".to_string());
+                            }
+                        }
+                    }
+                    if let Some(gi) = grid_click {
+                        match self.designer_brush {
+                            DesignerBrush::Bat(bk) => {
+                                self.sim.set_template_grid_slot(self.player, self.selected_tpl, gi, Some(bk));
+                            }
+                            DesignerBrush::Erase => {
+                                self.sim.set_template_grid_slot(self.player, self.selected_tpl, gi, None);
+                            }
+                            DesignerBrush::Sup(_) => {
+                                self.sim.push_log("Роты поддержки ставятся в левую колонку!".to_string());
+                            }
+                        }
+                    }
+
+                    // Правая панель характеристик шаблона
+                    let t_now = &self.sim.countries[self.player].templates[self.selected_tpl];
+                    let sx0 = dx + 336.0 * s;
+                    let sy0 = dy + 104.0 * s;
+                    let sw0 = dw - 344.0 * s;
+                    draw_rectangle(sx0, sy0, sw0, 204.0 * s, Color::from_rgba(24, 30, 40, 240));
+                    draw_rectangle_lines(sx0, sy0, sw0, 204.0 * s, 1.0 * s, GRAY);
+
+                    draw_txt(
+                        &format!("Ширина фронта: {}", t_now.combat_width),
+                        sx0 + 8.0 * s,
+                        sy0 + 20.0 * s,
+                        13.0 * s,
+                        Color::from_rgba(95, 225, 245, 255),
+                        font,
+                    );
+                    draw_txt(&format!("Организация: {:.0}", t_now.max_org), sx0 + 8.0 * s, sy0 + 40.0 * s, 12.0 * s, WHITE, font);
+                    draw_txt(&format!("Мягк. атака: {:.1}", t_now.soft_attack), sx0 + 8.0 * s, sy0 + 58.0 * s, 12.0 * s, Color::from_rgba(245, 190, 95, 255), font);
+                    draw_txt(&format!("Защита: {:.1}", t_now.defense), sx0 + 8.0 * s, sy0 + 76.0 * s, 12.0 * s, Color::from_rgba(130, 235, 150, 255), font);
+                    draw_txt(&format!("Прорыв: {:.1}", t_now.breakthrough), sx0 + 8.0 * s, sy0 + 94.0 * s, 12.0 * s, LIGHTGRAY, font);
+                    draw_txt(&format!("Скорость: {:.1} км/ч", t_now.speed), sx0 + 8.0 * s, sy0 + 112.0 * s, 12.0 * s, LIGHTGRAY, font);
+
+                    draw_line(sx0 + 6.0 * s, sy0 + 122.0 * s, sx0 + sw0 - 6.0 * s, sy0 + 122.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt(&format!("Люди: {:.1}к  |  Срок: {:.0}д", t_now.req_manpower, t_now.train_days), sx0 + 8.0 * s, sy0 + 138.0 * s, 11.2 * s, WHITE, font);
+                    draw_txt(&format!("Винт.: {:.0}  Арт.: {:.0}", t_now.req_rifles, t_now.req_artillery), sx0 + 8.0 * s, sy0 + 155.0 * s, 11.2 * s, LIGHTGRAY, font);
+                    draw_txt(&format!("Поддержка: {:.0}", t_now.req_support), sx0 + 8.0 * s, sy0 + 172.0 * s, 11.2 * s, LIGHTGRAY, font);
+                    draw_txt("5 оп. за бат. / +2 за снятие", sx0 + 8.0 * s, sy0 + 194.0 * s, 10.2 * s, GOLD, font);
+
+                    if ui_button(dx + 10.0 * s, dy + 318.0 * s, 150.0 * s, 44.0 * s, "ГОТОВО (СОХР.)", true, s, tap, font) {
+                        self.editing_tpl = false;
+                        ui_hit = true;
+                    }
+                    let deploy_target = self
+                        .selected_prov
+                        .filter(|&pid| self.sim.provinces[pid].owner == self.player)
+                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player));
+                    let target_name = deploy_target
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 16))
+                        .unwrap_or_else(|| "нет региона".to_string());
+                    if ui_button(
+                        dx + 168.0 * s,
+                        dy + 318.0 * s,
+                        dw - 178.0 * s,
+                        44.0 * s,
+                        &format!("ОБУЧИТЬ -> {}", target_name),
+                        false,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        if let Some(pid) = deploy_target {
+                            self.sim.queue_division_training(self.player, self.selected_tpl, pid);
+                        }
+                        ui_hit = true;
+                    }
+                } else {
+                    // Обычный вид вкладки Армия: обзор шаблона + кнопка ИЗМЕНИТЬ ШАБЛОН + очередь обучения
+                    let t_now = &self.sim.countries[self.player].templates[self.selected_tpl];
+                    draw_rectangle(dx + 8.0 * s, dy + 58.0 * s, dw - 16.0 * s, 146.0 * s, Color::from_rgba(26, 32, 42, 235));
+                    draw_rectangle_lines(dx + 8.0 * s, dy + 58.0 * s, dw - 16.0 * s, 146.0 * s, 1.0 * s, GRAY);
+
+                    draw_txt(
+                        &format!("{}  |  Ширина фронта: {}", t_now.name, t_now.combat_width),
+                        dx + 14.0 * s,
+                        dy + 76.0 * s,
+                        13.0 * s,
+                        Color::from_rgba(95, 225, 245, 255),
+                        font,
+                    );
+                    if ui_button(dx + dw - 156.0 * s, dy + 62.0 * s, 142.0 * s, 26.0 * s, "ИЗМЕНИТЬ ШАБЛОН", true, s, tap, font) {
+                        self.editing_tpl = true;
+                        ui_hit = true;
+                    }
+
+                    let mut preview_x = dx + 14.0 * s;
+                    for slot in &t_now.grid {
+                        if let Some(bk) = slot {
+                            if preview_x <= dx + dw - 34.0 * s {
+                                draw_bat_icon(*bk, preview_x + 9.0 * s, dy + 98.0 * s, 16.0 * s);
+                                preview_x += 20.0 * s;
+                            }
+                        }
+                    }
+
+                    draw_txt(
+                        &format!(
+                            "Атака: {:.0}  |  Защита: {:.0}  |  Прорыв: {:.0}  |  Орг: {:.0}  |  Скор: {:.1}",
+                            t_now.soft_attack, t_now.defense, t_now.breakthrough, t_now.max_org, t_now.speed
+                        ),
+                        dx + 14.0 * s,
+                        dy + 124.0 * s,
+                        11.5 * s,
+                        Color::from_rgba(145, 235, 165, 255),
+                        font,
+                    );
+                    draw_txt(
+                        &format!(
+                            "Цена: {:.1}к люд., {:.0} винт., {:.0} арт., {:.0} подд. | Срок: {:.0} дн.",
+                            t_now.req_manpower, t_now.req_rifles, t_now.req_artillery, t_now.req_support, t_now.train_days
+                        ),
+                        dx + 14.0 * s,
+                        dy + 142.0 * s,
+                        11.2 * s,
+                        LIGHTGRAY,
+                        font,
+                    );
+
+                    let deploy_target = self
+                        .selected_prov
+                        .filter(|&pid| self.sim.provinces[pid].owner == self.player)
+                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player));
+                    let target_name = deploy_target
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 18))
+                        .unwrap_or_else(|| "нет региона".to_string());
+                    if ui_button(
+                        dx + 14.0 * s,
+                        dy + 158.0 * s,
+                        dw - 28.0 * s,
+                        36.0 * s,
+                        &format!("ОБУЧИТЬ ДИВИЗИЮ -> {}", target_name),
+                        false,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        if let Some(pid) = deploy_target {
+                            self.sim.queue_division_training(self.player, self.selected_tpl, pid);
+                        }
+                        ui_hit = true;
+                    }
+
+                    let tq_len = self.sim.countries[self.player].train_queue.len();
+                    draw_txt(&format!("ОЧЕРЕДЬ ОБУЧЕНИЯ ({}/12)", tq_len), dx + 10.0 * s, dy + 224.0 * s, 12.5 * s, GOLD, font);
+                    if tq_len == 0 {
+                        draw_txt("Нет обучаемых дивизий. Выберите шаблон и нажмите «Обучить».", dx + 10.0 * s, dy + 246.0 * s, 12.0 * s, GRAY, font);
+                    } else {
+                        let mut cancel_tr = None;
+                        for (ti, ord) in self.sim.countries[self.player].train_queue.iter().take(3).enumerate() {
+                            let ry = dy + 234.0 * s + ti as f32 * 46.0 * s;
+                            let t_ref = &self.sim.countries[self.player].templates[ord.template_idx];
+                            let pct = (ord.progress / t_ref.train_days * 100.0).clamp(0.0, 100.0);
+                            let pname = short_name(self.sim.provinces[ord.deploy_province].name, 15);
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 42.0 * s, Color::from_rgba(26, 32, 42, 235));
+                            draw_txt(
+                                &format!("{} x{} -> {}", short_name(&t_ref.name, 16), ord.count, pname),
+                                dx + 14.0 * s,
+                                ry + 15.0 * s,
+                                11.8 * s,
+                                WHITE,
+                                font,
+                            );
+                            let st_txt = if ord.equipped { format!("{:.0}%", pct) } else { "Ждёт склад".to_string() };
+                            draw_txt(
+                                &st_txt,
+                                dx + 312.0 * s,
+                                ry + 15.0 * s,
+                                11.2 * s,
+                                if ord.equipped { Color::from_rgba(140, 240, 155, 255) } else { ORANGE },
+                                font,
+                            );
+                            draw_rectangle(dx + 14.0 * s, ry + 23.0 * s, 366.0 * s, 10.0 * s, Color::from_rgba(38, 44, 54, 255));
+                            draw_rectangle(dx + 14.0 * s, ry + 23.0 * s, 366.0 * s * (pct / 100.0), 10.0 * s, Color::from_rgba(84, 198, 96, 255));
+                            if ui_button(dx + 388.0 * s, ry + 6.0 * s, 28.0 * s, 28.0 * s, "X", false, s, tap, font) {
+                                cancel_tr = Some(ti);
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(ci) = cancel_tr {
+                            self.sim.cancel_training(self.player, ci);
+                        }
+                    }
+                }
+                }
+            }
+            // ===== ВКЛАДКА 4: ФЛОТ, АВИАЦИЯ И КОНСТРУКТОРЫ HoI4 =====
+            else if self.active_tab == 4 && self.sim.peace_conf.is_none() {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = if self.nav_air_mode > 0 { 530.0 * s } else { 434.0 * s };
+                let dh = 384.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 246));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+
+                let nav_sup = self.sim.country_naval_supremacy(self.player);
+                let axp = self.sim.countries[self.player].army_xp;
+                draw_txt("ФЛОТ И АВИАЦИЯ", dx + 10.0 * s, dy + 19.0 * s, 14.5 * s, GOLD, font);
+                draw_txt(
+                    &format!("Мощь:{:.0} | Верфи:{} | Опыт:{:.0}", nav_sup, docks_f, axp),
+                    dx + 165.0 * s,
+                    dy + 19.0 * s,
+                    11.8 * s,
+                    Color::from_rgba(90, 225, 215, 255),
+                    font,
+                );
+                if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    self.rebase_wing_idx = None;
+                    ui_hit = true;
+                }
+
+                // 3 подвкладки: ОБЗОР | КОНСТР. ФЛОТА | КОНСТР. АВИА
+                let sub_w = (dw - 24.0 * s) / 3.0;
+                if ui_button(dx + 8.0 * s, dy + 28.0 * s, sub_w, 24.0 * s, "ОБЗОР ФЛОТ/АВИА", self.nav_air_mode == 0, s, tap, font) {
+                    self.nav_air_mode = 0;
+                    ui_hit = true;
+                }
+                if ui_button(dx + 12.0 * s + sub_w, dy + 28.0 * s, sub_w, 24.0 * s, "КОНСТР. КОРАБЛЕЙ", self.nav_air_mode == 1, s, tap, font) {
+                    self.nav_air_mode = 1;
+                    self.rebase_wing_idx = None;
+                    ui_hit = true;
+                }
+                if ui_button(dx + 16.0 * s + sub_w * 2.0, dy + 28.0 * s, sub_w, 24.0 * s, "КОНСТР. САМОЛЁТОВ", self.nav_air_mode == 2, s, tap, font) {
+                    self.nav_air_mode = 2;
+                    self.rebase_wing_idx = None;
+                    ui_hit = true;
+                }
+
+                if self.nav_air_mode == 0 {
+                    // ----- РЕЖИМ 0: ОБЗОР ФЛОТА И АВИАЦИИ -----
+                    draw_txt("ВЕРФИ: ЗАЛОЖИТЬ КОРАБЛЬ ПО ПРОЕКТУ", dx + 10.0 * s, dy + 68.0 * s, 11.8 * s, GOLD, font);
+                    let st_len = self.sim.countries[self.player].ship_templates.len();
+                    let show_ships = st_len.min(3);
+                    let btn_w = (dw - 24.0 * s) / show_ships.max(1) as f32;
+                    for si in 0..show_ships {
+                        let (sname, scost) = {
+                            let st = &self.sim.countries[self.player].ship_templates[si];
+                            (short_name(&st.name, 11), st.cost)
+                        };
+                        let bx = dx + 8.0 * s + si as f32 * (btn_w + 4.0 * s);
+                        if ui_button(bx, dy + 74.0 * s, btn_w, 26.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
+                            self.sim.queue_ship_template(self.player, si);
+                            ui_hit = true;
+                        }
+                    }
+
+                    let first_ship_info = self.sim.countries[self.player]
+                        .naval_queue
+                        .first()
+                        .map(|sh_ord| {
+                            let nm = self.sim.countries[self.player]
+                                .ship_templates
+                                .get(sh_ord.template_idx)
+                                .map(|t| t.name.clone())
+                                .unwrap_or_else(|| sh_ord.kind.label().to_string());
+                            (nm, sh_ord.count, sh_ord.progress, sh_ord.cost)
+                        });
+                    if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
+                        let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
+                        draw_txt(
+                            &format!("Строится: {} x{} ({:.0}%)", short_name(&sh_lbl, 22), sh_cnt, pct),
+                            dx + 10.0 * s,
+                            dy + 115.0 * s,
+                            11.5 * s,
+                            WHITE,
+                            font,
+                        );
+                        draw_rectangle(dx + 10.0 * s, dy + 120.0 * s, 376.0 * s, 9.0 * s, Color::from_rgba(38, 44, 54, 255));
+                        draw_rectangle(dx + 10.0 * s, dy + 120.0 * s, 376.0 * s * (pct / 100.0), 9.0 * s, Color::from_rgba(46, 214, 198, 255));
+                        if ui_button(dx + 392.0 * s, dy + 105.0 * s, 28.0 * s, 24.0 * s, "X", false, s, tap, font) {
+                            self.sim.cancel_ship(self.player, 0);
+                            ui_hit = true;
+                        }
+                    } else {
+                        draw_txt("Верфи свободны — заложите корабль или создайте проект во вкладке выше.", dx + 10.0 * s, dy + 117.0 * s, 11.0 * s, GRAY, font);
+                    }
+
+                    draw_line(dx + 8.0 * s, dy + 135.0 * s, dx + dw - 8.0 * s, dy + 135.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt("ЭСКАДРЫ ВМФ", dx + 10.0 * s, dy + 149.0 * s, 11.8 * s, GOLD, font);
+                    let player_fleets: Vec<(usize, String, u32, u32, u32, bool)> = self
+                        .sim
+                        .fleets
+                        .iter()
+                        .filter(|f| f.owner == self.player)
+                        .enumerate()
+                        .map(|(i, f)| {
+                            (
+                                i,
+                                short_name(self.sim.provinces[f.port_province].name, 16),
+                                f.destroyers,
+                                f.cruisers,
+                                f.battleships,
+                                f.patrol_active,
+                            )
+                        })
+                        .collect();
+                    if player_fleets.is_empty() {
+                        draw_txt("Нет боевых кораблей. Постройте верфь у моря и заложите флот.", dx + 10.0 * s, dy + 168.0 * s, 11.2 * s, GRAY, font);
+                    } else {
+                        let mut toggle_f = None;
+                        for (row_i, (fi, port_n, dd, ca, bb, active)) in player_fleets.iter().take(2).enumerate() {
+                            let ry = dy + 155.0 * s + row_i as f32 * 32.0 * s;
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 28.0 * s, Color::from_rgba(26, 32, 42, 235));
+                            draw_txt(
+                                &format!("Порт {}: {} ЭСМ, {} КР, {} ЛК", port_n, dd, ca, bb),
+                                dx + 14.0 * s,
+                                ry + 18.0 * s,
+                                11.3 * s,
+                                WHITE,
+                                font,
+                            );
+                            if ui_button(
+                                dx + 314.0 * s,
+                                ry + 2.0 * s,
+                                104.0 * s,
+                                24.0 * s,
+                                if *active { "ПАТРУЛЬ" } else { "В ПОРТУ" },
+                                *active,
+                                s,
+                                tap,
+                                font,
+                            ) {
+                                toggle_f = Some(*fi);
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(fi) = toggle_f {
+                            self.sim.toggle_fleet_patrol(self.player, fi);
+                        }
+                    }
+
+                    draw_line(dx + 8.0 * s, dy + 224.0 * s, dx + dw - 8.0 * s, dy + 224.0 * s, 1.0 * s, DARKGRAY);
+                    let planes_stock = self.sim.countries[self.player].planes;
+                    let at_len = self.sim.countries[self.player].air_templates.len();
+                    if self.selected_air_tpl >= at_len {
+                        self.selected_air_tpl = 0;
+                    }
+                    let (at_name, at_cost) = {
+                        let t = &self.sim.countries[self.player].air_templates[self.selected_air_tpl];
+                        (short_name(&t.name, 16), t.cost_planes)
+                    };
+                    draw_txt(
+                        &format!("АВИАЦИЯ (Склад: {:.0} сам.) | Проект: {}", planes_stock, at_name),
+                        dx + 10.0 * s,
+                        dy + 238.0 * s,
+                        11.6 * s,
+                        GOLD,
+                        font,
+                    );
+                    let air_target = self
+                        .selected_prov
+                        .filter(|&pid| self.sim.provinces[pid].owner == self.player && self.sim.provinces[pid].airbase > 0)
+                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player && p.airbase > 0));
+                    let air_tname = air_target
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 14))
+                        .unwrap_or_else(|| "нет аэродр.".to_string());
+                    if ui_button(
+                        dx + 8.0 * s,
+                        dy + 244.0 * s,
+                        dw - 16.0 * s,
+                        26.0 * s,
+                        &format!("+ ЗВЕНО «{}» ({:.0} сам.) -> {}", at_name, at_cost, air_tname),
+                        false,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        if let Some(pid) = air_target {
+                            self.sim.deploy_air_wing_template(self.player, pid, self.selected_air_tpl);
+                        } else {
+                            self.sim.push_log("Сначала постройте аэродром в любом своём регионе!".to_string());
+                        }
+                        ui_hit = true;
+                    }
+
+                    if self.rebase_wing_idx.is_some() {
+                        draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 283.0 * s, 10.8 * s, Color::from_rgba(195, 155, 255, 255), font);
+                    }
+
+                    let player_wings: Vec<(usize, String, AirMission, String)> = self
+                        .sim
+                        .air_wings
+                        .iter()
+                        .filter(|w| w.owner == self.player)
+                        .enumerate()
+                        .map(|(i, w)| {
+                            let tn = self.sim.countries[self.player]
+                                .air_templates
+                                .get(w.template_idx)
+                                .map(|t| short_name(&t.name, 10))
+                                .unwrap_or_else(|| "Биплан".to_string());
+                            (i, short_name(self.sim.provinces[w.province].name, 11), w.mission, tn)
+                        })
+                        .collect();
+                    if player_wings.is_empty() {
+                        draw_txt("Нет развёрнутых авиазвеньев.", dx + 10.0 * s, dy + 298.0 * s, 11.2 * s, GRAY, font);
+                    } else {
+                        let mut cycle_w = None;
+                        for (row_i, (wi, base_n, mission, tn)) in player_wings.iter().take(3).enumerate() {
+                            let ry = dy + 288.0 * s + row_i as f32 * 30.0 * s;
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 27.0 * s, Color::from_rgba(26, 32, 42, 235));
+                            draw_txt(&format!("{} ({})", tn, base_n), dx + 14.0 * s, ry + 18.0 * s, 11.0 * s, WHITE, font);
+                            if ui_button(
+                                dx + 228.0 * s,
+                                ry + 2.0 * s,
+                                104.0 * s,
+                                23.0 * s,
+                                mission.label(),
+                                *mission != AirMission::Standby,
+                                s,
+                                tap,
+                                font,
+                            ) {
+                                cycle_w = Some(*wi);
+                                ui_hit = true;
+                            }
+                            let is_reb = self.rebase_wing_idx == Some(*wi);
+                            if ui_button(dx + 336.0 * s, ry + 2.0 * s, 82.0 * s, 23.0 * s, "БАЗА", is_reb, s, tap, font) {
+                                self.rebase_wing_idx = if is_reb { None } else { Some(*wi) };
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(wi) = cycle_w {
+                            self.sim.cycle_air_mission(self.player, wi);
+                        }
+                    }
+                } else if self.nav_air_mode == 1 {
+                    // ----- РЕЖИМ 1: КОНСТРУКТОР КОРАБЛЕЙ HoI4 (MAN THE GUNS) -----
+                    let st_len = self.sim.countries[self.player].ship_templates.len();
+                    if self.selected_ship_tpl >= st_len {
+                        self.selected_ship_tpl = 0;
+                    }
+                    let tab_w = ((dw - 102.0 * s) / st_len.max(1) as f32).min(126.0 * s);
+                    for ti in 0..st_len {
+                        let tname = short_name(&self.sim.countries[self.player].ship_templates[ti].name, 11);
+                        let bx = dx + 8.0 * s + ti as f32 * (tab_w + 4.0 * s);
+                        if ui_button(bx, dy + 58.0 * s, tab_w, 24.0 * s, &tname, self.selected_ship_tpl == ti, s, tap, font) {
+                            self.selected_ship_tpl = ti;
+                            ui_hit = true;
+                        }
+                    }
+                    if ui_button(dx + dw - 88.0 * s, dy + 58.0 * s, 80.0 * s, 24.0 * s, "+ ПРОЕКТ", false, s, tap, font) {
+                        if let Some(ni) = self.sim.create_ship_template(self.player, ShipKind::Cruiser) {
+                            self.selected_ship_tpl = ni;
+                        }
+                        ui_hit = true;
+                    }
+
+                    let st_snap = self.sim.countries[self.player].ship_templates[self.selected_ship_tpl].clone();
+                    // Чертёж корабля
+                    draw_ship_blueprint(dx + 10.0 * s, dy + 88.0 * s, 326.0 * s, 96.0 * s, &st_snap);
+
+                    // 6 кликабельных слотов модулей (как в HoI4 Man the Guns)
+                    let slots: [(u8, &str, &str); 6] = [
+                        (0, "КОРПУС", st_snap.hull.label()),
+                        (1, "ГЛ. КАЛИБР", st_snap.gun.label()),
+                        (2, "ДОП. ОРУЖ.", st_snap.aux.label()),
+                        (3, "БРОНЕПОЯС", st_snap.armor.label()),
+                        (4, "ДВИГАТЕЛЬ", st_snap.engine.label()),
+                        (5, "СПЕЦ. МОДУЛЬ", st_snap.spec.label()),
+                    ];
+                    let mut mod_click: Option<u8> = None;
+                    for (idx, (slot_id, title, val)) in slots.iter().enumerate() {
+                        let col_i = idx % 3;
+                        let row_i = idx / 3;
+                        let sx = dx + 10.0 * s + col_i as f32 * 110.0 * s;
+                        let sy = dy + 190.0 * s + row_i as f32 * 64.0 * s;
+                        let sw_b = 106.0 * s;
+                        let sh_b = 58.0 * s;
+                        let clicked = tap
+                            .map(|p| p.x >= sx && p.x <= sx + sw_b && p.y >= sy && p.y <= sy + sh_b)
+                            .unwrap_or(false);
+                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(24, 34, 46, 244));
+                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(32, 52, 72, 245));
+                        draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(72, 164, 198, 235));
+                        draw_txt(title, sx + 5.0 * s, sy + 12.0 * s, 9.6 * s, Color::from_rgba(125, 224, 240, 255), font);
+                        draw_txt(val, sx + 5.0 * s, sy + 35.0 * s, 11.2 * s, WHITE, font);
+                        draw_txt("Сменить (5 оп.)", sx + 5.0 * s, sy + 52.0 * s, 9.0 * s, GOLD, font);
+                        if clicked {
+                            mod_click = Some(*slot_id);
+                            ui_hit = true;
+                        }
+                    }
+                    if let Some(sid) = mod_click {
+                        self.sim.cycle_ship_module(self.player, self.selected_ship_tpl, sid);
+                    }
+
+                    // Правая карточка характеристик корабля
+                    let st_now = &self.sim.countries[self.player].ship_templates[self.selected_ship_tpl];
+                    let rx0 = dx + 344.0 * s;
+                    let ry0 = dy + 88.0 * s;
+                    let rw0 = dw - 354.0 * s;
+                    draw_rectangle(rx0, ry0, rw0, 224.0 * s, Color::from_rgba(22, 30, 42, 242));
+                    draw_rectangle_lines(rx0, ry0, rw0, 224.0 * s, 1.1 * s, Color::from_rgba(46, 214, 198, 220));
+                    draw_txt(&short_name(&st_now.name, 16), rx0 + 8.0 * s, ry0 + 18.0 * s, 12.5 * s, GOLD, font);
+                    draw_txt(&format!("Огневая мощь: {:.1}", st_now.power), rx0 + 8.0 * s, ry0 + 42.0 * s, 12.0 * s, Color::from_rgba(245, 195, 90, 255), font);
+                    draw_txt(&format!("Броня / Жив.: {:.0}", st_now.armor_val), rx0 + 8.0 * s, ry0 + 62.0 * s, 12.0 * s, Color::from_rgba(120, 235, 160, 255), font);
+                    draw_txt(&format!("Скорость: {:.1} узл.", st_now.speed), rx0 + 8.0 * s, ry0 + 82.0 * s, 12.0 * s, Color::from_rgba(110, 225, 245, 255), font);
+                    draw_line(rx0 + 6.0 * s, ry0 + 96.0 * s, rx0 + rw0 - 6.0 * s, ry0 + 96.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt(&format!("Цена верфи: {:.0}", st_now.cost), rx0 + 8.0 * s, ry0 + 116.0 * s, 11.8 * s, WHITE, font);
+                    draw_txt(&format!("Экипаж: {:.1}к люд.", st_now.manpower), rx0 + 8.0 * s, ry0 + 136.0 * s, 11.5 * s, LIGHTGRAY, font);
+                    draw_txt("Улучшение проекта", rx0 + 8.0 * s, ry0 + 168.0 * s, 10.2 * s, GRAY, font);
+                    draw_txt("усиливает весь ваш", rx0 + 8.0 * s, ry0 + 183.0 * s, 10.2 * s, GRAY, font);
+                    draw_txt("флот этого класса!", rx0 + 8.0 * s, ry0 + 198.0 * s, 10.2 * s, Color::from_rgba(120, 235, 225, 255), font);
+
+                    if ui_button(
+                        dx + 10.0 * s,
+                        dy + 324.0 * s,
+                        dw - 20.0 * s,
+                        46.0 * s,
+                        &format!("ЗАЛОЖИТЬ НА ВЕРФЬ: {} (цена {:.0})", st_now.name, st_now.cost),
+                        true,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        self.sim.queue_ship_template(self.player, self.selected_ship_tpl);
+                        ui_hit = true;
+                    }
+                } else {
+                    // ----- РЕЖИМ 2: КОНСТРУКТОР САМОЛЁТОВ HoI4 (BY BLOOD ALONE) -----
+                    let at_len = self.sim.countries[self.player].air_templates.len();
+                    if self.selected_air_tpl >= at_len {
+                        self.selected_air_tpl = 0;
+                    }
+                    let tab_w = ((dw - 102.0 * s) / at_len.max(1) as f32).min(126.0 * s);
+                    for ti in 0..at_len {
+                        let tname = short_name(&self.sim.countries[self.player].air_templates[ti].name, 11);
+                        let bx = dx + 8.0 * s + ti as f32 * (tab_w + 4.0 * s);
+                        if ui_button(bx, dy + 58.0 * s, tab_w, 24.0 * s, &tname, self.selected_air_tpl == ti, s, tap, font) {
+                            self.selected_air_tpl = ti;
+                            ui_hit = true;
+                        }
+                    }
+                    if ui_button(dx + dw - 88.0 * s, dy + 58.0 * s, 80.0 * s, 24.0 * s, "+ ПРОЕКТ", false, s, tap, font) {
+                        if let Some(ni) = self.sim.create_air_template(self.player, AirframeKind::Biplane) {
+                            self.selected_air_tpl = ni;
+                        }
+                        ui_hit = true;
+                    }
+
+                    let at_snap = self.sim.countries[self.player].air_templates[self.selected_air_tpl].clone();
+                    draw_air_blueprint(dx + 10.0 * s, dy + 88.0 * s, 326.0 * s, 102.0 * s, &at_snap);
+
+                    // 4 кликабельных слота модулей самолёта
+                    let slots: [(u8, &str, &str); 4] = [
+                        (0, "ПЛАНЕР", at_snap.frame.label()),
+                        (1, "ВООРУЖЕНИЕ", at_snap.weapon.label()),
+                        (2, "ДВИГАТЕЛЬ", at_snap.engine.label()),
+                        (3, "ЗАЩИТА / БАКИ", at_snap.defense.label()),
+                    ];
+                    let mut mod_click: Option<u8> = None;
+                    for (idx, (slot_id, title, val)) in slots.iter().enumerate() {
+                        let col_i = idx % 2;
+                        let row_i = idx / 2;
+                        let sx = dx + 10.0 * s + col_i as f32 * 165.0 * s;
+                        let sy = dy + 196.0 * s + row_i as f32 * 60.0 * s;
+                        let sw_b = 161.0 * s;
+                        let sh_b = 54.0 * s;
+                        let clicked = tap
+                            .map(|p| p.x >= sx && p.x <= sx + sw_b && p.y >= sy && p.y <= sy + sh_b)
+                            .unwrap_or(false);
+                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(26, 26, 44, 244));
+                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(46, 38, 76, 245));
+                        draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(176, 134, 242, 235));
+                        draw_txt(title, sx + 6.0 * s, sy + 12.0 * s, 9.8 * s, Color::from_rgba(208, 178, 255, 255), font);
+                        draw_txt(val, sx + 6.0 * s, sy + 33.0 * s, 11.8 * s, WHITE, font);
+                        draw_txt("Нажмите (5 оп.)", sx + 6.0 * s, sy + 49.0 * s, 9.2 * s, GOLD, font);
+                        if clicked {
+                            mod_click = Some(*slot_id);
+                            ui_hit = true;
+                        }
+                    }
+                    if let Some(sid) = mod_click {
+                        self.sim.cycle_air_module(self.player, self.selected_air_tpl, sid);
+                    }
+
+                    // Правая карточка характеристик самолёта
+                    let at_now = &self.sim.countries[self.player].air_templates[self.selected_air_tpl];
+                    let rx0 = dx + 344.0 * s;
+                    let ry0 = dy + 88.0 * s;
+                    let rw0 = dw - 354.0 * s;
+                    draw_rectangle(rx0, ry0, rw0, 224.0 * s, Color::from_rgba(24, 24, 42, 242));
+                    draw_rectangle_lines(rx0, ry0, rw0, 224.0 * s, 1.1 * s, Color::from_rgba(186, 138, 248, 220));
+                    draw_txt(&short_name(&at_now.name, 16), rx0 + 8.0 * s, ry0 + 18.0 * s, 12.5 * s, GOLD, font);
+                    draw_txt(&format!("Возд. атака: {:.0}", at_now.air_attack), rx0 + 8.0 * s, ry0 + 42.0 * s, 12.0 * s, Color::from_rgba(110, 225, 245, 255), font);
+                    draw_txt(&format!("Штурмовка: {:.0}", at_now.ground_attack), rx0 + 8.0 * s, ry0 + 62.0 * s, 12.0 * s, Color::from_rgba(245, 195, 90, 255), font);
+                    draw_txt(&format!("Манёврен.: {:.0}", at_now.agility), rx0 + 8.0 * s, ry0 + 82.0 * s, 12.0 * s, Color::from_rgba(130, 235, 155, 255), font);
+                    draw_txt(&format!("Радиус: {} пров.", at_now.range), rx0 + 8.0 * s, ry0 + 102.0 * s, 12.0 * s, Color::from_rgba(215, 175, 255, 255), font);
+                    draw_line(rx0 + 6.0 * s, ry0 + 116.0 * s, rx0 + rw0 - 6.0 * s, ry0 + 116.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt(&format!("На звено: {:.0} сам.", at_now.cost_planes), rx0 + 8.0 * s, ry0 + 136.0 * s, 11.8 * s, WHITE, font);
+                    draw_txt(&format!("Склад: {:.0} сам.", self.sim.countries[self.player].planes), rx0 + 8.0 * s, ry0 + 156.0 * s, 11.5 * s, LIGHTGRAY, font);
+                    draw_txt("Радиус 2 достаёт", rx0 + 8.0 * s, ry0 + 184.0 * s, 10.2 * s, GRAY, font);
+                    draw_txt("через 2 провинции!", rx0 + 8.0 * s, ry0 + 199.0 * s, 10.2 * s, Color::from_rgba(205, 165, 255, 255), font);
+
+                    let air_target = self
+                        .selected_prov
+                        .filter(|&pid| self.sim.provinces[pid].owner == self.player && self.sim.provinces[pid].airbase > 0)
+                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player && p.airbase > 0));
+                    let air_tname = air_target
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 14))
+                        .unwrap_or_else(|| "нет аэродрома".to_string());
+                    if ui_button(
+                        dx + 10.0 * s,
+                        dy + 324.0 * s,
+                        dw - 20.0 * s,
+                        46.0 * s,
+                        &format!("РАЗВЕРНУТЬ ЗВЕНО ({:.0} сам.) -> {}", at_now.cost_planes, air_tname),
+                        true,
+                        s,
+                        tap,
+                        font,
+                    ) {
+                        if let Some(pid) = air_target {
+                            self.sim.deploy_air_wing_template(self.player, pid, self.selected_air_tpl);
+                        } else {
+                            self.sim.push_log("Сначала постройте аэродром в любом своём регионе!".to_string());
+                        }
+                        ui_hit = true;
+                    }
+                }
+            }
+            // ===== ВКЛАДКА 5: МЕНЮ СТРАНЫ HoI4 (ЛИДЕР, МЕСТО ПОД ФОКУСЫ, ЗАКОНЫ) =====
+            else if self.active_tab == 5 && self.sim.peace_conf.is_none() {
+                let dx = 10.0 * s;
+                let dy = 68.0 * s;
+                let dw = 456.0 * s;
+                let dh = 398.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 248));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, GOLD);
+
+                let (c_tag, c_name, c_col, c_pp, c_stab, c_ws, c_con, c_eco, c_tr) = {
+                    let c = &self.sim.countries[self.player];
+                    (
+                        c.tag,
+                        c.name,
+                        c.color,
+                        c.pp,
+                        c.stability,
+                        c.war_support,
+                        c.conscription_law,
+                        c.economy_law,
+                        c.trade_law,
+                    )
+                };
+                let (leader_name, ideology, spirit_title) = country_leader_info(c_tag, c_name);
+                let (occ_cnt, _, _, _) = self.sim.country_occupation_stats(self.player);
+
+                // Заголовок державы
+                draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(28, 34, 42, 248));
+                draw_txt(&format!("{} [{}]", c_name, c_tag), dx + 10.0 * s, dy + 19.0 * s, 14.5 * s, GOLD, font);
+                if ui_button(dx + dw - 32.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, " X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    ui_hit = true;
+                }
+
+                // Портрет лидера (слева)
+                let port_x = dx + 10.0 * s;
+                let port_y = dy + 34.0 * s;
+                let port_w = 104.0 * s;
+                let port_h = 122.0 * s;
+                draw_leader_portrait(port_x, port_y, port_w, port_h, c_col, c_tag);
+                draw_rectangle(port_x, port_y + port_h - 18.0 * s, port_w, 18.0 * s, Color::from_rgba(12, 15, 20, 232));
+                draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 5.0 * s, 10.2 * s, WHITE, font);
+
+                // Справа от портрета: МЕСТО ПОД ПОЛИТИЧЕСКИЕ ФОКУСЫ (как в HoI4!)
+                let fx0 = dx + 122.0 * s;
+                let fy0 = dy + 34.0 * s;
+                let fw0 = dw - 132.0 * s;
+                draw_rectangle(fx0, fy0, fw0, 54.0 * s, Color::from_rgba(26, 30, 38, 245));
+                draw_rectangle(fx0, fy0, fw0, 17.0 * s, Color::from_rgba(44, 38, 28, 245));
+                draw_rectangle_lines(fx0, fy0, fw0, 54.0 * s, 1.3 * s, Color::from_rgba(176, 144, 78, 235));
+                draw_txt("ПОЛИТИЧЕСКИЙ ФОКУС", fx0 + 8.0 * s, fy0 + 13.0 * s, 10.5 * s, GOLD, font);
+                draw_txt("Фокус не выбран", fx0 + 8.0 * s, fy0 + 32.0 * s, 12.2 * s, WHITE, font);
+                draw_txt("Дерево фокусов будет добавлено в след. обновлении", fx0 + 8.0 * s, fy0 + 47.0 * s, 9.8 * s, GRAY, font);
+
+                // Национальный дух + Идеология (под фокусом)
+                let sy0 = dy + 94.0 * s;
+                draw_rectangle(fx0, sy0, fw0, 62.0 * s, Color::from_rgba(22, 28, 36, 242));
+                draw_rectangle_lines(fx0, sy0, fw0, 62.0 * s, 1.0 * s, Color::from_rgba(74, 84, 98, 230));
+                draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 17.0 * s, 11.4 * s, Color::from_rgba(160, 215, 250, 255), font);
+                let my_al_str = self
+                    .sim
+                    .country_alliance(self.player)
+                    .map(|ia| format!("Альянс: {}", self.sim.alliances[ia].name))
+                    .unwrap_or_else(|| format!("Нац. дух: «{}»", spirit_title));
+                draw_txt(&my_al_str, fx0 + 8.0 * s, sy0 + 35.0 * s, 11.4 * s, Color::from_rgba(245, 205, 115, 255), font);
+                draw_txt(
+                    &format!("ПВ: {:.0}  |  Стаб: {:.0}%  |  Подд. войны: {:.0}%", c_pp, c_stab, c_ws),
+                    fx0 + 8.0 * s,
+                    sy0 + 53.0 * s,
+                    11.0 * s,
+                    LIGHTGRAY,
+                    font,
+                );
+
+                // Кнопка быстрого перехода к оккупированным территориям (как в HoI4!)
+                let occ_lbl = if occ_cnt > 0 {
+                    format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt)
+                } else {
+                    "ОККУПИРОВАННЫЕ ТЕРРИТОРИИ (0)".to_string()
+                };
+                if ui_button(dx + 10.0 * s, dy + 162.0 * s, dw - 20.0 * s, 25.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
+                    self.active_tab = 3;
+                    self.army_subtab = 1;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+
+                // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена за 50 ПВ) =====
+                draw_line(dx + 8.0 * s, dy + 194.0 * s, dx + dw - 8.0 * s, dy + 194.0 * s, 1.0 * s, DARKGRAY);
+                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена закона: 50 ПВ)", dx + 10.0 * s, dy + 209.0 * s, 11.8 * s, GOLD, font);
+
+                // 1. Закон о призыве
+                let monthly_mp = self.sim.daily_manpower_gain(self.player) * 30.0;
+                draw_txt(
+                    &format!("ПРИЗЫВ (x{:.2} | +{:.1}K/мес)", c_con.manpower_mult(), monthly_mp),
+                    dx + 10.0 * s,
+                    dy + 227.0 * s,
+                    10.8 * s,
+                    Color::from_rgba(190, 225, 200, 255),
+                    font,
+                );
+                let bw_law = (dw - 32.0 * s) / 4.0;
+                for (i, law) in ConscriptionLaw::all().iter().enumerate() {
+                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
+                    if ui_button(bx, dy + 232.0 * s, bw_law, 28.0 * s, law.label(), c_con == *law, s, tap, font) {
+                        self.sim.set_conscription_law(self.player, *law);
+                        ui_hit = true;
+                    }
+                }
+
+                // 2. Экономический закон
+                draw_txt(
+                    &format!(
+                        "ЭКОНОМИКА (ширпотреб {:.0}%, стройка x{:.2})",
+                        c_eco.consumer_goods_rate() * 100.0,
+                        c_eco.build_speed_mult()
+                    ),
+                    dx + 10.0 * s,
+                    dy + 278.0 * s,
+                    10.8 * s,
+                    Color::from_rgba(248, 206, 118, 255),
+                    font,
+                );
+                for (i, law) in EconomyLaw::all().iter().enumerate() {
+                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
+                    if ui_button(bx, dy + 283.0 * s, bw_law, 28.0 * s, law.label(), c_eco == *law, s, tap, font) {
+                        self.sim.set_economy_law(self.player, *law);
+                        ui_hit = true;
+                    }
+                }
+
+                // 3. Торговый закон
+                draw_txt(
+                    &format!("ТОРГОВЛЯ (производство и стройка x{:.2})", c_tr.prod_mult()),
+                    dx + 10.0 * s,
+                    dy + 329.0 * s,
+                    10.8 * s,
+                    Color::from_rgba(128, 218, 248, 255),
+                    font,
+                );
+                for (i, law) in TradeLaw::all().iter().enumerate() {
+                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
+                    if ui_button(bx, dy + 334.0 * s, bw_law, 28.0 * s, law.label(), c_tr == *law, s, tap, font) {
+                        self.sim.set_trade_law(self.player, *law);
+                        ui_hit = true;
+                    }
+                }
+
+                draw_txt(
+                    "Нажмите на флаг страны в углу в любой момент, чтобы открыть/закрыть это меню.",
+                    dx + 10.0 * s,
+                    dy + 384.0 * s,
+                    10.0 * s,
+                    GRAY,
+                    font,
+                );
+            }
+            // ===== ВКЛАДКА 6: ДИПЛОМАТИЯ С ЧУЖОЙ СТРАНОЙ (ПРАВИТЕЛЬ + ОТНОШЕНИЯ + ЦЕЛЬ ВОЙНЫ + МИР) =====
+            else if self.active_tab == 6 && self.sim.peace_conf.is_none() {
+                if let Some(tid) = self.diplomacy_target.filter(|&t| t != self.player && t < self.sim.countries.len()) {
+                    let dx = 10.0 * s;
+                    let dy = 66.0 * s;
+                    let dw = 462.0 * s;
+                    let dh = 386.0 * s;
+                    draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 248));
+                    draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, GOLD);
+
+                    let (t_tag, t_name, t_col) = {
+                        let tc = &self.sim.countries[tid];
+                        (tc.tag, tc.name, tc.color)
+                    };
+                    let (leader_name, ideology, spirit_title) = country_leader_info(t_tag, t_name);
+                    let (t_civ, t_mil) = self.sim.country_factories(tid);
+                    let t_divs = self.sim.divisions.iter().filter(|d| d.owner == tid).count();
+
+                    let at_war = self.sim.is_at_war(self.player, tid);
+                    let allied = self.sim.are_allies(self.player, tid);
+                    let has_nap = self.sim.has_nap(self.player, tid);
+                    let guaranteeing = self.sim.is_guaranteeing(self.player, tid);
+                    let t_alliance = self.sim.country_alliance(tid);
+                    let my_alliance = self.sim.country_alliance(self.player);
+                    let t_guarantors = self.sim.guarantors_of(tid);
+                    let t_enemies = self.sim.country_enemies(tid);
+                    let my_enemies = self.sim.country_enemies(self.player);
+                    let rel = self.sim.get_relation(self.player, tid);
+                    let improving = self.sim.is_improving_relations(self.player, tid);
+                    let my_just = self.sim.get_justification(self.player, tid).cloned();
+                    let enemy_just = self.sim.get_justification(tid, self.player).cloned();
+                    let has_wg = self.sim.has_war_goal(self.player, tid);
+                    let wg_days = self.sim.war_goal_days_left(self.player, tid).unwrap_or(0);
+                    let my_ws = self.sim.total_side_war_score(self.player, tid);
+
+                    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 25.0 * s, Color::from_rgba(28, 34, 42, 248));
+                    draw_rectangle(dx + 8.0 * s, dy + 5.5 * s, 18.0 * s, 18.0 * s, Color::from_rgba(t_col[0], t_col[1], t_col[2], 255));
+                    draw_rectangle_lines(dx + 8.0 * s, dy + 5.5 * s, 18.0 * s, 18.0 * s, 1.0 * s, GOLD);
+                    draw_txt(&format!("{} [{}]", t_name, t_tag), dx + 32.0 * s, dy + 18.5 * s, 13.8 * s, GOLD, font);
+                    if ui_button(dx + dw - 32.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, " X", false, s, tap, font) {
+                        self.active_tab = 0;
+                        self.diplomacy_target = None;
+                        ui_hit = true;
+                    }
+
+                    let port_x = dx + 10.0 * s;
+                    let port_y = dy + 32.0 * s;
+                    let port_w = 102.0 * s;
+                    let port_h = 118.0 * s;
+                    draw_leader_portrait(port_x, port_y, port_w, port_h, t_col, t_tag);
+                    draw_rectangle(port_x, port_y + port_h - 17.0 * s, port_w, 17.0 * s, Color::from_rgba(12, 15, 20, 232));
+                    draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 4.5 * s, 10.0 * s, WHITE, font);
+
+                    let fx0 = dx + 120.0 * s;
+                    let fy0 = dy + 32.0 * s;
+                    let fw0 = dw - 130.0 * s;
+                    draw_rectangle(fx0, fy0, fw0, 56.0 * s, Color::from_rgba(24, 28, 36, 245));
+                    let al_accent = t_alliance
+                        .map(|ia| {
+                            let c = self.sim.alliances[ia].color;
+                            Color::from_rgba(c[0], c[1], c[2], 255)
+                        })
+                        .unwrap_or(GRAY);
+                    draw_rectangle(fx0, fy0, fw0, 17.0 * s, Color::from_rgba(36, 40, 48, 245));
+                    draw_rectangle_lines(fx0, fy0, fw0, 56.0 * s, 1.3 * s, al_accent);
+                    draw_txt("АЛЬЯНС И ОТНОШЕНИЯ", fx0 + 8.0 * s, fy0 + 12.5 * s, 10.0 * s, GOLD, font);
+                    let rel_col = if rel >= 20 {
+                        Color::from_rgba(108, 236, 134, 255)
+                    } else if rel <= -20 {
+                        Color::from_rgba(244, 106, 98, 255)
+                    } else {
+                        Color::from_rgba(220, 224, 230, 255)
+                    };
+                    draw_txt(&format!("ОТН: {:+}", rel), fx0 + fw0 - 74.0 * s, fy0 + 12.5 * s, 10.5 * s, rel_col, font);
+
+                    let al_title = t_alliance
+                        .map(|ia| self.sim.alliances[ia].name.clone())
+                        .unwrap_or_else(|| "Не состоит в альянсе".to_string());
+                    draw_txt(&al_title, fx0 + 8.0 * s, fy0 + 32.0 * s, 11.8 * s, al_accent, font);
+
+                    let mut badges = Vec::new();
+                    if at_war { badges.push("ВОЙНА"); }
+                    if allied { badges.push("СОЮЗНИК"); }
+                    if has_nap { badges.push("ПАКТ"); }
+                    if guaranteeing { badges.push("ГАРАНТИЯ"); }
+                    if has_wg { badges.push("ЦЕЛЬ ВОЙНЫ"); }
+                    let badge_txt = if badges.is_empty() {
+                        "Нейтральные отношения".to_string()
+                    } else {
+                        badges.join(" | ")
+                    };
+                    let badge_col = if at_war {
+                        RED
+                    } else if has_wg {
+                        ORANGE
+                    } else if allied {
+                        Color::from_rgba(110, 235, 138, 255)
+                    } else if has_nap || guaranteeing {
+                        Color::from_rgba(120, 215, 248, 255)
+                    } else {
+                        LIGHTGRAY
+                    };
+                    draw_txt(&short_name(&badge_txt, 40), fx0 + 8.0 * s, fy0 + 49.0 * s, 10.2 * s, badge_col, font);
+
+                    let sy0 = dy + 93.0 * s;
+                    draw_rectangle(fx0, sy0, fw0, 57.0 * s, Color::from_rgba(22, 28, 36, 242));
+                    draw_rectangle_lines(fx0, sy0, fw0, 57.0 * s, 1.0 * s, Color::from_rgba(74, 84, 98, 230));
+                    draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 16.0 * s, 11.0 * s, Color::from_rgba(160, 215, 250, 255), font);
+                    draw_txt(&format!("Нац. дух: «{}»", spirit_title), fx0 + 8.0 * s, sy0 + 33.0 * s, 11.0 * s, Color::from_rgba(245, 205, 115, 255), font);
+                    draw_txt(
+                        &format!("Дивизий: {}  |  Фабрик: {}  |  Воен. зав.: {}", t_divs, t_civ, t_mil),
+                        fx0 + 8.0 * s,
+                        sy0 + 49.0 * s,
+                        10.6 * s,
+                        LIGHTGRAY,
+                        font,
+                    );
+
+                    draw_line(dx + 8.0 * s, dy + 158.0 * s, dx + dw - 8.0 * s, dy + 158.0 * s, 1.0 * s, DARKGRAY);
+                    draw_txt("ДИПЛОМАТИЯ", dx + 10.0 * s, dy + 174.0 * s, 12.2 * s, GOLD, font);
+                    draw_txt(
+                        &format!("Ваша ПВ: {:.0}", self.sim.countries[self.player].pp),
+                        dx + dw - 102.0 * s,
+                        dy + 174.0 * s,
+                        11.2 * s,
+                        Color::from_rgba(222, 186, 98, 255),
+                        font,
+                    );
+
+                    let bw2 = (dw - 26.0 * s) * 0.5;
+                    let bh_d = 35.0 * s;
+
+                    let r1_y = dy + 182.0 * s;
+                    if at_war {
+                        if ui_button(
+                            dx + 10.0 * s,
+                            r1_y,
+                            bw2,
+                            bh_d,
+                            &format!("МИРН. КОНФ. ({:.0} очк.)", my_ws),
+                            true,
+                            s,
+                            tap,
+                            font,
+                        ) {
+                            self.sim.open_peace_conference(self.player, tid, false);
+                            self.paused = true;
+                            self.active_tab = 0;
+                            ui_hit = true;
+                        }
+                        if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, "БЕЛЫЙ МИР (без анн.)", false, s, tap, font) {
+                            self.sim.make_peace_paid(self.player, tid);
+                            ui_hit = true;
+                        }
+                    } else {
+                        if has_wg {
+                            if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, "ОБЪЯВИТЬ ВОЙНУ!", true, s, tap, font) {
+                                self.sim.declare_war_paid(self.player, tid);
+                                ui_hit = true;
+                            }
+                        } else if let Some(j) = &my_just {
+                            let lbl = format!("ОТМ. ОПРАВД. ({}/{}д)", j.days_done, j.days_total);
+                            if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d - 5.0 * s, &lbl, true, s, tap, font) {
+                                self.sim.cancel_war_goal(self.player, tid);
+                                ui_hit = true;
+                            }
+                            let frac = (j.days_done as f32 / j.days_total.max(1) as f32).clamp(0.0, 1.0);
+                            draw_rectangle(dx + 10.0 * s, r1_y + bh_d - 4.0 * s, bw2, 4.0 * s, Color::from_rgba(38, 42, 50, 255));
+                            draw_rectangle(dx + 10.0 * s, r1_y + bh_d - 4.0 * s, bw2 * frac, 4.0 * s, Color::from_rgba(244, 134, 48, 255));
+                        } else if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, "ОПРАВДАТЬ ВОЙНУ (30)", false, s, tap, font) {
+                            self.sim.start_war_goal(self.player, tid);
+                            ui_hit = true;
+                        }
+
+                        let nap_lbl = if has_nap { "РАЗОРВАТЬ ПАКТ" } else { "ПАКТ О НЕНАП. (15 ПВ)" };
+                        if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, nap_lbl, has_nap, s, tap, font) {
+                            self.sim.toggle_nap(self.player, tid);
+                            ui_hit = true;
+                        }
+                    }
+
+                    let r2_y = dy + 223.0 * s;
+                    let al_btn_lbl = if allied {
+                        "ВЫЙТИ ИЗ АЛЬЯНСА"
+                    } else if my_alliance.is_some() && t_alliance.is_none() {
+                        "ПРИГЛАСИТЬ В СОЮЗ (25)"
+                    } else if my_alliance.is_none() && t_alliance.is_some() {
+                        "ВСТУПИТЬ В АЛЬЯНС (25)"
+                    } else {
+                        "ВОЕННЫЙ СОЮЗ (25 ПВ)"
+                    };
+                    if ui_button(dx + 10.0 * s, r2_y, bw2, bh_d, al_btn_lbl, allied, s, tap, font) {
+                        if allied {
+                            self.sim.leave_alliance(self.player);
+                        } else {
+                            self.sim.form_or_join_alliance(self.player, tid);
+                        }
+                        ui_hit = true;
+                    }
+                    let gar_lbl = if guaranteeing { "ОТОЗВАТЬ ГАРАНТИЮ" } else { "ГАРАНТИР. НЕЗАВ. (25)" };
+                    if ui_button(dx + 16.0 * s + bw2, r2_y, bw2, bh_d, gar_lbl, guaranteeing, s, tap, font) {
+                        self.sim.toggle_guarantee(self.player, tid);
+                        ui_hit = true;
+                    }
+
+                    let r3_y = dy + 264.0 * s;
+                    if allied {
+                        let can_call = !my_enemies.is_empty();
+                        if ui_button(dx + 10.0 * s, r3_y, bw2, 33.0 * s, "ПРИЗВАТЬ В ВОЙНУ", can_call, s, tap, font) {
+                            self.sim.call_ally_to_war(self.player, tid);
+                            ui_hit = true;
+                        }
+                        let can_join = !t_enemies.is_empty();
+                        if ui_button(dx + 16.0 * s + bw2, r3_y, bw2, 33.0 * s, "ВСТУПИТЬ В ВОЙНУ", can_join, s, tap, font) {
+                            self.sim.join_ally_war(self.player, tid);
+                            ui_hit = true;
+                        }
+                    } else if !at_war {
+                        let imp_lbl = if improving { "СТОП УЛУЧШ. (+2/д)" } else { "УЛУЧШ. ОТНОШ. (10 ПВ)" };
+                        if ui_button(dx + 10.0 * s, r3_y, bw2, 33.0 * s, imp_lbl, improving, s, tap, font) {
+                            self.sim.toggle_improve_relations(self.player, tid);
+                            ui_hit = true;
+                        }
+                        draw_rectangle(dx + 16.0 * s + bw2, r3_y, bw2, 33.0 * s, Color::from_rgba(24, 30, 38, 228));
+                        let hint_txt = if has_wg {
+                            format!("Цель готова: ост. {} дн.", wg_days)
+                        } else if rel < 20 {
+                            "Союз: отн. +20 | Пакт: -25".to_string()
+                        } else {
+                            "Можно заключить союз!".to_string()
+                        };
+                        let hint_col = if has_wg {
+                            ORANGE
+                        } else if rel >= 20 {
+                            Color::from_rgba(110, 235, 138, 255)
+                        } else {
+                            LIGHTGRAY
+                        };
+                        draw_txt(&hint_txt, dx + 22.0 * s + bw2, r3_y + 21.0 * s, 10.5 * s, hint_col, font);
+                    } else {
+                        let occ_cnt = self
+                            .sim
+                            .war_occupations
+                            .iter()
+                            .filter(|&&(_, orig, occ)| orig == tid && (occ == self.player || self.sim.are_allies(self.player, occ)))
+                            .count();
+                        let owned_left = self.sim.provinces.iter().filter(|p| p.owner == tid).count();
+                        let prewar = (occ_cnt + owned_left).max(1);
+                        draw_rectangle(dx + 10.0 * s, r3_y, dw - 20.0 * s, 32.0 * s, Color::from_rgba(34, 24, 24, 235));
+                        draw_txt(
+                            &format!(
+                                "Очки завоевания: {:.0}  |  Захвачено регионов: {}/{} (капит. при 65%)",
+                                my_ws, occ_cnt, prewar
+                            ),
+                            dx + 16.0 * s,
+                            r3_y + 20.0 * s,
+                            10.6 * s,
+                            GOLD,
+                            font,
+                        );
+                    }
+
+                    draw_line(dx + 8.0 * s, dy + 306.0 * s, dx + dw - 8.0 * s, dy + 306.0 * s, 1.0 * s, DARKGRAY);
+                    let gar_names: Vec<&str> = t_guarantors.iter().map(|&g| self.sim.countries[g].tag).collect();
+                    let gar_line = if gar_names.is_empty() {
+                        "Гаранты независимости: нет".to_string()
+                    } else {
+                        format!("Гаранты независимости: {}", gar_names.join(", "))
+                    };
+                    draw_txt(&gar_line, dx + 10.0 * s, dy + 324.0 * s, 11.0 * s, Color::from_rgba(128, 218, 248, 255), font);
+
+                    let war_names: Vec<&str> = t_enemies.iter().map(|&e| self.sim.countries[e].tag).collect();
+                    let war_line = if war_names.is_empty() {
+                        "В состоянии войны: мирное время".to_string()
+                    } else {
+                        format!("Воюет против: {}", war_names.join(", "))
+                    };
+                    draw_txt(
+                        &war_line,
+                        dx + 10.0 * s,
+                        dy + 342.0 * s,
+                        11.0 * s,
+                        if war_names.is_empty() { LIGHTGRAY } else { Color::from_rgba(245, 115, 105, 255) },
+                        font,
+                    );
+                    if let Some(ej) = enemy_just {
+                        draw_txt(
+                            &format!("ТРЕВОГА! {} оправдывает войну против нас ({}/{}д)!", t_tag, ej.days_done, ej.days_total),
+                            dx + 10.0 * s,
+                            dy + 360.0 * s,
+                            10.6 * s,
+                            Color::from_rgba(255, 110, 96, 255),
+                            font,
+                        );
+                    } else {
+                        draw_txt(
+                            "Для объявления войны сначала оправдайте цель (30 ПВ). Союз: отн. +20.",
+                            dx + 10.0 * s,
+                            dy + 360.0 * s,
+                            10.0 * s,
+                            GRAY,
+                            font,
+                        );
+                    }
+                    draw_txt(
+                        "Нажмите X или свою провинцию, чтобы закрыть окно дипломатии.",
+                        dx + 10.0 * s,
+                        dy + 377.0 * s,
+                        9.6 * s,
+                        GRAY,
+                        font,
+                    );
+                } else {
+                    self.active_tab = 0;
+                    self.diplomacy_target = None;
+                }
+            }
+        } else {
+            if ui_button(rx_top + 10.0 * s, 31.0 * s, 237.0 * s, 23.0 * s, "▶ СТАРТ 1910 (ПАУЗА)", true, s, tap, font) {
+                self.screen = AppScreen::InGame;
+                self.menu_modal = MenuModal::None;
+                self.started = true;
+                self.paused = true;
+                self.hour_accum = 0.0;
+                ui_hit = true;
+            }
+            draw_rectangle(sw * 0.5 - 296.0 * s, 68.0 * s, 592.0 * s, 30.0 * s, Color::from_rgba(18, 22, 28, 232));
+            draw_rectangle_lines(sw * 0.5 - 296.0 * s, 68.0 * s, 592.0 * s, 30.0 * s, 1.2 * s, Color::from_rgba(168, 138, 72, 210));
+            if ui_button(sw * 0.5 - 290.0 * s, 71.0 * s, 128.0 * s, 24.0 * s, "◀ МЕНЮ СТРАН", false, s, tap, font) {
+                self.country_select_modal = true;
+                ui_hit = true;
+            }
+            draw_txt("Нажмите на ЛЮБУЮ страну на карте, затем СТАРТ 1910", sw * 0.5 - 152.0 * s, 88.0 * s, 14.2 * s, GOLD, font);
+        }
+
+        if self.started && self.frontline_mode {
+            draw_rectangle(sw * 0.5 - 250.0 * s, 68.0 * s, 500.0 * s, 28.0 * s, Color::from_rgba(68, 46, 18, 240));
+            draw_rectangle_lines(sw * 0.5 - 250.0 * s, 68.0 * s, 500.0 * s, 28.0 * s, 1.6 * s, GOLD);
+            draw_txt("ЛИНИЯ ФРОНТА: НАЖМИТЕ НА СОСЕДНЮЮ СТРАНУ НА КАРТЕ", sw * 0.5 - 234.0 * s, 87.0 * s, 14.2 * s, GOLD, font);
+        } else if self.started && self.order_mode {
+            draw_rectangle(sw * 0.5 - 245.0 * s, 68.0 * s, 490.0 * s, 28.0 * s, Color::from_rgba(24, 58, 32, 235));
+            draw_rectangle_lines(sw * 0.5 - 245.0 * s, 68.0 * s, 490.0 * s, 28.0 * s, 1.5 * s, GREEN);
+            draw_txt("НАЖМИТЕ НА ЛЮБОЙ РЕГИОН НА КАРТЕ ДЛЯ МАРША / АТАКИ", sw * 0.5 - 230.0 * s, 87.0 * s, 14.0 * s, WHITE, font);
+        }
+
+        let (min_zoom, max_zoom) = self.zoom_bounds();
+        if ui_button(sw - 46.0 * s, 72.0 * s, 38.0 * s, 38.0 * s, " +", false, s, tap, font) {
+            self.zoom = (self.zoom * 1.28).clamp(min_zoom, max_zoom);
+            ui_hit = true;
+        }
+        if ui_button(sw - 46.0 * s, 116.0 * s, 38.0 * s, 38.0 * s, " -", false, s, tap, font) {
+            self.zoom = (self.zoom * 0.78).clamp(min_zoom, max_zoom);
+            ui_hit = true;
+        }
+
+        // Нижняя левая панель выбранного региона
+        if self.active_tab == 0 && self.sim.peace_conf.is_none() {
+            if let Some(pid) = self.selected_prov {
+                let px = 10.0 * s;
+                let py = sh - 228.0 * s;
+                draw_rectangle(px, py, 326.0 * s, 218.0 * s, Color::from_rgba(18, 22, 28, 238));
+                draw_rectangle_lines(px, py, 326.0 * s, 218.0 * s, 1.5 * s, Color::from_rgba(140, 130, 100, 220));
+
+                let (p_name, owner, p_terrain, p_civ, p_mil, p_dock, p_air, p_used, p_cap, p_inf, p_fort, p_coastal, p_sup, p_core, p_res, p_comp, p_gfill) = {
+                    let p = &self.sim.provinces[pid];
+                    (
+                        p.name,
+                        p.owner,
+                        p.terrain,
+                        p.civ_factories,
+                        p.mil_factories,
+                        p.dockyards,
+                        p.airbase,
+                        p.used_slots(),
+                        p.total_slots(),
+                        p.infrastructure,
+                        p.forts,
+                        p.coastal,
+                        p.supplied,
+                        p.is_core(p.owner),
+                        p.resistance,
+                        p.compliance,
+                        p.garrison_fill,
+                    )
+                };
+                let q_fac = self.sim.queued_factory_slots(owner, pid);
+                let free_slots = self.sim.free_building_slots(owner, pid);
+                let divs_here = self.sim.divisions.iter().filter(|d| d.province == pid && d.owner == owner).count();
+                let battle_info = self.sim.province_battle_info(pid);
+
+                draw_txt(p_name, px + 10.0 * s, py + 20.0 * s, 16.0 * s, GOLD, font);
+                let core_badge = if p_core { "НАЦ." } else { "ОККУП." };
+                draw_txt(
+                    core_badge,
+                    px + 266.0 * s,
+                    py + 20.0 * s,
+                    11.5 * s,
+                    if p_core { Color::from_rgba(120, 235, 145, 255) } else { ORANGE },
+                    font,
+                );
+                let sup_str = if p_sup { "Снабж: ОК" } else { "КОТЁЛ!" };
+                draw_txt(
+                    &format!("{} [{}] | {} | {}", self.sim.countries[owner].name, self.sim.countries[owner].tag, terrain_name(p_terrain), sup_str),
+                    px + 10.0 * s,
+                    py + 37.0 * s,
+                    12.2 * s,
+                    if p_sup { WHITE } else { RED },
+                    font,
+                );
+                if !p_core {
+                    draw_txt(
+                        &format!("Ненац. | Сопр:{:.0}%  Подч:{:.0}%  Гарн:{:.0}%", p_res, p_comp, p_gfill * 100.0),
+                        px + 10.0 * s,
+                        py + 53.0 * s,
+                        11.4 * s,
+                        if p_res >= 40.0 { Color::from_rgba(245, 120, 110, 255) } else { Color::from_rgba(245, 195, 95, 255) },
+                        font,
+                    );
+                } else {
+                    let coast_txt = if p_coastal { "Нац. терр. | Выход к морю: Да (верфи)" } else { "Нац. терр. | Выход к морю: Нет (суша)" };
+                    draw_txt(
+                        coast_txt,
+                        px + 10.0 * s,
+                        py + 53.0 * s,
+                        11.3 * s,
+                        if p_coastal { Color::from_rgba(80, 225, 210, 255) } else { Color::from_rgba(135, 215, 155, 255) },
+                        font,
+                    );
+                }
+                let slots_txt = if let Some((aw, dw_b, mw, _, _)) = battle_info {
+                    format!("БОЙ! Фронт: {}/{} vs {}/{}", aw, mw, dw_b, mw)
+                } else if q_fac > 0 {
+                    format!("Ячейки: {}+{}/{} [{}]", p_used, q_fac, p_cap, slot_category(p_cap))
+                } else {
+                    format!("Ячейки: {}/{} [{}]", p_used, p_cap, slot_category(p_cap))
+                };
+                draw_txt(
+                    &slots_txt,
+                    px + 10.0 * s,
+                    py + 69.0 * s,
+                    11.8 * s,
+                    if battle_info.is_some() {
+                        ORANGE
+                    } else if free_slots == 0 {
+                        Color::from_rgba(235, 115, 105, 255)
+                    } else {
+                        Color::from_rgba(140, 235, 155, 255)
+                    },
+                    font,
+                );
+                draw_txt(
+                    &format!("Гр:{} Воен:{} Верфь:{} Инфр:{}/5 Аэро:{}/5 Дот:{}/5 Див:{}", p_civ, p_mil, p_dock, p_inf, p_air, p_fort, divs_here),
+                    px + 10.0 * s,
+                    py + 85.0 * s,
+                    11.5 * s,
+                    LIGHTGRAY,
+                    font,
+                );
+                let mut border_summary: Vec<String> = Vec::new();
+                for &nb in &self.sim.provinces[pid].neighbors {
+                    let nb_own = self.sim.provinces[nb].owner;
+                    if nb_own != owner {
+                        let nb_cnt = self.sim.divisions.iter().filter(|d| d.province == nb && d.owner == nb_own).count();
+                        if nb_cnt > 0 {
+                            let tag = self.sim.countries[nb_own].tag;
+                            let entry = format!("{}:{}", tag, nb_cnt);
+                            if !border_summary.contains(&entry) {
+                                border_summary.push(entry);
+                            }
+                        }
+                    }
+                }
+                if !border_summary.is_empty() {
+                    draw_txt(
+                        &format!("На границе: {}", border_summary.join(", ")),
+                        px + 10.0 * s,
+                        py + 98.0 * s,
+                        10.8 * s,
+                        Color::from_rgba(245, 185, 95, 255),
+                        font,
+                    );
+                }
+
+                if self.started {
+                    if owner == self.player {
+                        let quick = [
+                            BuildKind::CivFactory,
+                            BuildKind::MilFactory,
+                            BuildKind::Dockyard,
+                            BuildKind::Infrastructure,
+                            BuildKind::Airbase,
+                            BuildKind::Fort,
+                        ];
+                        for (qi, kind) in quick.iter().enumerate() {
+                            let bx = px + 6.0 * s + qi as f32 * 52.5 * s;
+                            let by = py + 94.0 * s;
+                            let bw = 50.0 * s;
+                            let bh = 35.0 * s;
+                            let blocked = (kind.uses_factory_slot() && free_slots == 0)
+                                || (*kind == BuildKind::Dockyard && !p_coastal);
+                            let accent = if blocked { Color::from_rgba(185, 70, 70, 255) } else { build_kind_color(*kind) };
+                            let clicked = tap
+                                .map(|pt| pt.x >= bx && pt.x <= bx + bw && pt.y >= by && pt.y <= by + bh)
+                                .unwrap_or(false);
+                            draw_rectangle(bx, by, bw, bh, Color::from_rgba(34, 42, 54, 245));
+                            draw_rectangle(bx, by, bw, 2.5 * s, accent);
+                            draw_rectangle_lines(bx, by, bw, bh, 1.0 * s, if blocked { accent } else { GRAY });
+                            draw_build_icon(*kind, bx + 20.0 * s, by + 18.0 * s, 18.5 * s);
+                            draw_txt(if blocked { "0" } else { "+" }, bx + 34.0 * s, by + 23.0 * s, 15.0 * s, accent, font);
+                            if clicked {
+                                self.sim.queue_building(self.player, pid, *kind);
+                                ui_hit = true;
+                            }
+                        }
+
+                        let tpl_name = short_name(&self.sim.countries[self.player].templates[self.selected_tpl].name, 14);
+                        if !p_core && p_comp >= 80.0 && p_res <= 20.0 {
+                            if ui_button(px + 10.0 * s, py + 135.0 * s, 150.0 * s, 32.0 * s, &format!("+ Обуч: {}", tpl_name), false, s, tap, font) {
+                                self.sim.queue_division_training(self.player, self.selected_tpl, pid);
+                                ui_hit = true;
+                            }
+                            if ui_button(px + 164.0 * s, py + 135.0 * s, 152.0 * s, 32.0 * s, "НАЦИОН. (50 ПВ)", true, s, tap, font) {
+                                self.sim.integrate_province(self.player, pid);
+                                ui_hit = true;
+                            }
+                        } else if ui_button(px + 10.0 * s, py + 135.0 * s, 306.0 * s, 32.0 * s, &format!("+ Обучить: {}", tpl_name), false, s, tap, font) {
+                            self.sim.queue_division_training(self.player, self.selected_tpl, pid);
+                            ui_hit = true;
+                        }
+                        if ui_button(
+                            px + 10.0 * s,
+                            py + 173.0 * s,
+                            306.0 * s,
+                            32.0 * s,
+                            if self.order_mode { "ОТМЕНА ПРИКАЗА" } else { "МАРШ / АТАКА (ЛЮБОЙ РЕГИОН)" },
+                            self.order_mode,
+                            s,
+                            tap,
+                            font,
+                        ) {
+                            self.order_mode = !self.order_mode;
+                            ui_hit = true;
+                        }
+                    } else {
+                        if ui_button(px + 10.0 * s, py + 114.0 * s, 306.0 * s, 38.0 * s, "ОТКРЫТЬ ДИПЛОМАТИЮ", true, s, tap, font) {
+                            self.diplomacy_target = Some(owner);
+                            self.active_tab = 6;
+                            ui_hit = true;
+                        }
+                        let at_war = self.sim.is_at_war(self.player, owner);
+                        if !at_war {
+                            let has_wg = self.sim.has_war_goal(self.player, owner);
+                            let just_opt = self.sim.get_justification(self.player, owner).map(|j| (j.days_done, j.days_total));
+                            if has_wg {
+                                if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОБЪЯВИТЬ ВОЙНУ!", true, s, tap, font) {
+                                    ui_hit = true;
+                                    self.sim.declare_war_paid(self.player, owner);
+                                }
+                            } else if let Some((dd, dt)) = just_opt {
+                                if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, &format!("ОПРАВДАНИЕ: {}/{} дн.", dd, dt), false, s, tap, font) {
+                                    ui_hit = true;
+                                    self.diplomacy_target = Some(owner);
+                                    self.active_tab = 6;
+                                }
+                            } else if ui_button(px + 10.0 * s, py + 158.0 * s, 306.0 * s, 36.0 * s, "ОПРАВДАТЬ ВОЙНУ (30 ПВ)", false, s, tap, font) {
+                                ui_hit = true;
+                                self.sim.start_war_goal(self.player, owner);
+                            }
+                        } else {
+                            let ws = self.sim.total_side_war_score(self.player, owner);
+                            if ui_button(px + 10.0 * s, py + 158.0 * s, 150.0 * s, 36.0 * s, &format!("МИРН. КОНФ. ({:.0})", ws), true, s, tap, font) {
+                                ui_hit = true;
+                                self.sim.open_peace_conference(self.player, owner, false);
+                                self.paused = true;
+                            }
+                            if ui_button(px + 166.0 * s, py + 158.0 * s, 150.0 * s, 36.0 * s, "БЕЛЫЙ МИР", false, s, tap, font) {
+                                ui_hit = true;
+                                self.sim.make_peace_paid(self.player, owner);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===== ШТОРКИ «АЛЬЯНСЫ» И «ХРОНИКА» В ПРАВОМ НИЖНЕМ УГЛУ =====
+        {
+            let btn_w = 116.0 * s;
+            let btn_h = 28.0 * s;
+            let log_x = sw - btn_w - 8.0 * s;
+            let al_x = log_x - btn_w - 4.0 * s;
+            let btn_y = sh - btn_h - 8.0 * s;
+
+            let al_lbl = if self.show_alliances_drawer { "АЛЬЯНСЫ v" } else { "АЛЬЯНСЫ ^" };
+            if ui_button(al_x, btn_y, btn_w, btn_h, al_lbl, self.show_alliances_drawer, s, tap, font) {
+                self.show_alliances_drawer = !self.show_alliances_drawer;
+                if self.show_alliances_drawer {
+                    self.show_log_drawer = false;
+                }
+                ui_hit = true;
+            }
+
+            let log_lbl = if self.show_log_drawer { "ХРОНИКА v" } else { "ХРОНИКА ^" };
+            if ui_button(log_x, btn_y, btn_w, btn_h, log_lbl, self.show_log_drawer, s, tap, font) {
+                self.show_log_drawer = !self.show_log_drawer;
+                if self.show_log_drawer {
+                    self.show_alliances_drawer = false;
+                }
+                ui_hit = true;
+            }
+
+            if self.show_log_drawer {
+                let lw = 292.0 * s;
+                let lh = 108.0 * s;
+                let lx = sw - lw - 8.0 * s;
+                let ly = btn_y - lh - 4.0 * s;
+                draw_rectangle(lx, ly, lw, lh, Color::from_rgba(16, 20, 26, 242));
+                draw_rectangle_lines(lx, ly, lw, lh, 1.3 * s, GOLD);
+                draw_txt("ИСТОРИЧЕСКАЯ СВОДКА (1910)", lx + 8.0 * s, ly + 16.0 * s, 11.8 * s, GOLD, font);
+                for (i, line) in self.sim.logs.iter().rev().take(5).enumerate() {
+                    draw_txt(
+                        &short_name(line, 37),
+                        lx + 8.0 * s,
+                        ly + 33.0 * s + i as f32 * 15.0 * s,
+                        11.0 * s,
+                        if i == 0 { WHITE } else { LIGHTGRAY },
+                        font,
+                    );
+                }
+            } else if self.show_alliances_drawer {
+                let aw = 326.0 * s;
+                let ah = 184.0 * s;
+                let ax = sw - aw - 8.0 * s;
+                let ay = btn_y - ah - 4.0 * s;
+                draw_rectangle(ax, ay, aw, ah, Color::from_rgba(16, 20, 26, 245));
+                draw_rectangle_lines(ax, ay, aw, ah, 1.3 * s, GOLD);
+                draw_txt("АЛЬЯНСЫ (БЕЛЫЕ = БЕЗ АЛЬЯНСА)", ax + 8.0 * s, ay + 16.0 * s, 11.2 * s, GOLD, font);
+
+                let mut cy = ay + 24.0 * s;
+                if self.sim.alliances.is_empty() {
+                    draw_txt("Активных альянсов нет.", ax + 8.0 * s, cy + 12.0 * s, 11.0 * s, GRAY, font);
+                    cy += 22.0 * s;
+                } else {
+                    for al in self.sim.alliances.iter().take(4) {
+                        let lcol = self.sim.countries[al.leader].color;
+                        let acol = Color::from_rgba(lcol[0], lcol[1], lcol[2], 255);
+                        draw_rectangle(ax + 8.0 * s, cy, 4.0 * s, 26.0 * s, acol);
+                        draw_rectangle(ax + 12.0 * s, cy, aw - 20.0 * s, 26.0 * s, Color::from_rgba(24, 30, 38, 225));
+                        draw_txt(&short_name(&al.name, 22), ax + 16.0 * s, cy + 11.5 * s, 11.0 * s, acol, font);
+                        let m_tags: Vec<&str> = al.members.iter().map(|&m| self.sim.countries[m].tag).collect();
+                        draw_txt(&short_name(&m_tags.join(", "), 38), ax + 16.0 * s, cy + 23.0 * s, 10.0 * s, WHITE, font);
+                        cy += 29.0 * s;
+                    }
+                }
+
+                // Гарантии независимости и текущие войны внизу шторки
+                let gar_y = (ay + ah - 40.0 * s).max(cy + 4.0 * s);
+                draw_line(ax + 8.0 * s, gar_y - 4.0 * s, ax + aw - 8.0 * s, gar_y - 4.0 * s, 1.0 * s, DARKGRAY);
+                let gar_pairs: Vec<String> = self
+                    .sim
+                    .guarantees
+                    .iter()
+                    .take(5)
+                    .map(|&(g, t)| format!("{}->{}", self.sim.countries[g].tag, self.sim.countries[t].tag))
+                    .collect();
+                let gar_str = if gar_pairs.is_empty() {
+                    "Гарантии: нет".to_string()
+                } else {
+                    format!("Гарантии: {}", gar_pairs.join(", "))
+                };
+                draw_txt(&short_name(&gar_str, 44), ax + 8.0 * s, gar_y + 10.0 * s, 10.2 * s, Color::from_rgba(128, 218, 248, 255), font);
+
+                let war_pairs: Vec<String> = self
+                    .sim
+                    .wars
+                    .iter()
+                    .take(4)
+                    .map(|&(a, b)| format!("{} vs {}", self.sim.countries[a].tag, self.sim.countries[b].tag))
+                    .collect();
+                let war_str = if war_pairs.is_empty() {
+                    "Войны: в мире царит мир".to_string()
+                } else {
+                    format!("Войны: {}", war_pairs.join(" | "))
+                };
+                let extra_wg = if !self.sim.justifications.is_empty() || !self.sim.war_goals.is_empty() {
+                    format!(" | Оправд:{} Цели:{}", self.sim.justifications.len(), self.sim.war_goals.len())
+                } else {
+                    String::new()
+                };
+                draw_txt(
+                    &short_name(&format!("{}{}", war_str, extra_wg), 46),
+                    ax + 8.0 * s,
+                    gar_y + 26.0 * s,
+                    10.2 * s,
+                    if war_pairs.is_empty() { LIGHTGRAY } else { Color::from_rgba(245, 115, 105, 255) },
+                    font,
+                );
+            }
+        }
+
+
+        // ===== ВСПЛЫВАЮЩИЕ ДИПЛОМАТИЧЕСКИЕ УВЕДОМЛЕНИЯ СПРАВА СБОКУ (КАК В HoI4) =====
+        if self.started && !self.sim.diplo_notices.is_empty() {
+            let max_bottom = if self.show_alliances_drawer {
+                sh - 226.0 * s
+            } else if self.show_log_drawer {
+                sh - 150.0 * s
+            } else {
+                sh - 44.0 * s
+            };
+            let nw = 276.0 * s;
+            let nh = 56.0 * s;
+            let nx = sw - nw - 8.0 * s;
+            let mut ny = 162.0 * s;
+            let mut dismiss_id: Option<u32> = None;
+            let notices_snap = self.sim.diplo_notices.clone();
+            for n in notices_snap.iter().rev() {
+                if ny + nh > max_bottom {
+                    break;
+                }
+                let accent = diplo_notice_color(n.kind);
+                draw_rectangle(nx, ny, nw, nh, Color::from_rgba(16, 20, 28, 240));
+                draw_rectangle(nx, ny, 4.5 * s, nh, accent);
+                draw_rectangle_lines(nx, ny, nw, nh, 1.0 * s, Color::from_rgba(88, 96, 112, 230));
+
+                let ac = self.sim.countries[n.actor].color;
+                draw_rectangle(nx + 9.0 * s, ny + 5.5 * s, 9.5 * s, 9.5 * s, Color::from_rgba(ac[0], ac[1], ac[2], 255));
+                let mut tx_title = nx + 22.0 * s;
+                if let Some(tid) = n.target {
+                    let tc = self.sim.countries[tid].color;
+                    draw_rectangle(nx + 21.0 * s, ny + 5.5 * s, 9.5 * s, 9.5 * s, Color::from_rgba(tc[0], tc[1], tc[2], 255));
+                    tx_title = nx + 34.0 * s;
+                }
+                draw_txt(n.title, tx_title, ny + 13.5 * s, 9.8 * s, accent, font);
+                draw_txt(&n.date_str, nx + nw - 82.0 * s, ny + 13.5 * s, 9.0 * s, GRAY, font);
+
+                let bx = nx + nw - 19.0 * s;
+                let by = ny + 3.0 * s;
+                let clicked_x = tap
+                    .map(|p| p.x >= bx && p.x <= bx + 16.0 * s && p.y >= by && p.y <= by + 15.0 * s)
+                    .unwrap_or(false);
+                draw_rectangle(bx, by, 16.0 * s, 14.0 * s, Color::from_rgba(38, 44, 56, 235));
+                draw_txt("x", bx + 5.0 * s, by + 10.5 * s, 10.0 * s, LIGHTGRAY, font);
+                if clicked_x {
+                    dismiss_id = Some(n.id);
+                    ui_hit = true;
+                } else if tap
+                    .map(|p| p.x >= nx && p.x <= nx + nw && p.y >= ny && p.y <= ny + nh)
+                    .unwrap_or(false)
+                {
+                    ui_hit = true;
+                }
+
+                let wrapped = wrap_short_lines(&n.body, 38, 2);
+                for (li, wl) in wrapped.iter().enumerate() {
+                    draw_txt(wl, nx + 10.0 * s, ny + 29.0 * s + li as f32 * 13.5 * s, 10.2 * s, WHITE, font);
+                }
+
+                let ratio = (n.time_left / n.max_time.max(0.1)).clamp(0.0, 1.0);
+                draw_rectangle(nx + 4.5 * s, ny + nh - 2.6 * s, (nw - 4.5 * s) * ratio, 2.6 * s, accent);
+
+                ny += nh + 4.0 * s;
+            }
+            if let Some(id) = dismiss_id {
+                self.sim.dismiss_diplo_notice(id);
+            }
+        }
+
+        // ===== ОКНО МИРНОЙ КОНФЕРЕНЦИИ (ОЧКИ ЗАВОЕВАНИЯ И АННЕКСИЯ РЕГИОНОВ) =====
+        if self.started && self.sim.peace_conf.is_some() {
+            let pc_snap = self.sim.peace_conf.clone().unwrap();
+            let dx = 10.0 * s;
+            let dy = 66.0 * s;
+            let dw = 466.0 * s;
+            let dh = 382.0 * s;
+            draw_rectangle(dx, dy, dw, dh, Color::from_rgba(16, 20, 26, 250));
+            draw_rectangle_lines(dx, dy, dw, dh, 2.0 * s, GOLD);
+
+            let win_tag = self.sim.countries[pc_snap.winner].tag;
+            let lose_tag = self.sim.countries[pc_snap.loser].tag;
+            let lose_name = self.sim.countries[pc_snap.loser].name;
+            let spent = self.sim.peace_spent_points(&pc_snap);
+            let rem = (pc_snap.points_total - spent).max(0.0);
+
+            draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(44, 36, 22, 250));
+            let hdr_txt = if pc_snap.auto_capitulated {
+                format!("МИРНАЯ КОНФ. (КАПИТУЛЯЦИЯ {}): {} vs {}", lose_tag, win_tag, lose_tag)
+            } else {
+                format!("ЧАСТИЧНЫЙ МИР: {} vs {} ({})", win_tag, lose_tag, short_name(lose_name, 12))
+            };
+            draw_txt(&hdr_txt, dx + 10.0 * s, dy + 19.5 * s, 12.2 * s, GOLD, font);
+            if !pc_snap.auto_capitulated {
+                if ui_button(dx + dw - 30.0 * s, dy + 4.0 * s, 24.0 * s, 20.0 * s, "X", false, s, tap, font) {
+                    self.sim.peace_conf = None;
+                    ui_hit = true;
+                }
+            }
+
+            draw_txt(
+                &format!("Очки завоевания: ост. {:.0} / {:.0}  (выбрано рег.: {})", rem, pc_snap.points_total, pc_snap.claims.len()),
+                dx + 10.0 * s,
+                dy + 43.0 * s,
+                11.6 * s,
+                Color::from_rgba(248, 212, 118, 255),
+                font,
+            );
+            let bar_w = dw - 20.0 * s;
+            let used_frac = if pc_snap.points_total > 0.1 {
+                (spent / pc_snap.points_total).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            draw_rectangle(dx + 10.0 * s, dy + 49.0 * s, bar_w, 10.0 * s, Color::from_rgba(36, 42, 52, 255));
+            draw_rectangle(dx + 10.0 * s, dy + 49.0 * s, bar_w * used_frac, 10.0 * s, Color::from_rgba(225, 178, 62, 255));
+            draw_rectangle_lines(dx + 10.0 * s, dy + 49.0 * s, bar_w, 10.0 * s, 1.0 * s, GRAY);
+
+            let mut list_top = dy + 68.0 * s;
+            if !pc_snap.allies.is_empty() {
+                draw_txt("ОТДАТЬ:", dx + 10.0 * s, dy + 78.0 * s, 10.6 * s, LIGHTGRAY, font);
+                let mut rx = dx + 68.0 * s;
+                let mut recips = vec![pc_snap.winner];
+                recips.extend(pc_snap.allies.iter().copied());
+                let mut set_recip: Option<usize> = None;
+                for rid in recips.into_iter().take(5) {
+                    let rtag = self.sim.countries[rid].tag;
+                    if ui_button(rx, dy + 64.0 * s, 58.0 * s, 21.0 * s, rtag, pc_snap.recipient == rid, s, tap, font) {
+                        set_recip = Some(rid);
+                        ui_hit = true;
+                    }
+                    rx += 62.0 * s;
+                }
+                if let Some(rid) = set_recip {
+                    self.sim.peace_set_recipient(rid);
+                }
+                list_top = dy + 90.0 * s;
+            }
+
+            let cands = self.sim.peace_candidates(&pc_snap);
+            let visible_rows = if !pc_snap.allies.is_empty() { 6usize } else { 7usize };
+            let max_scroll = cands.len().saturating_sub(visible_rows);
+            let cur_scroll = pc_snap.scroll.min(max_scroll);
+            if cur_scroll != pc_snap.scroll {
+                if let Some(pc) = self.sim.peace_conf.as_mut() {
+                    pc.scroll = cur_scroll;
+                }
+            }
+
+            let row_h = 33.0 * s;
+            let mut toggle_pid: Option<usize> = None;
+            if cands.is_empty() {
+                draw_txt("Нет доступных территорий для раздела.", dx + 12.0 * s, list_top + 24.0 * s, 12.0 * s, GRAY, font);
+            } else {
+                let pc_hint = if pc_snap.auto_capitulated {
+                    "Кликните по региону в списке или прямо на карте:"
+                } else {
+                    "Доступны только фактически захваченные регионы:"
+                };
+                draw_txt(pc_hint, dx + 10.0 * s, list_top + 10.0 * s, 9.8 * s, GRAY, font);
+                let mut ry = list_top + 15.0 * s;
+                for &(pid, is_occ) in cands.iter().skip(cur_scroll).take(visible_rows) {
+                    let pname = short_name(self.sim.provinces[pid].name, 16);
+                    let p_fac = self.sim.provinces[pid].used_slots();
+                    let claimed_by = pc_snap.claims.iter().find(|&&(cp, _)| cp == pid).map(|&(_, r)| r);
+                    let cost_for = claimed_by.unwrap_or(pc_snap.recipient);
+                    let cost = self.sim.province_war_cost(pid, cost_for);
+                    let is_core = self.sim.provinces[pid].is_core(pc_snap.recipient);
+
+                    let rw = dw - 44.0 * s;
+                    let rx0 = dx + 10.0 * s;
+                    let bg = if claimed_by.is_some() {
+                        Color::from_rgba(62, 54, 24, 245)
+                    } else {
+                        Color::from_rgba(26, 32, 42, 238)
+                    };
+                    draw_rectangle(rx0, ry, rw, row_h - 3.0 * s, bg);
+                    draw_rectangle_lines(
+                        rx0,
+                        ry,
+                        rw,
+                        row_h - 3.0 * s,
+                        1.0 * s,
+                        if claimed_by.is_some() { GOLD } else { Color::from_rgba(74, 82, 96, 235) },
+                    );
+                    draw_txt(&pname, rx0 + 6.0 * s, ry + 19.0 * s, 11.2 * s, WHITE, font);
+                    let mut badge = String::new();
+                    if is_occ { badge.push_str("ЗАХВ. "); }
+                    if is_core { badge.push_str("НАЦ. "); }
+                    if !badge.is_empty() {
+                        draw_txt(
+                            &badge,
+                            rx0 + 148.0 * s,
+                            ry + 19.0 * s,
+                            9.6 * s,
+                            if is_occ { Color::from_rgba(110, 235, 138, 255) } else { Color::from_rgba(120, 210, 248, 255) },
+                            font,
+                        );
+                    }
+                    draw_txt(&format!("Ф:{}", p_fac), rx0 + 236.0 * s, ry + 19.0 * s, 10.0 * s, LIGHTGRAY, font);
+                    draw_txt(&format!("{:.0} очк.", cost), rx0 + 278.0 * s, ry + 19.0 * s, 10.5 * s, GOLD, font);
+                    let act_lbl = if let Some(rc) = claimed_by {
+                        format!("-> {}", self.sim.countries[rc].tag)
+                    } else {
+                        "ВЗЯТЬ".to_string()
+                    };
+                    draw_txt(
+                        &act_lbl,
+                        rx0 + rw - 66.0 * s,
+                        ry + 19.0 * s,
+                        10.6 * s,
+                        if claimed_by.is_some() { GOLD } else { Color::from_rgba(155, 225, 165, 255) },
+                        font,
+                    );
+                    if tap
+                        .map(|p| p.x >= rx0 && p.x <= rx0 + rw && p.y >= ry && p.y <= ry + row_h - 3.0 * s)
+                        .unwrap_or(false)
+                    {
+                        toggle_pid = Some(pid);
+                        ui_hit = true;
+                    }
+                    ry += row_h;
+                }
+
+                if cands.len() > visible_rows {
+                    let sx = dx + dw - 30.0 * s;
+                    if ui_button(sx, list_top + 15.0 * s, 22.0 * s, 44.0 * s, "^", false, s, tap, font) {
+                        if let Some(pc) = self.sim.peace_conf.as_mut() {
+                            pc.scroll = pc.scroll.saturating_sub(2);
+                        }
+                        ui_hit = true;
+                    }
+                    if ui_button(sx, list_top + 66.0 * s, 22.0 * s, 44.0 * s, "v", false, s, tap, font) {
+                        if let Some(pc) = self.sim.peace_conf.as_mut() {
+                            pc.scroll = (pc.scroll + 2).min(max_scroll);
+                        }
+                        ui_hit = true;
+                    }
+                }
+            }
+            if let Some(pid) = toggle_pid {
+                self.sim.peace_toggle_claim(pid);
+            }
+
+            let by = dy + dh - 39.0 * s;
+            if ui_button(dx + 10.0 * s, by, 108.0 * s, 30.0 * s, "ЗАБРАТЬ ЗАХВ.", false, s, tap, font) {
+                self.sim.peace_claim_all_occupied();
+                ui_hit = true;
+            }
+            if ui_button(dx + 122.0 * s, by, 84.0 * s, 30.0 * s, "СБРОСИТЬ", false, s, tap, font) {
+                self.sim.peace_clear_claims();
+                ui_hit = true;
+            }
+            if ui_button(dx + 210.0 * s, by, 104.0 * s, 30.0 * s, "БЕЛЫЙ МИР", false, s, tap, font) {
+                self.sim.peace_conf_white_peace();
+                self.was_peace_conf = false;
+                ui_hit = true;
+            }
+            if ui_button(dx + 318.0 * s, by, 138.0 * s, 30.0 * s, "ПОДТВЕРДИТЬ", true, s, tap, font) {
+                self.sim.confirm_peace_conference();
+                self.was_peace_conf = false;
+                ui_hit = true;
+            }
+        }
+
+        if !ui_hit && self.menu_modal == MenuModal::None {
+            if let Some(pos) = tap {
+                if !self.is_over_ui(pos) {
+                    if let Some(pid) = self.province_at_screen(pos.x, pos.y) {
+                        if !self.started {
+                            self.player = self.sim.provinces[pid].owner;
+                            self.sim.player_id = self.player;
+                            self.selected_prov = Some(pid);
+                        } else if self.sim.peace_conf.is_some() {
+                            self.sim.peace_toggle_claim(pid);
+                        } else if self.frontline_mode {
+                            let target_country = self.sim.provinces[pid].owner;
+                            if let Some(aid) = self.selected_army {
+                                self.sim.set_army_frontline(self.player, aid, Some(target_country), Some(pid));
+                            } else if let Some(mid) = self.selected_marshal {
+                                self.sim.set_marshal_frontline(self.player, mid, Some(target_country), Some(pid));
+                            }
+                            self.frontline_mode = false;
+                        } else if self.active_tab == 1 && self.build_brush.is_some() {
+                            if let Some(kind) = self.build_brush {
+                                if self.sim.provinces[pid].owner == self.player {
+                                    self.sim.queue_building(self.player, pid, kind);
+                                } else {
+                                    self.sim.push_log("Строить можно только в своих регионах!".to_string());
+                                }
+                            }
+                        } else if self.active_tab == 4 && self.rebase_wing_idx.is_some() {
+                            if let Some(wi) = self.rebase_wing_idx {
+                                if self.sim.rebase_air_wing(self.player, wi, pid) {
+                                    self.rebase_wing_idx = None;
+                                }
+                            }
+                        } else if self.order_mode {
+                            if let Some(from) = self.selected_prov {
+                                self.sim.issue_move_order(self.player, from, pid);
+                            }
+                            self.order_mode = false;
+                        } else {
+                            let clicked_owner = self.sim.provinces[pid].owner;
+                            if clicked_owner != self.player {
+                                self.selected_prov = Some(pid);
+                                self.diplomacy_target = Some(clicked_owner);
+                                self.active_tab = 6;
+                                self.build_brush = None;
+                                self.editing_tpl = false;
+                            } else {
+                                if self.active_tab == 6 {
+                                    self.active_tab = 0;
+                                    self.diplomacy_target = None;
+                                }
+                                if self.selected_prov == Some(pid) {
+                                    self.selected_prov = None;
+                                } else {
+                                    self.selected_prov = Some(pid);
+                                }
+                            }
+                        }
+                    } else {
+                        self.selected_prov = None;
+                    }
+                }
+            }
+            if self.started {
+                if let Some(rpos) = self.right_click_pos {
+                    if !self.is_over_ui(rpos) {
+                        if let (Some(from), Some(to)) = (self.selected_prov, self.province_at_screen(rpos.x, rpos.y)) {
+                            self.sim.issue_move_order(self.player, from, to);
+                        }
+                    }
+                }
+            }
+        }
+
+        match self.menu_modal {
+            MenuModal::PauseMenu => self.draw_pause_menu(),
+            MenuModal::Credits => self.draw_credits_modal(),
+            MenuModal::Settings => self.draw_settings_modal(),
+            MenuModal::LoadSave { can_save } => self.draw_load_save_modal(can_save),
+            MenuModal::None => {}
+        }
+        self.draw_toast();
+    }
+}
+
+fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, s: f32, tap: Option<Vec2>, font: Option<&Font>) -> bool {
+    let clicked = tap.map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).unwrap_or(false);
+    let bg = if active { Color::from_rgba(165, 128, 48, 245) } else { Color::from_rgba(40, 48, 60, 245) };
+    draw_rectangle(x, y, w, h, bg);
+    draw_rectangle_lines(x, y, w, h, 1.2 * s, if active { GOLD } else { GRAY });
+    draw_txt(label, x + 6.0 * s, y + h * 0.66, 12.2 * s, WHITE, font);
+    clicked
+}
+
+fn ui_danger_button(x: f32, y: f32, w: f32, h: f32, label: &str, s: f32, tap: Option<Vec2>, font: Option<&Font>) -> bool {
+    let clicked = tap.map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).unwrap_or(false);
+    draw_rectangle(x, y, w, h, Color::from_rgba(148, 38, 38, 248));
+    draw_rectangle_lines(x, y, w, h, 1.2 * s, Color::from_rgba(235, 118, 108, 255));
+    draw_txt(label, x + 6.0 * s, y + h * 0.66, 11.4 * s, WHITE, font);
+    clicked
+}
+
+const ICON_SMALL: [u8; 16 * 16 * 4] = [
+    0x13,0x1b,0x28,0xf9,0x0f,0x1a,0x2b,0xf8,0x16,0x1f,0x2d,0xf9,0x24,0x29,0x2f,0xfd,0x24,0x2a,0x30,0xfa,0x25,0x2b,0x32,0xfd,0x25,0x2b,0x34,0xfa,0x26,0x2c,0x33,0xfc,
+    0x26,0x2c,0x33,0xfc,0x25,0x2b,0x34,0xfa,0x25,0x2b,0x32,0xfd,0x24,0x2a,0x30,0xfa,0x24,0x29,0x2f,0xfd,0x16,0x1f,0x2d,0xf9,0x0f,0x1a,0x2b,0xf8,0x13,0x1b,0x28,0xf9,
+    0x0f,0x1a,0x2b,0xf8,0x27,0x2b,0x2e,0xf6,0x48,0x43,0x32,0xf9,0x3b,0x3a,0x33,0xfe,0x3c,0x3c,0x35,0xfc,0x3e,0x3e,0x36,0xfe,0x3e,0x3e,0x37,0xfc,0x3c,0x3d,0x37,0xfd,
+    0x3c,0x3d,0x37,0xfd,0x3e,0x3e,0x37,0xfc,0x3e,0x3e,0x36,0xfe,0x3c,0x3c,0x35,0xfc,0x3b,0x3a,0x33,0xfe,0x48,0x43,0x32,0xf9,0x28,0x2c,0x2e,0xf6,0x0f,0x1a,0x2b,0xf8,
+    0x16,0x1f,0x2d,0xf9,0x48,0x43,0x32,0xf9,0x1e,0x27,0x34,0xf6,0x13,0x20,0x36,0xf8,0x18,0x25,0x3a,0xf5,0x14,0x22,0x3b,0xf8,0x17,0x26,0x3c,0xf8,0x21,0x2c,0x3d,0xfa,
+    0x21,0x2c,0x3d,0xfa,0x17,0x26,0x3c,0xf8,0x14,0x22,0x3b,0xf8,0x18,0x25,0x3a,0xf5,0x13,0x20,0x36,0xf8,0x1d,0x27,0x34,0xf6,0x48,0x43,0x32,0xf9,0x17,0x1f,0x2d,0xf9,
+    0x24,0x29,0x2f,0xfd,0x3b,0x3a,0x33,0xfd,0x13,0x20,0x36,0xf8,0x1f,0x29,0x39,0xfb,0x16,0x23,0x38,0xf8,0x31,0x38,0x3e,0xfa,0x41,0x42,0x3f,0xe9,0x43,0x44,0x3f,0xe2,
+    0x41,0x44,0x40,0xe2,0x3f,0x43,0x40,0xe8,0x31,0x38,0x3e,0xfa,0x17,0x23,0x39,0xf8,0x1f,0x2a,0x39,0xfb,0x13,0x20,0x36,0xf8,0x3a,0x3a,0x34,0xfd,0x25,0x2a,0x2f,0xfd,
+    0x24,0x2a,0x30,0xfa,0x3c,0x3c,0x35,0xfb,0x16,0x24,0x39,0xf5,0x1e,0x2b,0x3d,0xf8,0x54,0x56,0x53,0xf8,0x36,0x3e,0x3e,0xe5,0x0a,0x25,0x39,0xde,0x2c,0x3b,0x39,0xea,
+    0x33,0x39,0x35,0xea,0x13,0x23,0x34,0xde,0x37,0x3e,0x3f,0xe5,0x52,0x54,0x51,0xf7,0x1e,0x2b,0x3c,0xf7,0x16,0x24,0x39,0xf5,0x3c,0x3c,0x35,0xfb,0x25,0x2a,0x30,0xfa,
+    0x25,0x2b,0x32,0xfd,0x3e,0x3d,0x36,0xfe,0x15,0x23,0x3b,0xf8,0x2a,0x32,0x3b,0xfb,0x4e,0x55,0x55,0xec,0x70,0x6a,0x56,0xee,0x8b,0x51,0x32,0xf6,0x9d,0x56,0x36,0xfd,
+    0x66,0x62,0x50,0xfd,0x5b,0x5c,0x4a,0xf6,0x66,0x64,0x51,0xec,0x4d,0x53,0x52,0xe9,0x2a,0x32,0x3b,0xfb,0x15,0x23,0x3b,0xf8,0x3d,0x3d,0x36,0xfd,0x26,0x2c,0x32,0xfd,
+    0x25,0x2c,0x32,0xfb,0x40,0x3e,0x37,0xfb,0x14,0x24,0x3d,0xf6,0x3e,0x41,0x40,0xf2,0x0c,0x21,0x34,0xde,0x53,0x48,0x3a,0xed,0xaa,0x2b,0x26,0xff,0x87,0x20,0x23,0xff,
+    0x1c,0x38,0x57,0xff,0x28,0x47,0x64,0xff,0x48,0x48,0x39,0xeb,0x0e,0x20,0x33,0xde,0x3e,0x41,0x40,0xf2,0x14,0x24,0x3d,0xf6,0x3e,0x3e,0x37,0xfb,0x26,0x2c,0x32,0xfb,
+    0x26,0x2c,0x33,0xfc,0x3f,0x3f,0x38,0xfd,0x17,0x25,0x3d,0xf9,0x44,0x45,0x3e,0xf1,0x25,0x31,0x37,0xea,0x61,0x55,0x39,0xf2,0x8b,0x41,0x32,0xff,0x60,0x3f,0x34,0xff,
+    0x47,0x44,0x40,0xff,0x56,0x4d,0x4c,0xff,0x5b,0x55,0x3a,0xf0,0x27,0x32,0x37,0xea,0x44,0x45,0x3e,0xf1,0x17,0x25,0x3d,0xf9,0x3e,0x3e,0x38,0xfd,0x27,0x2d,0x34,0xfc,
+    0x26,0x2c,0x33,0xfc,0x3f,0x3f,0x38,0xfd,0x15,0x25,0x3d,0xf8,0x40,0x43,0x40,0xf2,0x17,0x26,0x33,0xe2,0x2e,0x36,0x3a,0xe7,0x58,0x62,0x5e,0xff,0x19,0x3a,0x55,0xff,
+    0x84,0x25,0x24,0xff,0xa3,0x4c,0x30,0xfc,0x24,0x34,0x38,0xe5,0x17,0x25,0x33,0xe2,0x40,0x43,0x40,0xf2,0x15,0x25,0x3d,0xf8,0x3e,0x3e,0x38,0xfd,0x27,0x2d,0x33,0xfc,
+    0x25,0x2c,0x32,0xfb,0x3e,0x3e,0x37,0xfb,0x14,0x24,0x3d,0xf6,0x31,0x37,0x3f,0xf6,0x39,0x43,0x46,0xe7,0x49,0x56,0x5f,0xea,0x48,0x50,0x49,0xeb,0x5b,0x5d,0x50,0xfc,
+    0x9a,0x4e,0x31,0xfc,0x55,0x4d,0x3b,0xeb,0x4a,0x5b,0x63,0xec,0x39,0x43,0x48,0xe6,0x32,0x39,0x3f,0xf6,0x14,0x24,0x3d,0xf6,0x3e,0x3e,0x37,0xfb,0x26,0x2c,0x33,0xfb,
+    0x25,0x2b,0x32,0xfd,0x3e,0x3e,0x37,0xfd,0x17,0x25,0x3a,0xf8,0x21,0x2d,0x3e,0xfc,0x67,0x64,0x5a,0xf5,0x49,0x43,0x40,0xe7,0x1f,0x22,0x32,0xe5,0x5c,0x4b,0x36,0xef,
+    0x57,0x4a,0x34,0xef,0x1e,0x22,0x33,0xe5,0x4b,0x45,0x41,0xe8,0x6a,0x66,0x5c,0xf6,0x21,0x2d,0x3d,0xfb,0x17,0x25,0x3b,0xf8,0x3d,0x3d,0x37,0xfd,0x26,0x2c,0x32,0xfd,
+    0x24,0x2a,0x30,0xfa,0x3d,0x3c,0x35,0xfb,0x16,0x25,0x39,0xf5,0x1e,0x29,0x3b,0xf7,0x6e,0x2e,0x27,0xfc,0xa0,0x34,0x28,0xff,0xa2,0x41,0x31,0xff,0xa8,0x62,0x40,0xfc,
+    0xac,0x65,0x41,0xfc,0xa5,0x4b,0x35,0xff,0x9f,0x32,0x27,0xff,0x6f,0x2f,0x27,0xfd,0x1e,0x28,0x3a,0xf7,0x16,0x25,0x3a,0xf5,0x3c,0x3c,0x35,0xfb,0x25,0x2a,0x30,0xfa,
+    0x24,0x29,0x2f,0xfd,0x3b,0x3a,0x33,0xfd,0x13,0x21,0x36,0xf8,0x22,0x29,0x38,0xfb,0x33,0x2d,0x38,0xf9,0x39,0x35,0x3d,0xfb,0x39,0x38,0x3f,0xf8,0x3d,0x40,0x43,0xfb,
+    0x3e,0x42,0x43,0xfb,0x39,0x39,0x41,0xf7,0x39,0x35,0x3d,0xfb,0x33,0x2d,0x38,0xf9,0x22,0x29,0x38,0xfb,0x13,0x20,0x36,0xf8,0x3a,0x3a,0x33,0xfd,0x25,0x2a,0x2f,0xfd,
+    0x16,0x1f,0x2d,0xf9,0x48,0x43,0x32,0xf9,0x1d,0x26,0x34,0xf6,0x13,0x20,0x36,0xf8,0x12,0x24,0x3a,0xf5,0x11,0x23,0x3b,0xf8,0x12,0x24,0x3d,0xf5,0x13,0x24,0x3c,0xf7,
+    0x12,0x23,0x3c,0xf7,0x12,0x24,0x3d,0xf5,0x11,0x23,0x3b,0xf8,0x12,0x24,0x3a,0xf5,0x13,0x20,0x36,0xf8,0x1b,0x26,0x34,0xf6,0x48,0x43,0x32,0xf9,0x17,0x20,0x2d,0xf9,
+    0x0f,0x1a,0x2b,0xf8,0x28,0x2c,0x2e,0xf7,0x48,0x43,0x32,0xf9,0x3a,0x3a,0x33,0xfe,0x3d,0x3c,0x35,0xfc,0x3e,0x3d,0x36,0xfe,0x3e,0x3e,0x37,0xfc,0x3f,0x3e,0x38,0xfe,
+    0x3f,0x3f,0x38,0xfe,0x3e,0x3e,0x37,0xfc,0x3e,0x3d,0x36,0xfe,0x3d,0x3c,0x35,0xfc,0x3a,0x3a,0x33,0xfe,0x48,0x43,0x32,0xf9,0x29,0x2c,0x2e,0xf7,0x0f,0x1a,0x2b,0xf8,
+    0x13,0x1b,0x28,0xf9,0x0f,0x1a,0x2b,0xf8,0x17,0x20,0x2d,0xf9,0x25,0x2a,0x2f,0xfd,0x25,0x2a,0x30,0xfa,0x26,0x2c,0x32,0xfd,0x26,0x2c,0x34,0xfa,0x27,0x2d,0x33,0xfc,
+    0x27,0x2d,0x33,0xfc,0x26,0x2c,0x34,0xfa,0x26,0x2c,0x32,0xfd,0x25,0x2a,0x30,0xfa,0x25,0x2a,0x2f,0xfd,0x17,0x20,0x2d,0xf9,0x0f,0x1a,0x2b,0xf8,0x13,0x1b,0x28,0xf9,
+];
+
+const ICON_MEDIUM: [u8; 32 * 32 * 4] = [
+    0x11,0x1a,0x27,0xff,0x12,0x1b,0x28,0xfd,0x13,0x1c,0x29,0xf4,0x14,0x1d,0x2b,0xff,0x16,0x1f,0x2c,0xff,0x16,0x20,0x2d,0xf5,0x15,0x1f,0x2e,0xfc,0x15,0x20,0x30,0xff,
+    0x16,0x20,0x30,0xfa,0x16,0x21,0x31,0xf5,0x17,0x22,0x33,0xff,0x17,0x22,0x33,0xff,0x18,0x22,0x34,0xf3,0x18,0x23,0x34,0xfe,0x18,0x23,0x34,0xff,0x17,0x23,0x34,0xf8,
+    0x17,0x23,0x34,0xf7,0x18,0x23,0x34,0xff,0x18,0x23,0x34,0xfe,0x18,0x22,0x34,0xf2,0x17,0x22,0x33,0xff,0x17,0x22,0x33,0xff,0x16,0x21,0x31,0xf6,0x15,0x20,0x31,0xf9,
+    0x15,0x20,0x30,0xff,0x15,0x1f,0x2e,0xfd,0x17,0x20,0x2e,0xf3,0x16,0x1f,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1c,0x2a,0xf5,0x12,0x1b,0x28,0xfc,0x12,0x1a,0x27,0xff,
+    0x12,0x1b,0x28,0xfc,0x13,0x1c,0x29,0xf9,0x14,0x1d,0x2b,0xf0,0x16,0x1f,0x2c,0xfc,0x0e,0x1a,0x2e,0xfc,0x0e,0x1b,0x2e,0xf2,0x1a,0x22,0x2e,0xfc,0x1c,0x24,0x30,0xff,
+    0x1c,0x24,0x30,0xfa,0x1d,0x25,0x31,0xf6,0x1d,0x26,0x32,0xff,0x1d,0x26,0x33,0xff,0x1e,0x26,0x33,0xf4,0x1e,0x26,0x33,0xfe,0x1e,0x27,0x34,0xff,0x1d,0x27,0x34,0xf8,
+    0x1d,0x27,0x34,0xf7,0x1e,0x27,0x34,0xff,0x1e,0x27,0x34,0xfe,0x1e,0x26,0x33,0xf3,0x1d,0x26,0x33,0xff,0x1d,0x26,0x32,0xff,0x1c,0x25,0x31,0xf7,0x1b,0x24,0x31,0xf9,
+    0x1c,0x24,0x30,0xff,0x1a,0x22,0x2e,0xfd,0x0f,0x1b,0x2e,0xf1,0x0e,0x1a,0x2e,0xfc,0x16,0x1f,0x2d,0xfc,0x14,0x1d,0x2b,0xf1,0x13,0x1c,0x2a,0xf8,0x12,0x1b,0x28,0xfc,
+    0x13,0x1c,0x29,0xf3,0x14,0x1d,0x2b,0xf1,0x17,0x20,0x2e,0xe8,0x0b,0x18,0x2d,0xf4,0x39,0x37,0x2d,0xf3,0x69,0x59,0x31,0xf3,0x67,0x58,0x32,0xfe,0x66,0x57,0x33,0xff,
+    0x66,0x58,0x33,0xfd,0x67,0x59,0x33,0xfb,0x67,0x59,0x35,0xff,0x67,0x59,0x35,0xff,0x69,0x59,0x35,0xfa,0x67,0x59,0x35,0xff,0x67,0x59,0x36,0xff,0x68,0x5a,0x35,0xfc,
+    0x68,0x5a,0x35,0xfb,0x67,0x59,0x36,0xff,0x67,0x59,0x35,0xff,0x69,0x5a,0x35,0xf9,0x67,0x59,0x35,0xff,0x67,0x59,0x35,0xff,0x67,0x59,0x33,0xfb,0x67,0x59,0x33,0xfc,
+    0x66,0x58,0x33,0xff,0x67,0x58,0x33,0xfe,0x6a,0x59,0x31,0xf4,0x3b,0x38,0x2d,0xf3,0x0b,0x18,0x2d,0xf4,0x16,0x20,0x2d,0xe9,0x14,0x1d,0x2b,0xf0,0x13,0x1c,0x29,0xf3,
+    0x14,0x1d,0x2b,0xff,0x16,0x1f,0x2c,0xfd,0x0b,0x18,0x2d,0xf4,0x5a,0x4f,0x32,0xff,0x6f,0x5f,0x35,0xff,0x2a,0x2f,0x35,0xf5,0x1b,0x25,0x34,0xfc,0x1b,0x26,0x36,0xff,
+    0x1b,0x26,0x37,0xfa,0x1c,0x27,0x38,0xf5,0x1d,0x28,0x39,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x2a,0x3b,0xf2,0x1d,0x29,0x3a,0xfe,0x1e,0x2a,0x3b,0xff,0x1d,0x2a,0x3b,0xf8,
+    0x1d,0x2a,0x3b,0xf7,0x1e,0x2a,0x3b,0xff,0x1e,0x29,0x3a,0xfe,0x1d,0x29,0x3b,0xf1,0x1d,0x29,0x39,0xff,0x1d,0x28,0x39,0xff,0x1b,0x27,0x37,0xf6,0x1b,0x26,0x37,0xf9,
+    0x1b,0x26,0x36,0xff,0x1b,0x25,0x34,0xfd,0x29,0x30,0x35,0xf4,0x6d,0x5d,0x35,0xff,0x5d,0x51,0x33,0xff,0x0b,0x18,0x2d,0xf5,0x16,0x1f,0x2c,0xfc,0x14,0x1d,0x2b,0xff,
+    0x16,0x1f,0x2c,0xff,0x0e,0x1a,0x2e,0xfd,0x39,0x37,0x2d,0xf2,0x6f,0x5f,0x35,0xff,0x12,0x1f,0x33,0xff,0x11,0x1f,0x33,0xf5,0x1a,0x24,0x35,0xfd,0x1a,0x26,0x37,0xff,
+    0x1a,0x26,0x37,0xfc,0x1b,0x27,0x38,0xf7,0x1c,0x28,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1d,0x28,0x3b,0xf5,0x1f,0x2a,0x3b,0xff,0x1f,0x2b,0x3c,0xff,0x1d,0x29,0x3b,0xf9,
+    0x1d,0x2a,0x3b,0xf8,0x1f,0x2b,0x3c,0xff,0x1f,0x2a,0x3b,0xff,0x1d,0x29,0x3b,0xf4,0x1d,0x28,0x3a,0xff,0x1c,0x28,0x3a,0xff,0x1b,0x27,0x38,0xf8,0x1a,0x25,0x36,0xfb,
+    0x1a,0x26,0x37,0xff,0x1a,0x24,0x35,0xff,0x12,0x1f,0x33,0xf4,0x10,0x1e,0x33,0xff,0x6d,0x5d,0x35,0xff,0x3d,0x39,0x2c,0xf4,0x0e,0x1a,0x2e,0xfc,0x16,0x1f,0x2c,0xff,
+    0x16,0x20,0x2d,0xf4,0x0e,0x1b,0x2e,0xf2,0x69,0x59,0x31,0xf3,0x2a,0x31,0x35,0xf4,0x12,0x1f,0x33,0xf3,0x1d,0x27,0x36,0xe9,0x1a,0x26,0x37,0xf1,0x1c,0x27,0x38,0xf4,
+    0x1c,0x28,0x39,0xef,0x1d,0x29,0x3a,0xea,0x1e,0x29,0x3b,0xf4,0x20,0x2c,0x3c,0xf3,0x1b,0x28,0x3d,0xe7,0x16,0x25,0x3d,0xf3,0x16,0x25,0x3e,0xf6,0x23,0x2d,0x3d,0xf4,
+    0x22,0x2e,0x3d,0xf3,0x16,0x26,0x3e,0xf6,0x16,0x25,0x3d,0xf3,0x1b,0x29,0x3e,0xe6,0x1f,0x2c,0x3c,0xf3,0x1e,0x29,0x3b,0xf4,0x1d,0x29,0x3a,0xeb,0x1c,0x28,0x39,0xee,
+    0x1c,0x27,0x38,0xf4,0x1a,0x25,0x36,0xf2,0x1c,0x27,0x36,0xe8,0x13,0x1f,0x33,0xf3,0x27,0x2d,0x35,0xf4,0x6c,0x5b,0x31,0xf3,0x0f,0x1b,0x2e,0xf1,0x16,0x20,0x2d,0xf4,
+    0x15,0x1f,0x2e,0xfc,0x1a,0x22,0x2e,0xfc,0x67,0x58,0x33,0xff,0x1b,0x25,0x34,0xfc,0x1a,0x24,0x35,0xfc,0x1b,0x26,0x37,0xf1,0x1b,0x26,0x38,0xf9,0x1c,0x28,0x39,0xfc,
+    0x1c,0x29,0x3a,0xf7,0x1f,0x2b,0x3c,0xf2,0x1d,0x2a,0x3d,0xfc,0x16,0x25,0x3e,0xfd,0x2c,0x34,0x3e,0xf4,0x4a,0x49,0x3e,0xfb,0x57,0x53,0x40,0xf1,0x67,0x5f,0x40,0xec,
+    0x67,0x5e,0x41,0xeb,0x57,0x53,0x40,0xf1,0x4a,0x49,0x3e,0xfb,0x2e,0x35,0x3e,0xf3,0x16,0x25,0x3e,0xfd,0x1d,0x2a,0x3d,0xfc,0x1f,0x2b,0x3c,0xf3,0x1d,0x29,0x3b,0xf6,
+    0x1c,0x28,0x39,0xfc,0x1b,0x26,0x38,0xfa,0x1a,0x26,0x37,0xf0,0x1a,0x25,0x35,0xfc,0x19,0x24,0x34,0xfc,0x67,0x58,0x33,0xfe,0x1c,0x24,0x2e,0xfc,0x14,0x1f,0x2e,0xfc,
+    0x15,0x20,0x30,0xff,0x1c,0x24,0x30,0xff,0x66,0x58,0x33,0xff,0x1b,0x26,0x36,0xff,0x1a,0x26,0x37,0xff,0x1b,0x27,0x37,0xf6,0x1c,0x28,0x39,0xfe,0x1d,0x29,0x3c,0xff,
+    0x1e,0x2a,0x3b,0xfb,0x1a,0x29,0x3f,0xf6,0x22,0x2e,0x40,0xff,0x56,0x50,0x3f,0xfc,0x60,0x5a,0x40,0xe5,0x43,0x48,0x41,0xd6,0x25,0x36,0x43,0xcb,0x3b,0x42,0x3f,0xd8,
+    0x37,0x3f,0x3e,0xd9,0x25,0x36,0x44,0xca,0x43,0x47,0x41,0xd5,0x60,0x5a,0x40,0xe4,0x57,0x52,0x3e,0xfb,0x23,0x2e,0x40,0xff,0x19,0x28,0x3e,0xf7,0x1e,0x2a,0x3c,0xfa,
+    0x1d,0x29,0x3b,0xff,0x1c,0x28,0x3a,0xff,0x1c,0x27,0x38,0xf5,0x1b,0x26,0x37,0xff,0x19,0x25,0x36,0xff,0x66,0x58,0x33,0xff,0x1e,0x25,0x30,0xff,0x15,0x20,0x30,0xff,
+    0x16,0x20,0x30,0xfa,0x1c,0x24,0x30,0xfa,0x66,0x58,0x33,0xfd,0x1b,0x26,0x37,0xfa,0x1a,0x26,0x38,0xfa,0x1c,0x28,0x39,0xef,0x1c,0x29,0x3a,0xf7,0x1f,0x2b,0x3e,0xfa,
+    0x1e,0x2c,0x41,0xf7,0x28,0x30,0x37,0xf4,0x66,0x5d,0x41,0xf4,0x3c,0x42,0x3f,0xda,0x10,0x24,0x3b,0xdb,0x0f,0x22,0x37,0xe4,0x08,0x1c,0x36,0xe6,0x32,0x37,0x36,0xf3,
+    0x2e,0x34,0x35,0xf3,0x08,0x1c,0x37,0xe6,0x0f,0x22,0x37,0xe4,0x0f,0x23,0x3b,0xdc,0x3a,0x41,0x3d,0xda,0x66,0x5d,0x41,0xf3,0x2b,0x31,0x38,0xf5,0x1c,0x2b,0x40,0xf7,
+    0x1f,0x2b,0x3e,0xfa,0x1c,0x29,0x3a,0xf8,0x1c,0x28,0x39,0xee,0x1b,0x26,0x38,0xfa,0x19,0x25,0x37,0xfa,0x66,0x58,0x34,0xfd,0x1e,0x25,0x30,0xfa,0x15,0x20,0x30,0xfa,
+    0x16,0x21,0x31,0xf5,0x1d,0x25,0x31,0xf6,0x68,0x59,0x33,0xfb,0x1c,0x27,0x38,0xf5,0x1c,0x27,0x39,0xf5,0x1d,0x29,0x3a,0xea,0x1e,0x2b,0x3c,0xf2,0x1b,0x28,0x3d,0xf5,
+    0x84,0x80,0x6a,0xf7,0x87,0x80,0x64,0xef,0x1f,0x2a,0x30,0xdc,0x00,0x15,0x36,0xe5,0x05,0x19,0x35,0xe4,0x06,0x1b,0x34,0xea,0x02,0x1c,0x37,0xe2,0x44,0x49,0x39,0xf3,
+    0x46,0x44,0x34,0xf3,0x07,0x1c,0x36,0xe2,0x07,0x1a,0x33,0xea,0x04,0x19,0x36,0xe4,0x00,0x16,0x36,0xe6,0x1d,0x28,0x30,0xdb,0x81,0x7a,0x60,0xf0,0x85,0x80,0x68,0xf3,
+    0x1a,0x28,0x3c,0xf2,0x1f,0x2a,0x3c,0xf4,0x1d,0x29,0x3a,0xea,0x1c,0x27,0x39,0xf5,0x1a,0x26,0x38,0xf5,0x67,0x58,0x33,0xfb,0x1f,0x26,0x31,0xf6,0x15,0x21,0x31,0xf5,
+    0x17,0x22,0x33,0xff,0x1d,0x26,0x32,0xff,0x67,0x59,0x34,0xff,0x1d,0x28,0x39,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x29,0x3b,0xf6,0x1f,0x2b,0x3d,0xfd,0x1c,0x2a,0x3f,0xff,
+    0x57,0x52,0x3f,0xf6,0x6c,0x7a,0x8b,0xef,0x68,0x71,0x78,0xf0,0x59,0x56,0x39,0xe4,0x6f,0x6a,0x45,0xe5,0x8a,0x76,0x41,0xf2,0x9d,0x78,0x3e,0xf8,0xb8,0x84,0x3e,0xfd,
+    0xa0,0x8a,0x4a,0xfd,0x8c,0x7c,0x46,0xf8,0x87,0x77,0x42,0xf2,0x76,0x6a,0x42,0xe5,0x5c,0x56,0x39,0xe3,0x61,0x6a,0x73,0xf1,0x6c,0x7a,0x8c,0xed,0x4e,0x4b,0x3a,0xed,
+    0x1d,0x2a,0x3d,0xff,0x1f,0x2b,0x3e,0xfe,0x1d,0x29,0x3b,0xf5,0x1d,0x28,0x3a,0xff,0x1b,0x27,0x39,0xff,0x67,0x59,0x35,0xff,0x1f,0x27,0x32,0xff,0x16,0x22,0x33,0xff,
+    0x17,0x22,0x33,0xff,0x1d,0x26,0x33,0xff,0x67,0x59,0x35,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1f,0x2a,0x3c,0xf4,0x19,0x27,0x3d,0xfc,0x3b,0x3f,0x41,0xff,
+    0x53,0x50,0x3b,0xe8,0x02,0x14,0x30,0xdf,0x6e,0x6f,0x60,0xf7,0xd0,0xa2,0x53,0xff,0xb2,0x51,0x2e,0xff,0xa5,0x3e,0x2d,0xff,0x96,0x26,0x27,0xff,0xa1,0x3a,0x2a,0xff,
+    0x43,0x52,0x59,0xff,0x23,0x3e,0x5f,0xff,0x42,0x52,0x5b,0xff,0x62,0x67,0x5b,0xff,0xb0,0x92,0x45,0xfb,0x6b,0x66,0x54,0xef,0x04,0x15,0x2f,0xdd,0x50,0x4e,0x3a,0xe8,
+    0x3e,0x41,0x41,0xff,0x18,0x27,0x3e,0xfd,0x1f,0x2b,0x3c,0xf3,0x1d,0x29,0x3a,0xff,0x1b,0x27,0x3a,0xff,0x67,0x59,0x35,0xff,0x1f,0x27,0x33,0xff,0x17,0x22,0x33,0xff,
+    0x18,0x23,0x34,0xf2,0x1e,0x26,0x33,0xf3,0x69,0x59,0x35,0xfa,0x1d,0x29,0x3b,0xf2,0x1d,0x28,0x3b,0xf3,0x20,0x2b,0x3d,0xe8,0x18,0x27,0x3f,0xf0,0x59,0x53,0x3f,0xf4,
+    0x2b,0x37,0x3e,0xd7,0x12,0x22,0x38,0xe2,0x02,0x1a,0x32,0xdf,0x94,0x70,0x40,0xef,0x94,0x21,0x25,0xff,0x86,0x1b,0x25,0xfe,0x85,0x1a,0x24,0xff,0xa5,0x40,0x2c,0xff,
+    0x4b,0x57,0x59,0xff,0x12,0x32,0x5c,0xff,0x14,0x33,0x5b,0xfe,0x1e,0x3c,0x60,0xff,0x80,0x70,0x3f,0xf1,0x05,0x14,0x27,0xdd,0x11,0x25,0x3b,0xe3,0x28,0x35,0x3f,0xd6,
+    0x5b,0x55,0x3e,0xf3,0x18,0x28,0x3f,0xf1,0x21,0x2c,0x3d,0xe7,0x1d,0x28,0x3b,0xf3,0x1b,0x28,0x3b,0xf2,0x69,0x59,0x35,0xfa,0x20,0x28,0x33,0xf4,0x17,0x22,0x34,0xf2,
+    0x18,0x23,0x34,0xfe,0x1e,0x27,0x34,0xfe,0x67,0x59,0x35,0xfe,0x1e,0x29,0x3a,0xfe,0x1d,0x29,0x3b,0xfe,0x1d,0x2b,0x3e,0xf2,0x22,0x2e,0x3f,0xfd,0x5c,0x55,0x3e,0xf1,
+    0x11,0x25,0x3b,0xd9,0x14,0x23,0x36,0xea,0x04,0x1e,0x3a,0xdf,0x8c,0x6e,0x3e,0xf1,0x9d,0x30,0x29,0xff,0x87,0x1e,0x26,0xfe,0x9a,0x23,0x28,0xff,0x61,0x25,0x22,0xff,
+    0x21,0x33,0x40,0xff,0x20,0x3d,0x62,0xff,0x19,0x35,0x5b,0xfe,0x32,0x47,0x5e,0xff,0x85,0x73,0x3e,0xef,0x09,0x1c,0x35,0xdf,0x12,0x23,0x36,0xea,0x10,0x24,0x3a,0xd9,
+    0x5b,0x55,0x3e,0xef,0x24,0x2f,0x40,0xfe,0x1d,0x2a,0x3e,0xf1,0x1e,0x2a,0x3b,0xfe,0x1c,0x28,0x3a,0xfe,0x67,0x59,0x35,0xfe,0x20,0x28,0x33,0xfe,0x17,0x23,0x34,0xfe,
+    0x18,0x23,0x34,0xff,0x1e,0x27,0x34,0xff,0x67,0x59,0x35,0xff,0x1e,0x2a,0x3b,0xff,0x1e,0x2a,0x3c,0xff,0x1c,0x29,0x3d,0xf5,0x2e,0x37,0x40,0xff,0x59,0x53,0x3e,0xed,
+    0x14,0x25,0x38,0xe1,0x1e,0x29,0x33,0xf3,0x12,0x24,0x36,0xe7,0x89,0x6e,0x3d,0xf5,0xaa,0x3a,0x29,0xff,0x90,0x25,0x25,0xff,0x7a,0x22,0x24,0xff,0x70,0x3b,0x2c,0xff,
+    0x36,0x48,0x48,0xff,0x1c,0x36,0x50,0xff,0x1e,0x3e,0x5b,0xff,0x3a,0x52,0x60,0xff,0x83,0x71,0x3c,0xf1,0x18,0x26,0x35,0xe5,0x21,0x2d,0x35,0xf3,0x14,0x26,0x39,0xe1,
+    0x58,0x54,0x3e,0xec,0x31,0x38,0x40,0xff,0x1b,0x29,0x3d,0xf4,0x1e,0x2a,0x3c,0xff,0x1c,0x28,0x3b,0xff,0x67,0x59,0x36,0xff,0x20,0x28,0x34,0xff,0x17,0x23,0x34,0xff,
+    0x17,0x22,0x34,0xf8,0x1d,0x27,0x34,0xf8,0x68,0x5a,0x35,0xfc,0x1d,0x2a,0x3b,0xf8,0x1d,0x2a,0x3c,0xf8,0x1d,0x29,0x3e,0xed,0x38,0x3c,0x3e,0xf7,0x64,0x5b,0x3d,0xed,
+    0x34,0x3b,0x39,0xe5,0x47,0x46,0x36,0xf4,0x48,0x48,0x39,0xec,0xa1,0x83,0x3f,0xf8,0xa5,0x62,0x3f,0xff,0x7d,0x52,0x3f,0xff,0x11,0x1d,0x28,0xff,0x8d,0x80,0x52,0xff,
+    0xa4,0x81,0x4c,0xff,0x26,0x17,0x1e,0xff,0x6f,0x52,0x43,0xff,0x84,0x6b,0x51,0xff,0x91,0x79,0x3a,0xf3,0x46,0x45,0x36,0xeb,0x48,0x47,0x37,0xf4,0x34,0x3a,0x39,0xe6,
+    0x63,0x5b,0x3d,0xec,0x3a,0x3e,0x3f,0xf8,0x1b,0x29,0x3e,0xed,0x1d,0x2a,0x3c,0xf8,0x1b,0x29,0x3b,0xf8,0x68,0x5a,0x35,0xfc,0x1f,0x28,0x34,0xf8,0x17,0x22,0x34,0xf8,
+    0x17,0x23,0x34,0xf7,0x1d,0x27,0x34,0xf7,0x68,0x5a,0x34,0xfb,0x1d,0x2a,0x3a,0xf7,0x1d,0x2a,0x3b,0xf7,0x1c,0x2a,0x3e,0xeb,0x2a,0x33,0x40,0xf7,0x57,0x53,0x3e,0xec,
+    0x09,0x1e,0x39,0xdf,0x0f,0x20,0x33,0xf1,0x02,0x19,0x37,0xe5,0x49,0x48,0x38,0xee,0x66,0x64,0x4e,0xff,0x09,0x2e,0x5e,0xff,0x28,0x41,0x60,0xff,0x15,0x2d,0x40,0xff,
+    0x50,0x1f,0x21,0xff,0x9a,0x28,0x29,0xff,0x85,0x14,0x23,0xff,0xaf,0x5a,0x30,0xff,0x47,0x47,0x2f,0xe9,0x02,0x17,0x36,0xe5,0x0e,0x1f,0x32,0xf1,0x08,0x1d,0x39,0xdf,
+    0x55,0x52,0x3e,0xeb,0x2c,0x34,0x40,0xf7,0x1c,0x29,0x3f,0xea,0x1d,0x2a,0x3b,0xf7,0x1b,0x29,0x3a,0xf7,0x68,0x5a,0x35,0xfb,0x20,0x28,0x34,0xf7,0x17,0x23,0x34,0xf7,
+    0x18,0x23,0x34,0xff,0x1e,0x27,0x34,0xff,0x67,0x59,0x35,0xff,0x1e,0x2a,0x3b,0xff,0x1d,0x2a,0x3c,0xff,0x1f,0x2b,0x3d,0xf5,0x20,0x2c,0x40,0xff,0x5c,0x56,0x3f,0xf5,
+    0x1a,0x2c,0x3d,0xd5,0x16,0x27,0x3a,0xe4,0x13,0x24,0x38,0xdd,0x02,0x18,0x35,0xdb,0x97,0x8a,0x5c,0xfb,0x42,0x52,0x5b,0xff,0x0d,0x2f,0x5e,0xfe,0x37,0x47,0x4c,0xff,
+    0x7f,0x39,0x2a,0xff,0x86,0x14,0x23,0xfe,0xa5,0x3c,0x2c,0xff,0x8f,0x76,0x3e,0xf2,0x00,0x16,0x32,0xd9,0x13,0x26,0x39,0xdd,0x17,0x28,0x39,0xe5,0x17,0x2b,0x3d,0xd5,
+    0x5d,0x57,0x40,0xf3,0x21,0x2e,0x40,0xff,0x1f,0x2b,0x3d,0xf4,0x1e,0x2a,0x3c,0xff,0x1c,0x28,0x3b,0xff,0x67,0x59,0x36,0xff,0x20,0x28,0x34,0xff,0x17,0x23,0x34,0xff,
+    0x18,0x23,0x34,0xfe,0x1e,0x27,0x34,0xfe,0x67,0x59,0x35,0xff,0x1e,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xfe,0x20,0x2c,0x3d,0xf3,0x17,0x26,0x3f,0xfc,0x51,0x4d,0x3f,0xfd,
+    0x3b,0x42,0x3f,0xdc,0x04,0x17,0x31,0xe2,0x20,0x2c,0x33,0xeb,0x6a,0x79,0x8b,0xf1,0x66,0x6b,0x6d,0xed,0x8b,0x79,0x42,0xfc,0x27,0x41,0x60,0xff,0x34,0x4b,0x5d,0xff,
+    0x9e,0x39,0x2c,0xff,0x9b,0x29,0x2a,0xff,0xab,0x73,0x2e,0xfa,0x58,0x5e,0x53,0xee,0x73,0x80,0x91,0xf2,0x22,0x2d,0x34,0xeb,0x03,0x16,0x30,0xe3,0x37,0x40,0x40,0xdb,
+    0x52,0x4f,0x3f,0xfc,0x17,0x27,0x3f,0xfd,0x20,0x2c,0x3e,0xf2,0x1e,0x2a,0x3b,0xfe,0x1c,0x28,0x3b,0xfe,0x67,0x59,0x35,0xff,0x20,0x28,0x34,0xfe,0x17,0x23,0x34,0xfe,
+    0x18,0x23,0x34,0xf2,0x1e,0x26,0x33,0xf3,0x69,0x5a,0x35,0xf9,0x1d,0x29,0x3b,0xf2,0x1d,0x28,0x3b,0xf3,0x1e,0x2b,0x3d,0xe8,0x1c,0x2a,0x40,0xef,0x2f,0x37,0x42,0xf3,
+    0x55,0x4e,0x36,0xea,0x25,0x38,0x54,0xe5,0x92,0x8f,0x7d,0xfd,0x75,0x6d,0x52,0xe7,0x04,0x13,0x2a,0xe6,0x37,0x3b,0x36,0xe7,0x96,0x81,0x46,0xf4,0x71,0x70,0x58,0xff,
+    0xb9,0x64,0x38,0xff,0xae,0x7a,0x35,0xf4,0x2f,0x37,0x2c,0xe3,0x1b,0x24,0x2f,0xeb,0x7f,0x74,0x52,0xee,0x92,0x90,0x80,0xfd,0x29,0x3d,0x59,0xe5,0x52,0x4d,0x35,0xea,
+    0x31,0x39,0x42,0xf3,0x1b,0x29,0x3f,0xf0,0x1e,0x2c,0x3d,0xe7,0x1d,0x28,0x3b,0xf3,0x1b,0x28,0x3b,0xf2,0x68,0x5a,0x35,0xf9,0x20,0x28,0x33,0xf3,0x17,0x22,0x34,0xf2,
+    0x17,0x22,0x33,0xff,0x1d,0x26,0x33,0xff,0x67,0x59,0x35,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1e,0x29,0x3c,0xf4,0x20,0x2c,0x3e,0xfc,0x18,0x27,0x3e,0xff,
+    0x7a,0x74,0x5b,0xfe,0x80,0x89,0x90,0xf1,0x2a,0x37,0x43,0xe2,0x0f,0x1f,0x2d,0xdc,0x0d,0x23,0x3c,0xdf,0x01,0x1b,0x39,0xde,0x09,0x1f,0x35,0xdb,0x84,0x72,0x3a,0xf6,
+    0x84,0x71,0x33,0xf2,0x03,0x1a,0x2c,0xdc,0x03,0x1b,0x39,0xde,0x09,0x20,0x3b,0xde,0x0f,0x21,0x30,0xdd,0x28,0x37,0x46,0xe4,0x82,0x8c,0x92,0xf2,0x80,0x78,0x5e,0xfe,
+    0x18,0x26,0x3d,0xfe,0x21,0x2d,0x3e,0xfd,0x1e,0x29,0x3c,0xf3,0x1d,0x29,0x3a,0xff,0x1b,0x27,0x3a,0xff,0x67,0x59,0x35,0xff,0x1f,0x27,0x33,0xff,0x17,0x22,0x33,0xff,
+    0x17,0x22,0x33,0xff,0x1d,0x26,0x32,0xff,0x67,0x59,0x34,0xff,0x1d,0x28,0x39,0xff,0x1c,0x28,0x3a,0xff,0x1e,0x29,0x3c,0xf6,0x1e,0x2a,0x3c,0xfe,0x20,0x2d,0x42,0xff,
+    0x62,0x60,0x57,0xf4,0x5a,0x51,0x37,0xeb,0x57,0x4d,0x3a,0xe4,0x3e,0x3e,0x3d,0xee,0x44,0x42,0x3a,0xeb,0x43,0x3d,0x36,0xf2,0x39,0x35,0x39,0xeb,0x4a,0x3d,0x32,0xf4,
+    0x4d,0x40,0x31,0xf3,0x3a,0x35,0x39,0xeb,0x42,0x39,0x35,0xf2,0x45,0x42,0x3a,0xeb,0x3e,0x3d,0x3c,0xee,0x56,0x4d,0x3a,0xe3,0x65,0x5a,0x3d,0xf1,0x60,0x5e,0x54,0xf1,
+    0x1f,0x2b,0x3e,0xff,0x1f,0x2b,0x3d,0xff,0x1e,0x29,0x3b,0xf5,0x1d,0x28,0x3a,0xff,0x1b,0x27,0x39,0xff,0x67,0x59,0x35,0xff,0x1f,0x27,0x32,0xff,0x16,0x22,0x33,0xff,
+    0x16,0x21,0x31,0xf6,0x1d,0x25,0x31,0xf6,0x68,0x59,0x33,0xfb,0x1b,0x27,0x37,0xf6,0x1b,0x27,0x39,0xf6,0x1d,0x29,0x3a,0xeb,0x1e,0x29,0x3b,0xf3,0x1c,0x2e,0x41,0xf5,
+    0x3e,0x17,0x25,0xf8,0x8c,0x40,0x2c,0xff,0xa8,0x39,0x2c,0xff,0x9d,0x2c,0x27,0xff,0x9d,0x29,0x26,0xff,0xa9,0x47,0x34,0xfe,0xb0,0x56,0x3a,0xfe,0xb4,0x5d,0x3d,0xfe,
+    0xae,0x51,0x38,0xff,0xae,0x54,0x38,0xfe,0xaf,0x55,0x3a,0xfe,0x9d,0x2a,0x26,0xff,0x9d,0x2c,0x27,0xff,0xa8,0x36,0x2b,0xff,0x8d,0x41,0x2c,0xff,0x40,0x17,0x23,0xf9,
+    0x1c,0x2e,0x40,0xf5,0x1e,0x29,0x3c,0xf4,0x1d,0x29,0x3a,0xea,0x1b,0x27,0x39,0xf6,0x19,0x26,0x37,0xf6,0x67,0x59,0x33,0xfb,0x1e,0x27,0x31,0xf7,0x15,0x21,0x31,0xf6,
+    0x16,0x20,0x31,0xf9,0x1c,0x24,0x31,0xf9,0x67,0x59,0x33,0xfc,0x1b,0x26,0x37,0xf9,0x1a,0x26,0x37,0xf9,0x1c,0x28,0x39,0xee,0x1b,0x29,0x3b,0xf6,0x24,0x2d,0x3c,0xf9,
+    0x60,0x1b,0x21,0xfd,0x99,0x3d,0x26,0xff,0xa4,0x33,0x29,0xff,0x9d,0x2b,0x26,0xff,0x9b,0x23,0x23,0xff,0xb0,0x58,0x3b,0xfd,0xb5,0x6d,0x44,0xfa,0xb7,0x79,0x49,0xf9,
+    0xb4,0x6b,0x43,0xfa,0xbd,0x7a,0x4b,0xfb,0xb8,0x79,0x49,0xf9,0x9b,0x26,0x24,0xff,0x9d,0x29,0x26,0xff,0xa4,0x32,0x29,0xff,0x9b,0x3e,0x27,0xff,0x62,0x1b,0x20,0xfe,
+    0x25,0x2d,0x3b,0xf9,0x1b,0x29,0x3a,0xf7,0x1d,0x28,0x3a,0xed,0x1b,0x26,0x37,0xf9,0x19,0x25,0x37,0xf9,0x67,0x59,0x34,0xfc,0x1e,0x25,0x31,0xf9,0x15,0x20,0x31,0xf9,
+    0x15,0x20,0x30,0xff,0x1c,0x24,0x30,0xff,0x66,0x58,0x33,0xff,0x1b,0x26,0x36,0xff,0x1a,0x26,0x37,0xff,0x1b,0x27,0x37,0xf6,0x1a,0x28,0x3a,0xfe,0x2b,0x2b,0x38,0xff,
+    0x3b,0x26,0x31,0xfd,0x41,0x34,0x37,0xf9,0x50,0x48,0x41,0xff,0x4d,0x46,0x41,0xff,0x4f,0x47,0x41,0xf7,0x4d,0x49,0x43,0xfe,0x47,0x46,0x43,0xfe,0x4f,0x49,0x41,0xfe,
+    0x53,0x4f,0x43,0xfe,0x49,0x47,0x43,0xfe,0x49,0x46,0x42,0xfe,0x4f,0x47,0x41,0xf6,0x4d,0x46,0x41,0xff,0x50,0x48,0x41,0xff,0x42,0x35,0x38,0xf9,0x3b,0x25,0x30,0xfc,
+    0x2c,0x2b,0x38,0xff,0x1a,0x28,0x3a,0xff,0x1c,0x27,0x38,0xf5,0x1b,0x26,0x37,0xff,0x19,0x25,0x36,0xff,0x66,0x58,0x34,0xff,0x1e,0x25,0x30,0xff,0x15,0x20,0x30,0xff,
+    0x15,0x1f,0x2e,0xfd,0x1a,0x22,0x2e,0xfd,0x67,0x58,0x33,0xff,0x1b,0x25,0x34,0xfd,0x1a,0x24,0x35,0xfd,0x1b,0x25,0x36,0xf2,0x1c,0x26,0x38,0xfa,0x1a,0x28,0x3a,0xfd,
+    0x17,0x2a,0x3d,0xf8,0x17,0x28,0x3d,0xf3,0x15,0x26,0x3d,0xfd,0x16,0x27,0x3e,0xfd,0x16,0x28,0x3f,0xf1,0x17,0x27,0x3e,0xfc,0x17,0x27,0x40,0xfd,0x1d,0x2b,0x40,0xfb,
+    0x1c,0x2a,0x3f,0xfa,0x17,0x27,0x40,0xfd,0x18,0x27,0x3f,0xfd,0x16,0x28,0x40,0xef,0x16,0x27,0x3e,0xfd,0x15,0x26,0x3d,0xfd,0x16,0x28,0x3d,0xf4,0x17,0x2a,0x3c,0xf7,
+    0x1a,0x28,0x3a,0xfd,0x1c,0x26,0x37,0xfb,0x1a,0x26,0x37,0xf1,0x1a,0x25,0x35,0xfd,0x19,0x24,0x34,0xfd,0x67,0x58,0x33,0xff,0x1c,0x24,0x2e,0xfd,0x14,0x1f,0x2f,0xfd,
+    0x17,0x20,0x2e,0xf3,0x0f,0x1b,0x2e,0xf1,0x6b,0x5a,0x31,0xf3,0x29,0x30,0x34,0xf4,0x12,0x1f,0x33,0xf3,0x1c,0x27,0x36,0xe9,0x1a,0x26,0x37,0xf0,0x1c,0x27,0x38,0xf3,
+    0x1e,0x28,0x39,0xee,0x1e,0x29,0x3a,0xea,0x1f,0x2b,0x3b,0xf3,0x20,0x2b,0x3c,0xf3,0x20,0x2b,0x3d,0xe8,0x20,0x2c,0x3e,0xf2,0x21,0x2d,0x3e,0xf3,0x20,0x2c,0x3e,0xec,
+    0x20,0x2c,0x3e,0xeb,0x21,0x2d,0x3e,0xf3,0x20,0x2c,0x3e,0xf2,0x21,0x2c,0x3d,0xe7,0x20,0x2b,0x3c,0xf3,0x1f,0x2b,0x3b,0xf3,0x1e,0x29,0x3a,0xeb,0x1e,0x27,0x39,0xed,
+    0x1c,0x27,0x38,0xf3,0x1a,0x26,0x37,0xf1,0x1c,0x27,0x36,0xe8,0x13,0x20,0x33,0xf3,0x26,0x2c,0x34,0xf4,0x6d,0x5b,0x31,0xf3,0x11,0x1b,0x2e,0xf0,0x17,0x20,0x2e,0xf3,
+    0x16,0x1f,0x2c,0xff,0x0e,0x1a,0x2e,0xfd,0x3c,0x38,0x2d,0xf2,0x6d,0x5d,0x35,0xff,0x10,0x1e,0x34,0xff,0x12,0x1f,0x33,0xf5,0x1a,0x25,0x35,0xfd,0x1b,0x26,0x37,0xff,
+    0x1b,0x26,0x37,0xfb,0x1b,0x27,0x39,0xf6,0x1d,0x28,0x3a,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x29,0x3b,0xf4,0x1e,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3c,0xf9,
+    0x1d,0x2a,0x3b,0xf8,0x1e,0x2a,0x3c,0xff,0x1e,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xf3,0x1d,0x29,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1b,0x27,0x38,0xf7,0x1b,0x26,0x37,0xfa,
+    0x1b,0x26,0x37,0xff,0x1a,0x25,0x35,0xfe,0x13,0x20,0x33,0xf4,0x0f,0x1d,0x33,0xff,0x6b,0x5c,0x36,0xff,0x40,0x3b,0x2d,0xf3,0x0d,0x1a,0x2e,0xfc,0x16,0x1f,0x2c,0xff,
+    0x14,0x1d,0x2b,0xff,0x16,0x1f,0x2d,0xfd,0x0b,0x17,0x2d,0xf5,0x5d,0x51,0x32,0xff,0x6d,0x5d,0x35,0xff,0x27,0x2d,0x35,0xf5,0x19,0x24,0x34,0xfc,0x19,0x25,0x36,0xff,
+    0x19,0x25,0x37,0xfa,0x1a,0x26,0x38,0xf4,0x1b,0x27,0x39,0xff,0x1b,0x27,0x3a,0xff,0x1b,0x28,0x3b,0xf2,0x1c,0x28,0x3a,0xfe,0x1c,0x29,0x3b,0xff,0x1b,0x29,0x3b,0xf8,
+    0x1b,0x28,0x3b,0xf7,0x1c,0x29,0x3b,0xff,0x1c,0x28,0x3a,0xfe,0x1b,0x28,0x3b,0xf1,0x1b,0x27,0x39,0xff,0x1b,0x27,0x39,0xff,0x1a,0x26,0x38,0xf5,0x19,0x25,0x37,0xf9,
+    0x19,0x25,0x36,0xff,0x19,0x24,0x34,0xfd,0x26,0x2d,0x35,0xf5,0x6b,0x5c,0x35,0xff,0x61,0x54,0x32,0xff,0x0c,0x18,0x2d,0xf6,0x16,0x1f,0x2c,0xfc,0x14,0x1d,0x2b,0xff,
+    0x13,0x1c,0x2a,0xf4,0x14,0x1d,0x2b,0xf1,0x16,0x20,0x2d,0xe9,0x0b,0x19,0x2d,0xf4,0x3d,0x39,0x2c,0xf4,0x6c,0x5b,0x31,0xf3,0x67,0x58,0x33,0xfe,0x66,0x57,0x33,0xff,
+    0x66,0x58,0x33,0xfd,0x67,0x59,0x34,0xfb,0x67,0x59,0x35,0xff,0x67,0x59,0x35,0xff,0x68,0x59,0x35,0xfa,0x67,0x59,0x35,0xff,0x67,0x59,0x36,0xff,0x68,0x5a,0x35,0xfc,
+    0x68,0x5a,0x35,0xfb,0x67,0x59,0x36,0xff,0x67,0x59,0x35,0xff,0x68,0x5a,0x35,0xf9,0x67,0x59,0x35,0xff,0x67,0x59,0x35,0xff,0x67,0x59,0x34,0xfb,0x67,0x59,0x33,0xfc,
+    0x66,0x57,0x34,0xff,0x66,0x58,0x33,0xfe,0x6d,0x5b,0x31,0xf3,0x3f,0x3b,0x2c,0xf4,0x0c,0x19,0x2d,0xf4,0x16,0x20,0x2d,0xea,0x14,0x1d,0x2b,0xf0,0x13,0x1c,0x2a,0xf4,
+    0x12,0x1b,0x28,0xfb,0x13,0x1c,0x2a,0xf8,0x14,0x1d,0x2b,0xef,0x16,0x1f,0x2c,0xfb,0x0e,0x1a,0x2e,0xfb,0x0f,0x1b,0x2e,0xf1,0x1c,0x23,0x2e,0xfc,0x1e,0x25,0x30,0xff,
+    0x1e,0x25,0x30,0xfa,0x1f,0x26,0x31,0xf6,0x1f,0x27,0x32,0xff,0x1f,0x27,0x33,0xff,0x20,0x27,0x33,0xf4,0x20,0x28,0x33,0xfe,0x20,0x28,0x34,0xff,0x20,0x28,0x34,0xf9,
+    0x20,0x28,0x34,0xf8,0x20,0x28,0x34,0xff,0x20,0x28,0x33,0xfe,0x20,0x27,0x33,0xf3,0x1f,0x27,0x33,0xff,0x1f,0x27,0x32,0xff,0x1e,0x27,0x31,0xf7,0x1e,0x25,0x31,0xf9,
+    0x1e,0x25,0x30,0xff,0x1c,0x24,0x2e,0xfd,0x11,0x1b,0x2e,0xf0,0x0e,0x1a,0x2e,0xfb,0x16,0x1f,0x2c,0xfb,0x14,0x1d,0x2b,0xf0,0x13,0x1c,0x2a,0xf7,0x12,0x1b,0x28,0xfb,
+    0x11,0x1a,0x27,0xff,0x12,0x1b,0x28,0xfd,0x13,0x1c,0x29,0xf4,0x14,0x1d,0x2b,0xff,0x16,0x1f,0x2c,0xff,0x16,0x20,0x2d,0xf5,0x14,0x1f,0x2e,0xfc,0x15,0x20,0x30,0xff,
+    0x15,0x20,0x30,0xfa,0x15,0x21,0x31,0xf5,0x16,0x22,0x33,0xff,0x17,0x22,0x33,0xff,0x17,0x22,0x34,0xf3,0x17,0x23,0x34,0xfe,0x18,0x23,0x35,0xff,0x17,0x22,0x34,0xf8,
+    0x17,0x23,0x34,0xf7,0x18,0x23,0x35,0xff,0x17,0x23,0x34,0xfe,0x17,0x22,0x34,0xf2,0x17,0x22,0x33,0xff,0x16,0x22,0x33,0xff,0x15,0x21,0x31,0xf6,0x15,0x20,0x31,0xf9,
+    0x15,0x20,0x30,0xff,0x14,0x1f,0x2f,0xfd,0x16,0x20,0x2d,0xf4,0x16,0x1f,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1c,0x2a,0xf5,0x12,0x1b,0x28,0xfc,0x12,0x1a,0x27,0xff,
+];
+
+const ICON_BIG: [u8; 64 * 64 * 4] = [
+    0x11,0x19,0x26,0xff,0x11,0x1a,0x27,0xff,0x12,0x1a,0x27,0xff,0x12,0x1b,0x28,0xff,0x13,0x1c,0x2a,0xe6,0x13,0x1c,0x29,0xfe,0x13,0x1d,0x2a,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2c,0xfe,0x16,0x20,0x2e,0xe6,0x16,0x1f,0x2e,0xff,0x16,0x20,0x2e,0xff,0x16,0x20,0x2f,0xff,0x16,0x20,0x2f,0xff,
+    0x17,0x21,0x30,0xff,0x17,0x21,0x2f,0xfa,0x18,0x22,0x31,0xe8,0x18,0x22,0x31,0xff,0x17,0x22,0x31,0xfe,0x18,0x22,0x32,0xff,0x18,0x22,0x32,0xff,0x18,0x23,0x32,0xff,
+    0x18,0x23,0x32,0xf6,0x19,0x23,0x33,0xea,0x19,0x23,0x33,0xff,0x18,0x23,0x33,0xfe,0x19,0x23,0x33,0xff,0x19,0x23,0x33,0xfe,0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xf2,
+    0x18,0x24,0x34,0xee,0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xfe,0x19,0x23,0x33,0xff,0x18,0x23,0x33,0xfe,0x19,0x23,0x33,0xff,0x18,0x23,0x33,0xee,0x18,0x22,0x32,0xf2,
+    0x18,0x23,0x33,0xff,0x18,0x22,0x32,0xfe,0x18,0x22,0x32,0xff,0x18,0x22,0x31,0xfe,0x18,0x22,0x31,0xff,0x17,0x21,0x32,0xea,0x16,0x21,0x30,0xf6,0x17,0x21,0x30,0xff,
+    0x16,0x20,0x2f,0xff,0x16,0x20,0x2f,0xff,0x16,0x20,0x2e,0xfe,0x16,0x1f,0x2e,0xff,0x15,0x1f,0x2e,0xe8,0x15,0x1e,0x2c,0xfa,0x15,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1d,0x2b,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1c,0x2a,0xe6,0x12,0x1b,0x28,0xfe,0x12,0x1b,0x28,0xff,0x11,0x1a,0x27,0xff,0x11,0x19,0x26,0xff,
+    0x11,0x1a,0x27,0xff,0x12,0x1a,0x27,0xff,0x12,0x1b,0x28,0xff,0x13,0x1c,0x29,0xff,0x13,0x1c,0x2b,0xe6,0x13,0x1c,0x2a,0xfe,0x14,0x1d,0x2b,0xff,0x14,0x1d,0x2c,0xff,
+    0x15,0x1e,0x2c,0xff,0x15,0x1e,0x2d,0xff,0x15,0x1f,0x2d,0xfe,0x16,0x20,0x2f,0xe6,0x16,0x20,0x2f,0xff,0x16,0x20,0x2f,0xff,0x17,0x21,0x30,0xff,0x17,0x21,0x30,0xff,
+    0x17,0x21,0x31,0xff,0x17,0x21,0x30,0xfa,0x18,0x23,0x32,0xe8,0x18,0x23,0x32,0xff,0x18,0x22,0x32,0xfe,0x18,0x23,0x32,0xff,0x18,0x23,0x33,0xff,0x19,0x23,0x33,0xff,
+    0x18,0x23,0x33,0xf6,0x19,0x25,0x34,0xea,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xfe,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xfe,0x1a,0x24,0x35,0xff,0x19,0x24,0x34,0xf2,
+    0x19,0x24,0x34,0xee,0x1a,0x25,0x35,0xff,0x19,0x24,0x34,0xfe,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xfe,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xee,0x19,0x23,0x33,0xf2,
+    0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xfe,0x18,0x23,0x33,0xff,0x18,0x22,0x32,0xfe,0x18,0x23,0x32,0xff,0x17,0x22,0x32,0xea,0x17,0x22,0x31,0xf6,0x17,0x22,0x31,0xff,
+    0x17,0x21,0x30,0xff,0x17,0x21,0x30,0xff,0x16,0x20,0x2f,0xfe,0x16,0x20,0x2f,0xff,0x15,0x1f,0x2f,0xe8,0x15,0x1f,0x2d,0xfa,0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2c,0xff,
+    0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1d,0x2a,0xff,0x13,0x1c,0x2b,0xe6,0x13,0x1b,0x29,0xfe,0x12,0x1b,0x28,0xff,0x12,0x1a,0x27,0xff,0x11,0x1a,0x27,0xff,
+    0x12,0x1a,0x27,0xff,0x12,0x1b,0x28,0xff,0x13,0x1c,0x29,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1d,0x2b,0xe6,0x14,0x1d,0x2b,0xfe,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2c,0xff,
+    0x15,0x1f,0x2d,0xff,0x15,0x1f,0x2e,0xff,0x17,0x20,0x2e,0xfe,0x18,0x22,0x2f,0xe6,0x18,0x22,0x2f,0xff,0x18,0x22,0x30,0xff,0x18,0x22,0x31,0xff,0x19,0x23,0x31,0xff,
+    0x19,0x23,0x32,0xff,0x19,0x23,0x31,0xfa,0x1a,0x24,0x33,0xe8,0x1a,0x24,0x33,0xff,0x1a,0x24,0x33,0xfe,0x1a,0x24,0x34,0xff,0x1a,0x25,0x34,0xff,0x1b,0x25,0x35,0xff,
+    0x1a,0x25,0x34,0xf6,0x1b,0x26,0x35,0xea,0x1b,0x26,0x35,0xff,0x1b,0x25,0x35,0xfe,0x1b,0x26,0x35,0xff,0x1b,0x26,0x35,0xfe,0x1b,0x26,0x36,0xff,0x1b,0x25,0x35,0xf2,
+    0x1b,0x26,0x36,0xee,0x1b,0x26,0x36,0xff,0x1b,0x26,0x35,0xfe,0x1b,0x26,0x35,0xff,0x1b,0x25,0x35,0xfe,0x1b,0x26,0x35,0xff,0x1a,0x26,0x35,0xee,0x1b,0x25,0x34,0xf2,
+    0x1b,0x25,0x35,0xff,0x1a,0x25,0x34,0xfe,0x1a,0x24,0x34,0xff,0x1a,0x24,0x33,0xfe,0x1a,0x24,0x33,0xff,0x1a,0x25,0x33,0xea,0x19,0x23,0x32,0xf6,0x19,0x23,0x32,0xff,
+    0x19,0x23,0x31,0xff,0x18,0x22,0x31,0xff,0x18,0x22,0x30,0xfe,0x18,0x22,0x30,0xff,0x19,0x22,0x30,0xe8,0x17,0x20,0x2d,0xfa,0x16,0x1f,0x2e,0xff,0x15,0x1f,0x2d,0xff,
+    0x15,0x1e,0x2c,0xff,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1d,0x2c,0xe6,0x13,0x1c,0x29,0xfe,0x13,0x1c,0x29,0xff,0x12,0x1b,0x28,0xff,0x12,0x1a,0x28,0xff,
+    0x12,0x1b,0x28,0xff,0x13,0x1c,0x29,0xff,0x13,0x1c,0x2a,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1d,0x2c,0xe7,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2d,0xff,0x15,0x1f,0x2d,0xff,
+    0x17,0x20,0x2e,0xff,0x17,0x21,0x2f,0xff,0x13,0x1e,0x30,0xff,0x0e,0x1b,0x32,0xe4,0x0d,0x1b,0x30,0xff,0x0e,0x1b,0x30,0xff,0x0e,0x1b,0x31,0xff,0x0f,0x1c,0x31,0xff,
+    0x0f,0x1c,0x32,0xff,0x0f,0x1c,0x33,0xfa,0x0f,0x1c,0x33,0xe7,0x10,0x1e,0x34,0xff,0x10,0x1e,0x34,0xfe,0x10,0x1e,0x34,0xff,0x10,0x1e,0x34,0xff,0x11,0x1f,0x35,0xff,
+    0x10,0x1f,0x36,0xf5,0x10,0x1e,0x36,0xe9,0x11,0x1f,0x36,0xff,0x11,0x1f,0x36,0xfe,0x11,0x1f,0x36,0xff,0x11,0x1f,0x36,0xfe,0x12,0x20,0x37,0xff,0x10,0x1f,0x37,0xf1,
+    0x11,0x1f,0x36,0xed,0x12,0x20,0x37,0xff,0x11,0x1f,0x36,0xfe,0x11,0x1f,0x36,0xff,0x11,0x1f,0x36,0xfe,0x11,0x1f,0x36,0xff,0x11,0x1f,0x35,0xed,0x10,0x1e,0x35,0xf1,
+    0x11,0x1f,0x35,0xff,0x10,0x1e,0x34,0xfe,0x10,0x1e,0x34,0xff,0x10,0x1e,0x34,0xfe,0x10,0x1e,0x34,0xff,0x0f,0x1d,0x34,0xe9,0x0f,0x1d,0x33,0xf5,0x0f,0x1c,0x32,0xff,
+    0x0f,0x1c,0x31,0xff,0x0e,0x1b,0x31,0xff,0x0e,0x1b,0x30,0xfe,0x0d,0x1b,0x31,0xff,0x0d,0x1b,0x31,0xe6,0x12,0x1e,0x30,0xfb,0x17,0x21,0x2f,0xff,0x17,0x20,0x2e,0xff,
+    0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2d,0xff,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2c,0xe7,0x13,0x1d,0x2a,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1c,0x29,0xff,0x12,0x1b,0x28,0xff,
+    0x13,0x1c,0x2a,0xe6,0x13,0x1c,0x2b,0xe6,0x13,0x1d,0x2c,0xe6,0x15,0x1d,0x2c,0xe6,0x16,0x1f,0x2e,0xd0,0x15,0x1f,0x2d,0xe5,0x16,0x20,0x2e,0xe6,0x18,0x21,0x2e,0xe6,
+    0x12,0x1f,0x30,0xe6,0x0f,0x1c,0x30,0xe6,0x26,0x29,0x2b,0xe5,0x50,0x44,0x29,0xed,0x6a,0x56,0x2b,0xff,0x76,0x5f,0x2c,0xff,0x76,0x5e,0x2c,0xff,0x76,0x5f,0x2c,0xff,
+    0x76,0x5f,0x2c,0xff,0x76,0x5f,0x2c,0xfe,0x76,0x5f,0x2c,0xfb,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,
+    0x76,0x5f,0x2d,0xfd,0x77,0x60,0x2c,0xfb,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xfd,
+    0x77,0x60,0x2d,0xfc,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x77,0x60,0x2c,0xfc,0x76,0x5f,0x2c,0xfd,
+    0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x76,0x5f,0x2d,0xff,0x77,0x5f,0x2c,0xfb,0x76,0x5f,0x2c,0xfd,0x76,0x5f,0x2c,0xff,
+    0x76,0x5f,0x2c,0xff,0x76,0x5e,0x2c,0xff,0x76,0x5f,0x2c,0xfe,0x6b,0x57,0x2b,0xff,0x53,0x46,0x29,0xef,0x29,0x2b,0x2b,0xe4,0x0f,0x1c,0x30,0xe6,0x12,0x1f,0x30,0xe6,
+    0x17,0x21,0x2e,0xe6,0x16,0x20,0x2e,0xe6,0x16,0x1f,0x2e,0xe6,0x16,0x1f,0x2e,0xd0,0x15,0x1e,0x2c,0xe5,0x13,0x1d,0x2c,0xe6,0x13,0x1c,0x2b,0xe6,0x13,0x1c,0x2a,0xe6,
+    0x13,0x1c,0x29,0xfe,0x13,0x1d,0x2a,0xfe,0x14,0x1d,0x2b,0xfe,0x14,0x1e,0x2c,0xfe,0x15,0x1f,0x2d,0xe5,0x15,0x1f,0x2d,0xfd,0x17,0x20,0x2e,0xfe,0x11,0x1d,0x30,0xfe,
+    0x26,0x28,0x2b,0xfe,0x6f,0x58,0x28,0xfe,0xa3,0x80,0x32,0xfd,0x9a,0x7d,0x38,0xfb,0x7f,0x6c,0x3a,0xff,0x71,0x62,0x3a,0xff,0x71,0x63,0x3a,0xff,0x71,0x63,0x3b,0xff,
+    0x71,0x63,0x3b,0xff,0x72,0x64,0x3b,0xfc,0x76,0x66,0x3c,0xf3,0x72,0x64,0x3c,0xff,0x72,0x64,0x3c,0xfe,0x72,0x64,0x3c,0xff,0x72,0x64,0x3c,0xff,0x72,0x64,0x3d,0xff,
+    0x74,0x66,0x3d,0xfa,0x76,0x67,0x3d,0xf4,0x73,0x65,0x3d,0xff,0x72,0x64,0x3d,0xfe,0x73,0x65,0x3d,0xff,0x73,0x65,0x3d,0xfe,0x72,0x65,0x3e,0xff,0x75,0x66,0x3d,0xf8,
+    0x76,0x67,0x3e,0xf6,0x73,0x65,0x3e,0xff,0x73,0x65,0x3d,0xfe,0x73,0x65,0x3d,0xff,0x72,0x64,0x3d,0xfe,0x73,0x65,0x3d,0xff,0x76,0x66,0x3d,0xf6,0x74,0x65,0x3d,0xf8,
+    0x72,0x65,0x3d,0xff,0x72,0x64,0x3c,0xfe,0x72,0x64,0x3c,0xff,0x72,0x64,0x3c,0xfe,0x72,0x64,0x3c,0xff,0x76,0x66,0x3c,0xf4,0x73,0x64,0x3c,0xfa,0x71,0x63,0x3b,0xff,
+    0x71,0x63,0x3b,0xff,0x71,0x63,0x3b,0xff,0x71,0x62,0x3a,0xff,0x7e,0x6b,0x3a,0xff,0x98,0x7c,0x38,0xfc,0xa4,0x81,0x32,0xfd,0x74,0x5c,0x29,0xfe,0x29,0x2a,0x2a,0xfe,
+    0x10,0x1d,0x30,0xfe,0x16,0x20,0x2e,0xfe,0x15,0x1f,0x2d,0xfe,0x15,0x1f,0x2d,0xe5,0x14,0x1e,0x2b,0xfd,0x14,0x1d,0x2b,0xfe,0x13,0x1d,0x2a,0xfe,0x13,0x1c,0x29,0xfe,
+    0x13,0x1c,0x2a,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2d,0xff,0x16,0x20,0x2e,0xe6,0x17,0x20,0x2e,0xfe,0x11,0x1d,0x30,0xff,0x38,0x33,0x28,0xff,
+    0x97,0x76,0x2d,0xff,0x8f,0x78,0x3b,0xff,0x3b,0x3d,0x38,0xfe,0x14,0x21,0x35,0xe5,0x0c,0x1a,0x32,0xff,0x0b,0x19,0x32,0xff,0x0b,0x1a,0x33,0xff,0x0b,0x1a,0x34,0xff,
+    0x0c,0x1b,0x34,0xff,0x0c,0x1b,0x35,0xfa,0x0b,0x1b,0x36,0xe6,0x0d,0x1c,0x36,0xff,0x0d,0x1c,0x36,0xfe,0x0d,0x1d,0x37,0xff,0x0d,0x1d,0x37,0xff,0x0e,0x1d,0x38,0xff,
+    0x0d,0x1d,0x38,0xf5,0x0d,0x1d,0x39,0xe8,0x0e,0x1e,0x39,0xff,0x0e,0x1e,0x38,0xfe,0x0e,0x1e,0x39,0xff,0x0e,0x1e,0x39,0xfe,0x0f,0x1f,0x3a,0xff,0x0d,0x1e,0x39,0xf1,
+    0x0d,0x1e,0x39,0xed,0x0f,0x1f,0x3a,0xff,0x0e,0x1e,0x39,0xfe,0x0e,0x1e,0x39,0xff,0x0e,0x1e,0x38,0xfe,0x0e,0x1e,0x39,0xff,0x0c,0x1d,0x39,0xed,0x0d,0x1d,0x38,0xf1,
+    0x0e,0x1e,0x38,0xff,0x0d,0x1d,0x37,0xfe,0x0d,0x1d,0x37,0xff,0x0d,0x1c,0x36,0xfe,0x0d,0x1c,0x36,0xff,0x0c,0x1b,0x35,0xe8,0x0b,0x1b,0x35,0xf5,0x0c,0x1b,0x35,0xff,
+    0x0b,0x1a,0x34,0xff,0x0b,0x1a,0x33,0xff,0x0b,0x19,0x32,0xfe,0x0c,0x1a,0x33,0xff,0x12,0x20,0x34,0xe7,0x38,0x3b,0x38,0xfa,0x8a,0x74,0x3c,0xff,0x9c,0x79,0x2e,0xff,
+    0x3d,0x36,0x27,0xff,0x11,0x1d,0x30,0xff,0x17,0x20,0x2e,0xff,0x16,0x20,0x2e,0xe6,0x15,0x1e,0x2c,0xfe,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1d,0x2a,0xff,
+    0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2c,0xff,0x15,0x1f,0x2d,0xff,0x18,0x21,0x2e,0xe6,0x11,0x1d,0x30,0xfe,0x38,0x33,0x27,0xff,0xd6,0xae,0x4e,0xff,
+    0x73,0x63,0x39,0xff,0x07,0x17,0x31,0xff,0x10,0x1c,0x30,0xfe,0x19,0x24,0x34,0xe6,0x1c,0x26,0x34,0xff,0x1c,0x26,0x34,0xff,0x1c,0x27,0x35,0xff,0x1d,0x27,0x36,0xff,
+    0x1d,0x28,0x36,0xff,0x1d,0x27,0x37,0xfa,0x1e,0x28,0x38,0xe8,0x1e,0x29,0x38,0xff,0x1e,0x29,0x38,0xfe,0x1f,0x29,0x38,0xff,0x1f,0x29,0x39,0xff,0x1f,0x2a,0x3a,0xff,
+    0x1f,0x2a,0x3a,0xf6,0x1f,0x2a,0x3a,0xea,0x20,0x2b,0x3b,0xff,0x1f,0x2a,0x3a,0xfe,0x20,0x2b,0x3a,0xff,0x20,0x2b,0x3a,0xfe,0x20,0x2b,0x3b,0xff,0x20,0x2b,0x3b,0xf2,
+    0x20,0x2b,0x3a,0xee,0x20,0x2b,0x3b,0xff,0x20,0x2b,0x3a,0xfe,0x20,0x2b,0x3a,0xff,0x1f,0x2a,0x3a,0xfe,0x20,0x2b,0x3b,0xff,0x20,0x2a,0x3a,0xee,0x1f,0x2a,0x39,0xf2,
+    0x1f,0x2a,0x3a,0xff,0x1f,0x29,0x39,0xfe,0x1e,0x29,0x38,0xff,0x1e,0x29,0x38,0xfe,0x1e,0x29,0x38,0xff,0x1e,0x29,0x38,0xea,0x1e,0x28,0x36,0xf6,0x1d,0x28,0x36,0xff,
+    0x1d,0x27,0x35,0xff,0x1c,0x26,0x35,0xff,0x1c,0x26,0x34,0xfe,0x1c,0x26,0x34,0xff,0x1a,0x24,0x33,0xe8,0x10,0x1c,0x30,0xfa,0x06,0x16,0x31,0xff,0x67,0x5b,0x38,0xff,
+    0xda,0xb1,0x4e,0xff,0x40,0x38,0x27,0xff,0x10,0x1d,0x30,0xff,0x18,0x21,0x2e,0xe6,0x15,0x1f,0x2d,0xfe,0x15,0x1e,0x2c,0xff,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1d,0x2b,0xff,0x15,0x1e,0x2c,0xff,0x15,0x1f,0x2d,0xff,0x17,0x20,0x2e,0xff,0x12,0x1f,0x30,0xe6,0x26,0x28,0x2b,0xfe,0x97,0x76,0x2d,0xff,0x73,0x62,0x38,0xff,
+    0x1a,0x23,0x2f,0xff,0x17,0x22,0x32,0xff,0x1b,0x25,0x33,0xfe,0x19,0x24,0x35,0xe6,0x19,0x24,0x34,0xff,0x1a,0x25,0x35,0xff,0x1a,0x25,0x36,0xff,0x1a,0x26,0x36,0xff,
+    0x1b,0x26,0x37,0xff,0x1b,0x26,0x37,0xfa,0x1b,0x27,0x39,0xe8,0x1c,0x27,0x39,0xff,0x1c,0x27,0x39,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x28,0x39,0xff,0x1d,0x29,0x3a,0xff,
+    0x1d,0x28,0x3b,0xf6,0x1d,0x29,0x3b,0xea,0x1d,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xff,0x1d,0x2a,0x3c,0xf2,
+    0x1e,0x29,0x3c,0xee,0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3c,0xff,0x1c,0x29,0x3a,0xee,0x1d,0x29,0x3b,0xf2,
+    0x1d,0x29,0x3b,0xff,0x1c,0x28,0x3a,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x27,0x39,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x27,0x38,0xea,0x1a,0x26,0x37,0xf6,0x1b,0x26,0x37,0xff,
+    0x1a,0x26,0x36,0xff,0x1a,0x25,0x36,0xff,0x1a,0x25,0x35,0xfe,0x1a,0x24,0x35,0xff,0x19,0x24,0x34,0xe8,0x1a,0x25,0x34,0xfa,0x18,0x22,0x33,0xff,0x18,0x21,0x2f,0xff,
+    0x6c,0x5d,0x37,0xff,0x9b,0x79,0x2e,0xff,0x2c,0x2c,0x2a,0xff,0x11,0x1f,0x30,0xe6,0x17,0x20,0x2d,0xfe,0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2d,0xff,0x15,0x1f,0x2e,0xff,0x17,0x20,0x2f,0xff,0x0f,0x1c,0x30,0xe6,0x6f,0x58,0x28,0xfe,0x8f,0x78,0x3b,0xff,0x07,0x17,0x31,0xff,
+    0x17,0x22,0x32,0xff,0x1a,0x24,0x33,0xff,0x19,0x23,0x34,0xfe,0x19,0x25,0x35,0xe6,0x1a,0x25,0x35,0xff,0x1a,0x25,0x36,0xff,0x1b,0x26,0x36,0xff,0x1b,0x26,0x37,0xff,
+    0x1b,0x27,0x38,0xff,0x1b,0x26,0x38,0xfa,0x1c,0x28,0x39,0xe8,0x1c,0x28,0x3a,0xff,0x1c,0x28,0x3a,0xfe,0x1d,0x29,0x3a,0xff,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xff,
+    0x1d,0x29,0x3c,0xf6,0x1e,0x2a,0x3d,0xea,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3c,0xfe,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3c,0xfe,0x1e,0x2b,0x3d,0xff,0x1e,0x2b,0x3d,0xf2,
+    0x1f,0x2a,0x3d,0xee,0x1e,0x2b,0x3d,0xff,0x1e,0x2a,0x3c,0xfe,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3c,0xfe,0x1e,0x2a,0x3d,0xff,0x1e,0x29,0x3c,0xee,0x1d,0x2a,0x3c,0xf2,
+    0x1d,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3a,0xff,0x1c,0x28,0x3a,0xfe,0x1d,0x28,0x3a,0xff,0x1c,0x28,0x39,0xea,0x1b,0x27,0x39,0xf6,0x1b,0x27,0x38,0xff,
+    0x1b,0x26,0x37,0xff,0x1b,0x26,0x36,0xff,0x1a,0x25,0x36,0xfe,0x1a,0x25,0x36,0xff,0x1a,0x25,0x35,0xe8,0x19,0x23,0x34,0xfa,0x1a,0x24,0x33,0xff,0x18,0x23,0x33,0xff,
+    0x05,0x15,0x31,0xff,0x87,0x72,0x3c,0xff,0x79,0x5f,0x2a,0xff,0x10,0x1c,0x2f,0xe6,0x16,0x20,0x2f,0xfe,0x16,0x1f,0x2e,0xff,0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2c,0xff,
+    0x15,0x1e,0x2c,0xfe,0x15,0x1f,0x2d,0xfe,0x17,0x20,0x2e,0xfe,0x13,0x1e,0x30,0xfd,0x26,0x29,0x2b,0xe5,0xa2,0x7f,0x32,0xfe,0x3b,0x3d,0x38,0xfe,0x10,0x1c,0x30,0xfe,
+    0x1b,0x25,0x33,0xfe,0x19,0x23,0x34,0xfe,0x19,0x24,0x34,0xfd,0x1a,0x25,0x36,0xe5,0x1a,0x25,0x36,0xfe,0x1b,0x26,0x36,0xfe,0x1b,0x26,0x37,0xfe,0x1b,0x27,0x38,0xfe,
+    0x1c,0x27,0x38,0xfe,0x1c,0x27,0x39,0xf9,0x1c,0x28,0x3a,0xe7,0x1d,0x29,0x3a,0xfe,0x1d,0x29,0x3a,0xfd,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xfe,
+    0x1e,0x2a,0x3c,0xf5,0x1e,0x2a,0x3d,0xe9,0x1f,0x2b,0x3d,0xfe,0x1e,0x2a,0x3d,0xfd,0x1f,0x2b,0x3d,0xfe,0x20,0x2c,0x3d,0xfd,0x1e,0x2b,0x3e,0xfe,0x2b,0x34,0x3c,0xf4,
+    0x2a,0x32,0x3d,0xf1,0x1e,0x2b,0x3e,0xfe,0x20,0x2c,0x3d,0xfd,0x1f,0x2b,0x3d,0xfe,0x1e,0x2a,0x3d,0xfd,0x1f,0x2b,0x3d,0xfe,0x1e,0x2b,0x3d,0xed,0x1e,0x2a,0x3c,0xf1,
+    0x1e,0x2a,0x3c,0xfe,0x1d,0x29,0x3b,0xfd,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3a,0xfd,0x1d,0x29,0x3b,0xfe,0x1c,0x28,0x3a,0xe9,0x1c,0x27,0x39,0xf5,0x1c,0x27,0x39,0xfe,
+    0x1b,0x27,0x37,0xfe,0x1b,0x26,0x37,0xfe,0x1b,0x26,0x36,0xfd,0x1a,0x25,0x36,0xfe,0x1a,0x25,0x36,0xe7,0x19,0x24,0x34,0xf9,0x19,0x24,0x34,0xfe,0x1b,0x25,0x33,0xfe,
+    0x12,0x1e,0x31,0xfe,0x32,0x36,0x37,0xfd,0xa4,0x82,0x34,0xff,0x2d,0x2d,0x2a,0xe4,0x12,0x1e,0x30,0xfc,0x17,0x20,0x2e,0xfe,0x15,0x1f,0x2d,0xfe,0x15,0x1e,0x2c,0xfe,
+    0x16,0x20,0x2e,0xe6,0x16,0x20,0x2f,0xe6,0x18,0x22,0x2f,0xe7,0x0e,0x1b,0x32,0xe4,0x50,0x44,0x29,0xed,0x9a,0x7d,0x38,0xfb,0x14,0x21,0x35,0xe5,0x19,0x24,0x34,0xe6,
+    0x19,0x24,0x35,0xe6,0x19,0x25,0x35,0xe6,0x1a,0x25,0x36,0xe5,0x1a,0x27,0x38,0xd0,0x1b,0x26,0x37,0xe6,0x1b,0x26,0x38,0xe6,0x1b,0x27,0x39,0xe6,0x1c,0x27,0x39,0xe6,
+    0x1c,0x29,0x3a,0xe6,0x1d,0x29,0x3a,0xe2,0x1e,0x2a,0x3c,0xd2,0x1d,0x2a,0x3c,0xe6,0x1e,0x2a,0x3c,0xe5,0x1d,0x2a,0x3c,0xe6,0x1f,0x2b,0x3c,0xe6,0x1f,0x2b,0x3e,0xe6,
+    0x1f,0x2b,0x3f,0xde,0x20,0x2c,0x3f,0xd4,0x22,0x2e,0x3f,0xe6,0x22,0x2d,0x3f,0xe5,0x1d,0x2b,0x3f,0xe6,0x1a,0x29,0x3f,0xe6,0x10,0x23,0x40,0xe5,0x2b,0x34,0x3e,0xe4,
+    0x28,0x31,0x3e,0xe1,0x11,0x23,0x40,0xe4,0x1a,0x29,0x3f,0xe6,0x1d,0x2b,0x3f,0xe6,0x21,0x2d,0x3f,0xe5,0x22,0x2e,0x3f,0xe6,0x20,0x2d,0x3e,0xd7,0x1f,0x2c,0x3e,0xdb,
+    0x1f,0x2b,0x3e,0xe6,0x1f,0x2b,0x3d,0xe5,0x1d,0x2b,0x3c,0xe6,0x1e,0x2a,0x3c,0xe5,0x1d,0x2a,0x3c,0xe6,0x1e,0x2a,0x3c,0xd4,0x1d,0x29,0x3b,0xde,0x1c,0x29,0x3a,0xe6,
+    0x1c,0x27,0x39,0xe6,0x1b,0x27,0x39,0xe6,0x1b,0x26,0x38,0xe5,0x1b,0x26,0x38,0xe6,0x1a,0x26,0x37,0xd2,0x19,0x25,0x36,0xe2,0x1a,0x25,0x36,0xe6,0x19,0x24,0x35,0xe6,
+    0x1a,0x25,0x34,0xe6,0x0f,0x1e,0x34,0xe5,0x94,0x7a,0x39,0xfa,0x5c,0x4b,0x2a,0xeb,0x0d,0x1b,0x31,0xe4,0x19,0x22,0x2f,0xe7,0x16,0x20,0x2f,0xe6,0x16,0x20,0x2e,0xe6,
+    0x15,0x1f,0x2e,0xff,0x16,0x20,0x2f,0xff,0x18,0x21,0x2f,0xff,0x0e,0x1b,0x30,0xff,0x6a,0x56,0x2b,0xff,0x7f,0x6c,0x3a,0xff,0x0c,0x1a,0x32,0xff,0x1c,0x26,0x34,0xff,
+    0x19,0x24,0x35,0xff,0x1a,0x25,0x35,0xff,0x1a,0x25,0x36,0xff,0x1b,0x26,0x37,0xe7,0x1b,0x27,0x38,0xff,0x1c,0x27,0x38,0xff,0x1c,0x28,0x39,0xff,0x1c,0x28,0x3a,0xff,
+    0x1d,0x29,0x3b,0xff,0x1d,0x28,0x3a,0xfb,0x1d,0x29,0x3c,0xe9,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2b,0x3d,0xff,0x1f,0x2b,0x3e,0xff,0x20,0x2c,0x3e,0xff,
+    0x22,0x2d,0x3d,0xf7,0x1b,0x29,0x3e,0xeb,0x13,0x24,0x40,0xff,0x15,0x25,0x40,0xff,0x24,0x2f,0x40,0xff,0x38,0x3c,0x40,0xff,0x43,0x44,0x40,0xff,0x61,0x58,0x3e,0xff,
+    0x5d,0x55,0x3d,0xff,0x44,0x45,0x40,0xff,0x39,0x3d,0x3f,0xff,0x25,0x30,0x40,0xff,0x15,0x25,0x40,0xff,0x13,0x24,0x40,0xff,0x1a,0x28,0x3e,0xef,0x21,0x2e,0x3e,0xf3,
+    0x20,0x2d,0x3f,0xff,0x1f,0x2b,0x3e,0xff,0x1e,0x2b,0x3d,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3d,0xff,0x1d,0x2a,0x3b,0xeb,0x1c,0x29,0x3a,0xf7,0x1d,0x29,0x3b,0xff,
+    0x1c,0x28,0x3a,0xff,0x1c,0x28,0x39,0xff,0x1b,0x27,0x38,0xff,0x1b,0x27,0x38,0xff,0x1b,0x26,0x37,0xe9,0x1a,0x25,0x35,0xfb,0x1a,0x25,0x36,0xff,0x19,0x24,0x34,0xff,
+    0x1c,0x26,0x34,0xff,0x0b,0x19,0x32,0xff,0x76,0x66,0x3a,0xff,0x74,0x5d,0x2c,0xff,0x0e,0x1b,0x30,0xff,0x18,0x21,0x30,0xff,0x16,0x20,0x2f,0xff,0x16,0x1f,0x2e,0xff,
+    0x16,0x20,0x2e,0xff,0x16,0x20,0x2f,0xff,0x18,0x22,0x30,0xff,0x0e,0x1b,0x30,0xff,0x76,0x5e,0x2c,0xff,0x71,0x62,0x3a,0xff,0x0b,0x19,0x32,0xff,0x1c,0x26,0x34,0xff,
+    0x1a,0x25,0x35,0xff,0x1a,0x25,0x36,0xff,0x1a,0x26,0x36,0xfe,0x1b,0x26,0x38,0xe6,0x1c,0x27,0x38,0xff,0x1c,0x27,0x39,0xff,0x1c,0x28,0x39,0xff,0x1d,0x28,0x3a,0xff,
+    0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xfa,0x1e,0x2a,0x3c,0xe8,0x1e,0x2b,0x3d,0xff,0x1e,0x2b,0x3d,0xfe,0x1f,0x2b,0x3e,0xff,0x22,0x2d,0x3e,0xff,0x1a,0x28,0x3f,0xfe,
+    0x11,0x23,0x3f,0xf5,0x2f,0x37,0x40,0xeb,0x61,0x58,0x3f,0xff,0x84,0x6f,0x3d,0xff,0x8f,0x76,0x3c,0xfb,0x90,0x79,0x3e,0xf0,0x87,0x75,0x41,0xe4,0x95,0x7e,0x41,0xe6,
+    0x91,0x7b,0x40,0xe6,0x87,0x75,0x41,0xe4,0x8f,0x78,0x3e,0xf0,0x8f,0x76,0x3c,0xfb,0x85,0x70,0x3d,0xff,0x64,0x5a,0x3f,0xff,0x33,0x39,0x40,0xef,0x11,0x22,0x3f,0xf1,
+    0x19,0x28,0x3f,0xfe,0x22,0x2d,0x3e,0xfe,0x1f,0x2b,0x3e,0xff,0x1e,0x2b,0x3d,0xfe,0x1f,0x2b,0x3d,0xff,0x1e,0x2a,0x3d,0xea,0x1e,0x29,0x3c,0xf6,0x1d,0x29,0x3b,0xff,
+    0x1d,0x29,0x3a,0xff,0x1c,0x28,0x39,0xff,0x1c,0x27,0x39,0xfe,0x1c,0x27,0x39,0xff,0x1b,0x27,0x38,0xe8,0x1a,0x25,0x37,0xfa,0x1a,0x25,0x36,0xff,0x1a,0x25,0x35,0xff,
+    0x1c,0x26,0x34,0xff,0x0b,0x19,0x32,0xff,0x67,0x5c,0x3a,0xff,0x7e,0x65,0x2d,0xff,0x0f,0x1c,0x30,0xff,0x18,0x22,0x30,0xff,0x16,0x20,0x2f,0xff,0x16,0x20,0x2e,0xff,
+    0x16,0x20,0x2f,0xff,0x17,0x21,0x30,0xff,0x18,0x22,0x31,0xff,0x0e,0x1b,0x31,0xff,0x76,0x5f,0x2c,0xff,0x71,0x63,0x3b,0xff,0x0b,0x1a,0x33,0xff,0x1c,0x26,0x35,0xff,
+    0x1a,0x25,0x36,0xff,0x1b,0x26,0x36,0xff,0x1b,0x26,0x37,0xfe,0x1b,0x27,0x39,0xe6,0x1c,0x28,0x39,0xff,0x1c,0x28,0x39,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x29,0x3b,0xff,
+    0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3c,0xfa,0x1e,0x2a,0x3d,0xe8,0x1f,0x2b,0x3e,0xff,0x21,0x2c,0x3e,0xfe,0x1f,0x2c,0x3f,0xff,0x11,0x23,0x3f,0xfe,0x36,0x3b,0x40,0xff,
+    0x7f,0x6c,0x3d,0xff,0x97,0x7c,0x3c,0xf3,0x7a,0x6c,0x42,0xdf,0x4b,0x4f,0x46,0xce,0x2a,0x3d,0x4e,0xba,0x1b,0x35,0x51,0xb2,0x01,0x24,0x52,0xad,0x47,0x4d,0x46,0xcf,
+    0x3a,0x43,0x42,0xd0,0x02,0x26,0x52,0xad,0x19,0x33,0x51,0xb2,0x29,0x3c,0x4e,0xb8,0x49,0x4e,0x46,0xcd,0x77,0x6a,0x42,0xde,0x96,0x7c,0x3d,0xf2,0x82,0x6e,0x3d,0xff,
+    0x3b,0x3e,0x40,0xff,0x11,0x23,0x3f,0xfe,0x1f,0x2c,0x3f,0xff,0x21,0x2d,0x3e,0xfe,0x1f,0x2b,0x3e,0xff,0x1e,0x2b,0x3e,0xea,0x1e,0x2a,0x3d,0xf6,0x1e,0x2a,0x3c,0xff,
+    0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3a,0xff,0x1c,0x28,0x39,0xfe,0x1c,0x28,0x39,0xff,0x1b,0x27,0x39,0xe8,0x1b,0x26,0x37,0xfa,0x1b,0x26,0x37,0xff,0x1a,0x25,0x36,0xff,
+    0x1c,0x26,0x35,0xff,0x0b,0x1a,0x33,0xff,0x67,0x5c,0x3b,0xff,0x7e,0x65,0x2d,0xff,0x0f,0x1c,0x30,0xff,0x18,0x22,0x31,0xff,0x17,0x21,0x30,0xff,0x16,0x20,0x2f,0xff,
+    0x16,0x20,0x2f,0xff,0x17,0x21,0x30,0xff,0x19,0x23,0x31,0xff,0x0f,0x1c,0x31,0xff,0x76,0x5f,0x2c,0xff,0x71,0x63,0x3b,0xff,0x0b,0x1a,0x34,0xff,0x1d,0x27,0x36,0xff,
+    0x1a,0x25,0x36,0xff,0x1b,0x26,0x37,0xff,0x1b,0x27,0x38,0xfe,0x1c,0x27,0x39,0xe6,0x1c,0x28,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1d,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,
+    0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3d,0xfa,0x1e,0x2b,0x3e,0xe8,0x22,0x2e,0x3f,0xff,0x1a,0x28,0x3f,0xfe,0x1b,0x29,0x40,0xff,0x73,0x64,0x3e,0xff,0x9b,0x80,0x3d,0xf5,
+    0x60,0x5c,0x44,0xd9,0x1a,0x30,0x47,0xc7,0x07,0x20,0x41,0xce,0x0f,0x25,0x41,0xcb,0x13,0x26,0x3b,0xda,0x17,0x27,0x38,0xe2,0x0b,0x1e,0x37,0xe2,0x49,0x47,0x36,0xfa,
+    0x41,0x3f,0x31,0xfa,0x0c,0x1f,0x38,0xe3,0x17,0x27,0x38,0xe1,0x13,0x26,0x3b,0xdb,0x0f,0x25,0x41,0xcb,0x07,0x20,0x41,0xce,0x18,0x2e,0x47,0xc7,0x5b,0x58,0x43,0xd7,
+    0x99,0x7e,0x3d,0xf4,0x78,0x67,0x3e,0xff,0x1e,0x2b,0x40,0xff,0x18,0x27,0x3f,0xfe,0x22,0x2e,0x3f,0xff,0x1e,0x2b,0x3e,0xea,0x1f,0x2b,0x3d,0xf6,0x1e,0x2b,0x3d,0xff,
+    0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xff,0x1d,0x28,0x3a,0xfe,0x1d,0x28,0x3a,0xff,0x1c,0x28,0x39,0xe8,0x1b,0x26,0x38,0xfa,0x1b,0x26,0x37,0xff,0x1a,0x26,0x36,0xff,
+    0x1d,0x27,0x36,0xff,0x0c,0x1a,0x33,0xff,0x67,0x5c,0x3b,0xff,0x7e,0x65,0x2d,0xff,0x10,0x1c,0x31,0xff,0x18,0x22,0x31,0xff,0x17,0x21,0x30,0xff,0x16,0x20,0x2f,0xff,
+    0x17,0x21,0x30,0xff,0x17,0x21,0x31,0xff,0x19,0x23,0x32,0xff,0x0f,0x1c,0x32,0xff,0x76,0x5f,0x2c,0xff,0x71,0x63,0x3b,0xff,0x0c,0x1b,0x34,0xff,0x1d,0x27,0x36,0xff,
+    0x1b,0x26,0x37,0xff,0x1b,0x27,0x38,0xff,0x1c,0x27,0x38,0xff,0x1c,0x28,0x3a,0xe7,0x1d,0x29,0x3a,0xff,0x1d,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3d,0xff,
+    0x1f,0x2b,0x3d,0xff,0x1f,0x2b,0x3d,0xfa,0x24,0x2f,0x3f,0xe9,0x16,0x26,0x40,0xff,0x30,0x37,0x40,0xff,0x97,0x7c,0x3d,0xfe,0x77,0x69,0x3f,0xe5,0x15,0x2b,0x45,0xcb,
+    0x08,0x21,0x40,0xcf,0x13,0x23,0x35,0xe9,0x18,0x29,0x3b,0xdb,0x15,0x25,0x37,0xe5,0x11,0x21,0x33,0xf2,0x1a,0x2a,0x3d,0xd7,0x04,0x18,0x33,0xec,0x59,0x53,0x3a,0xf3,
+    0x4a,0x47,0x35,0xf3,0x05,0x19,0x33,0xed,0x18,0x2a,0x3d,0xd7,0x12,0x22,0x34,0xf0,0x14,0x25,0x37,0xe7,0x19,0x2a,0x3b,0xda,0x13,0x24,0x35,0xe9,0x09,0x20,0x3f,0xd1,
+    0x12,0x29,0x45,0xcb,0x70,0x65,0x40,0xe3,0x9b,0x7e,0x3c,0xfd,0x36,0x3b,0x40,0xff,0x15,0x25,0x40,0xff,0x23,0x2f,0x40,0xeb,0x20,0x2c,0x3e,0xf6,0x20,0x2c,0x3e,0xff,
+    0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xff,0x1c,0x28,0x3a,0xe9,0x1b,0x27,0x38,0xfb,0x1b,0x27,0x38,0xff,0x1b,0x26,0x37,0xff,
+    0x1d,0x27,0x36,0xff,0x0c,0x1b,0x34,0xff,0x68,0x5d,0x3b,0xff,0x7e,0x65,0x2d,0xff,0x10,0x1d,0x32,0xff,0x19,0x23,0x32,0xff,0x17,0x21,0x31,0xff,0x17,0x21,0x30,0xff,
+    0x17,0x21,0x2f,0xfa,0x17,0x21,0x30,0xfa,0x19,0x22,0x31,0xfa,0x0f,0x1c,0x33,0xfa,0x76,0x5f,0x2c,0xfe,0x71,0x63,0x3b,0xfd,0x0c,0x1a,0x35,0xfa,0x1d,0x27,0x37,0xfa,
+    0x1b,0x26,0x37,0xfa,0x1b,0x26,0x38,0xfa,0x1c,0x27,0x39,0xf9,0x1d,0x28,0x3a,0xe2,0x1c,0x28,0x3b,0xfa,0x1d,0x29,0x3b,0xfa,0x1e,0x2a,0x3c,0xfa,0x1d,0x29,0x3c,0xfa,
+    0x1d,0x29,0x3d,0xfc,0x19,0x27,0x40,0xf9,0x10,0x22,0x40,0xe2,0x3f,0x42,0x41,0xff,0xa3,0x84,0x3d,0xf8,0x49,0x4b,0x40,0xdc,0x03,0x1e,0x41,0xce,0x15,0x27,0x39,0xdd,
+    0x13,0x22,0x32,0xf4,0x16,0x27,0x3b,0xda,0x14,0x25,0x38,0xe2,0x11,0x20,0x31,0xf5,0x14,0x26,0x3a,0xe0,0x17,0x28,0x39,0xe1,0x03,0x17,0x31,0xf0,0x60,0x59,0x3c,0xf4,
+    0x51,0x4c,0x35,0xf4,0x04,0x18,0x33,0xf0,0x16,0x27,0x38,0xe2,0x15,0x27,0x3a,0xde,0x11,0x20,0x31,0xf5,0x14,0x24,0x37,0xe4,0x16,0x28,0x3c,0xd8,0x13,0x22,0x32,0xf4,
+    0x16,0x27,0x39,0xde,0x04,0x1e,0x41,0xce,0x40,0x46,0x41,0xda,0xa3,0x85,0x3c,0xf7,0x47,0x47,0x41,0xff,0x0f,0x22,0x40,0xe4,0x1a,0x28,0x41,0xf5,0x19,0x26,0x3a,0xfc,
+    0x1d,0x29,0x3c,0xfa,0x1e,0x2a,0x3c,0xfa,0x1d,0x29,0x3b,0xf9,0x1d,0x28,0x3b,0xfa,0x1d,0x29,0x3b,0xe4,0x1c,0x27,0x39,0xf5,0x1b,0x26,0x39,0xfa,0x1b,0x26,0x37,0xfa,
+    0x1d,0x27,0x37,0xfa,0x0c,0x1a,0x35,0xfa,0x69,0x5e,0x3b,0xfc,0x7e,0x65,0x2d,0xfe,0x10,0x1c,0x31,0xfa,0x19,0x22,0x31,0xfa,0x17,0x22,0x30,0xfa,0x17,0x21,0x2f,0xfa,
+    0x17,0x22,0x31,0xe8,0x18,0x23,0x32,0xe8,0x1a,0x24,0x33,0xe8,0x0f,0x1c,0x34,0xe6,0x77,0x60,0x2c,0xfb,0x76,0x66,0x3c,0xf3,0x0c,0x1b,0x36,0xe6,0x1e,0x28,0x38,0xe8,
+    0x1b,0x27,0x39,0xe8,0x1c,0x28,0x3a,0xe8,0x1c,0x28,0x3a,0xe7,0x1e,0x2a,0x3d,0xd1,0x1d,0x29,0x3c,0xe8,0x1e,0x2a,0x3c,0xe8,0x1f,0x2d,0x3e,0xe8,0x18,0x24,0x38,0xe6,
+    0x69,0x75,0x84,0xf3,0xb2,0x9d,0x65,0xf6,0x55,0x4e,0x36,0xd4,0x9c,0x7e,0x39,0xf5,0x37,0x40,0x41,0xdd,0x04,0x1e,0x3f,0xd2,0x1a,0x29,0x38,0xe1,0x11,0x20,0x32,0xf4,
+    0x15,0x27,0x3a,0xde,0x16,0x27,0x3b,0xdc,0x12,0x22,0x33,0xf2,0x14,0x24,0x34,0xef,0x19,0x2b,0x3c,0xd8,0x19,0x27,0x36,0xec,0x04,0x18,0x32,0xed,0x6a,0x60,0x3d,0xf5,
+    0x58,0x51,0x36,0xf5,0x06,0x1a,0x33,0xed,0x18,0x26,0x35,0xee,0x19,0x2b,0x3c,0xd8,0x14,0x24,0x34,0xee,0x12,0x22,0x33,0xf2,0x15,0x27,0x3a,0xde,0x16,0x27,0x3b,0xdc,
+    0x10,0x20,0x31,0xf5,0x19,0x29,0x38,0xe2,0x06,0x1f,0x3f,0xd2,0x2e,0x3a,0x41,0xdb,0x9c,0x7f,0x3b,0xf4,0x5e,0x55,0x38,0xda,0xa5,0x91,0x59,0xf4,0x67,0x74,0x82,0xf4,
+    0x1a,0x26,0x3a,0xe6,0x1f,0x2b,0x3e,0xe8,0x1e,0x2b,0x3c,0xe7,0x1e,0x2a,0x3c,0xe8,0x1e,0x2a,0x3c,0xd3,0x1d,0x29,0x3a,0xe3,0x1c,0x28,0x3a,0xe8,0x1b,0x27,0x39,0xe8,
+    0x1e,0x28,0x38,0xe8,0x0c,0x1b,0x36,0xe6,0x6c,0x60,0x3d,0xf1,0x7f,0x66,0x2d,0xfc,0x10,0x1d,0x32,0xe7,0x19,0x24,0x33,0xe8,0x18,0x23,0x32,0xe8,0x17,0x22,0x31,0xe8,
+    0x17,0x22,0x31,0xff,0x18,0x22,0x32,0xff,0x1a,0x24,0x33,0xff,0x10,0x1d,0x34,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1c,0x36,0xff,0x1e,0x29,0x38,0xff,
+    0x1c,0x27,0x39,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1d,0x29,0x3c,0xe8,0x1e,0x2a,0x3d,0xff,0x1e,0x2b,0x3e,0xff,0x21,0x2d,0x3e,0xff,0x15,0x26,0x41,0xff,
+    0x81,0x74,0x4e,0xfb,0xcc,0xb7,0x7b,0xfe,0xaf,0xb1,0xaa,0xff,0x3f,0x47,0x48,0xe2,0x13,0x22,0x30,0xdb,0x2f,0x38,0x3a,0xe7,0x0b,0x1d,0x32,0xf4,0x16,0x25,0x35,0xed,
+    0x19,0x2a,0x3b,0xd9,0x11,0x21,0x33,0xf4,0x0d,0x1e,0x33,0xf1,0x07,0x1b,0x35,0xe8,0x04,0x1b,0x39,0xd8,0x03,0x16,0x31,0xf0,0x00,0x0a,0x30,0xeb,0x6c,0x61,0x3c,0xf6,
+    0x5a,0x51,0x33,0xf6,0x00,0x0e,0x33,0xeb,0x01,0x15,0x31,0xf0,0x03,0x1b,0x3a,0xd9,0x07,0x1b,0x36,0xe7,0x0c,0x1e,0x33,0xf1,0x10,0x20,0x33,0xf4,0x18,0x2a,0x3b,0xda,
+    0x16,0x25,0x36,0xec,0x0b,0x1d,0x32,0xf4,0x2f,0x36,0x3a,0xe8,0x18,0x27,0x35,0xdb,0x32,0x3c,0x42,0xe0,0x99,0x9a,0x94,0xff,0xdc,0xc6,0x87,0xff,0x89,0x79,0x4b,0xed,
+    0x10,0x1f,0x39,0xf9,0x22,0x2e,0x40,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3d,0xff,0x1d,0x29,0x3b,0xea,0x1c,0x28,0x3a,0xfd,0x1c,0x28,0x3a,0xff,0x1c,0x27,0x39,0xff,
+    0x1e,0x29,0x38,0xff,0x0d,0x1c,0x36,0xff,0x68,0x5d,0x3c,0xff,0x7e,0x65,0x2d,0xff,0x11,0x1e,0x33,0xff,0x1a,0x24,0x33,0xff,0x18,0x22,0x32,0xff,0x17,0x22,0x31,0xff,
+    0x17,0x22,0x31,0xfe,0x18,0x23,0x32,0xfe,0x1a,0x24,0x33,0xfe,0x10,0x1e,0x34,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1c,0x36,0xfe,0x1e,0x29,0x38,0xfe,
+    0x1c,0x27,0x39,0xfe,0x1c,0x28,0x3a,0xfe,0x1d,0x29,0x3a,0xfd,0x1e,0x2a,0x3d,0xe5,0x1e,0x2a,0x3d,0xfe,0x1e,0x2b,0x3d,0xfe,0x1f,0x2c,0x3e,0xfe,0x1e,0x2b,0x40,0xfe,
+    0x22,0x2c,0x36,0xf9,0x54,0x52,0x47,0xee,0x7e,0x8e,0xa4,0xf8,0x9c,0xab,0xbd,0xfe,0x3c,0x4d,0x61,0xdf,0x30,0x35,0x2e,0xe2,0x2b,0x34,0x38,0xe9,0x01,0x1c,0x41,0xc7,
+    0x07,0x1c,0x3a,0xd4,0x12,0x22,0x38,0xdf,0x25,0x30,0x38,0xe5,0x44,0x48,0x3b,0xe9,0x6b,0x65,0x3f,0xe9,0x8a,0x7b,0x3f,0xf9,0xad,0x96,0x44,0xfa,0xd2,0xaf,0x48,0xfe,
+    0xd4,0xaa,0x44,0xfe,0xb8,0x95,0x40,0xfa,0x92,0x7b,0x3c,0xf9,0x70,0x66,0x3d,0xeb,0x49,0x49,0x3a,0xe8,0x26,0x31,0x38,0xe6,0x11,0x23,0x39,0xde,0x04,0x1c,0x3b,0xd6,
+    0x01,0x1d,0x41,0xc6,0x2d,0x35,0x39,0xe8,0x32,0x37,0x31,0xe2,0x2c,0x3d,0x50,0xe0,0x8b,0x99,0xac,0xfd,0x95,0xa5,0xbc,0xf9,0x3d,0x42,0x45,0xe0,0x14,0x1b,0x22,0xe8,
+    0x1e,0x2b,0x3f,0xfc,0x1f,0x2c,0x3e,0xfe,0x1e,0x2b,0x3d,0xfd,0x1e,0x2b,0x3d,0xfe,0x1d,0x29,0x3c,0xe7,0x1c,0x28,0x3b,0xf9,0x1d,0x28,0x3a,0xfe,0x1c,0x27,0x39,0xfe,
+    0x1e,0x29,0x38,0xfe,0x0d,0x1c,0x36,0xfe,0x68,0x5d,0x3c,0xff,0x7e,0x65,0x2d,0xff,0x11,0x1e,0x33,0xfe,0x1a,0x24,0x33,0xfe,0x18,0x23,0x32,0xfe,0x18,0x22,0x31,0xfe,
+    0x18,0x22,0x32,0xff,0x18,0x23,0x33,0xff,0x1a,0x24,0x34,0xff,0x10,0x1e,0x34,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1d,0x37,0xff,0x1e,0x29,0x38,0xff,
+    0x1c,0x28,0x39,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x2a,0x3c,0xe6,0x1e,0x2b,0x3d,0xff,0x1f,0x2b,0x3e,0xff,0x22,0x2d,0x3f,0xff,0x13,0x24,0x40,0xfe,
+    0x5c,0x56,0x42,0xff,0x81,0x6d,0x37,0xe9,0x0c,0x1c,0x31,0xda,0x71,0x7b,0x85,0xf4,0xa8,0xb6,0xc9,0xff,0x5a,0x69,0x7a,0xeb,0x7a,0x67,0x32,0xef,0x99,0x86,0x48,0xe2,
+    0xaf,0x9a,0x48,0xf0,0xd1,0xb1,0x4c,0xf1,0xe1,0xb9,0x4c,0xf7,0xe3,0xb4,0x49,0xff,0xe1,0xa9,0x47,0xff,0xd7,0x96,0x42,0xff,0xc0,0x73,0x3b,0xff,0xc7,0x7a,0x3a,0xff,
+    0x9d,0x8d,0x53,0xff,0x85,0x7d,0x56,0xff,0xb6,0x9c,0x52,0xff,0xd0,0xac,0x4f,0xff,0xdf,0xb5,0x4b,0xff,0xe6,0xb9,0x4a,0xf7,0xdb,0xb1,0x47,0xf1,0xb9,0x99,0x44,0xf0,
+    0x9f,0x87,0x47,0xe3,0x81,0x6f,0x39,0xf0,0x47,0x56,0x68,0xeb,0xa0,0xaf,0xc2,0xff,0x8d,0x95,0x9f,0xf5,0x0f,0x14,0x22,0xd6,0x5b,0x4e,0x27,0xe0,0x66,0x5e,0x45,0xff,
+    0x13,0x24,0x40,0xff,0x22,0x2d,0x3f,0xff,0x1f,0x2b,0x3e,0xfe,0x1f,0x2b,0x3d,0xff,0x1d,0x2a,0x3c,0xe8,0x1d,0x29,0x3b,0xfa,0x1d,0x29,0x3a,0xff,0x1c,0x28,0x39,0xff,
+    0x1e,0x29,0x39,0xff,0x0d,0x1d,0x36,0xff,0x68,0x5e,0x3d,0xff,0x7f,0x65,0x2d,0xff,0x11,0x1e,0x34,0xff,0x1a,0x24,0x34,0xff,0x18,0x23,0x33,0xff,0x18,0x22,0x32,0xff,
+    0x18,0x22,0x32,0xff,0x18,0x23,0x33,0xff,0x1a,0x25,0x34,0xff,0x10,0x1e,0x35,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1d,0x37,0xff,0x1f,0x29,0x39,0xff,
+    0x1c,0x28,0x3a,0xff,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xfe,0x1f,0x2b,0x3c,0xe6,0x1f,0x2b,0x3e,0xff,0x1f,0x2c,0x3e,0xff,0x1f,0x2c,0x3f,0xff,0x23,0x2f,0x40,0xff,
+    0x9c,0x80,0x3d,0xf9,0x2b,0x38,0x42,0xda,0x0e,0x21,0x38,0xde,0x0c,0x1b,0x29,0xd8,0x55,0x5f,0x6b,0xf1,0xe0,0xc5,0x7f,0xff,0xdb,0xb9,0x5c,0xff,0xe7,0xaf,0x46,0xff,
+    0xc6,0x7b,0x3d,0xff,0xb5,0x61,0x36,0xff,0xa2,0x45,0x30,0xff,0x93,0x2f,0x2a,0xff,0x8a,0x20,0x26,0xff,0x87,0x19,0x24,0xff,0x7c,0x0a,0x21,0xff,0xad,0x49,0x2c,0xff,
+    0x63,0x6a,0x58,0xff,0x00,0x24,0x5e,0xff,0x12,0x32,0x5d,0xff,0x1a,0x37,0x5c,0xff,0x2e,0x44,0x5b,0xff,0x4b,0x57,0x59,0xff,0x71,0x6f,0x57,0xff,0x92,0x85,0x54,0xff,
+    0xe2,0xb9,0x51,0xff,0xa8,0x85,0x31,0xf6,0xcc,0xb6,0x79,0xff,0x71,0x79,0x80,0xee,0x02,0x0a,0x13,0xd2,0x0d,0x1e,0x31,0xdd,0x29,0x39,0x45,0xdb,0x9d,0x81,0x3c,0xf7,
+    0x29,0x33,0x40,0xff,0x1d,0x2b,0x3f,0xfe,0x1f,0x2c,0x3e,0xfe,0x1f,0x2b,0x3e,0xff,0x1e,0x2a,0x3d,0xe8,0x1d,0x29,0x3c,0xfa,0x1d,0x29,0x3b,0xff,0x1c,0x28,0x3a,0xff,
+    0x1f,0x29,0x39,0xff,0x0e,0x1d,0x37,0xff,0x68,0x5e,0x3d,0xff,0x7f,0x65,0x2d,0xff,0x12,0x1f,0x34,0xff,0x1a,0x25,0x34,0xff,0x19,0x23,0x33,0xff,0x18,0x22,0x32,0xff,
+    0x18,0x23,0x32,0xff,0x19,0x23,0x33,0xff,0x1b,0x25,0x34,0xff,0x11,0x1e,0x35,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3d,0xff,0x0e,0x1d,0x38,0xff,0x1f,0x2a,0x39,0xff,
+    0x1d,0x28,0x3a,0xff,0x1d,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3d,0xe8,0x1f,0x2b,0x3f,0xff,0x22,0x2e,0x3f,0xff,0x13,0x24,0x40,0xff,0x62,0x59,0x3f,0xff,
+    0x7e,0x6f,0x41,0xe3,0x03,0x1b,0x3a,0xe0,0x1b,0x2c,0x3d,0xd8,0x10,0x21,0x36,0xee,0x15,0x1f,0x26,0xe9,0x69,0x60,0x45,0xed,0xa4,0x9f,0x78,0xfc,0xc8,0x83,0x38,0xfe,
+    0x7e,0x0b,0x22,0xfe,0x88,0x19,0x24,0xfe,0x89,0x1a,0x24,0xff,0x8c,0x1e,0x25,0xff,0x8e,0x22,0x26,0xff,0x90,0x26,0x26,0xff,0x88,0x1b,0x25,0xff,0xb2,0x53,0x2e,0xff,
+    0x6e,0x71,0x57,0xff,0x13,0x32,0x5d,0xff,0x23,0x3e,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1a,0x37,0x5c,0xff,0x14,0x34,0x5d,0xff,0x11,0x32,0x5d,0xfe,0x00,0x25,0x5e,0xfe,
+    0xa6,0x91,0x51,0xfe,0x87,0x70,0x37,0xef,0x62,0x55,0x34,0xe3,0x12,0x17,0x17,0xdd,0x10,0x20,0x34,0xed,0x1c,0x2e,0x3f,0xd8,0x02,0x1a,0x38,0xe1,0x74,0x68,0x41,0xe1,
+    0x6c,0x5f,0x3f,0xff,0x12,0x24,0x40,0xff,0x22,0x2e,0x3f,0xff,0x1f,0x2c,0x3f,0xff,0x1e,0x2a,0x3d,0xea,0x1d,0x29,0x3b,0xfc,0x1d,0x29,0x3b,0xff,0x1d,0x28,0x3a,0xff,
+    0x1f,0x2a,0x39,0xff,0x0e,0x1d,0x37,0xff,0x69,0x5e,0x3d,0xff,0x7f,0x65,0x2d,0xff,0x12,0x1f,0x34,0xff,0x1a,0x25,0x35,0xff,0x19,0x23,0x33,0xff,0x18,0x23,0x32,0xff,
+    0x17,0x23,0x32,0xf6,0x18,0x23,0x33,0xf6,0x1a,0x25,0x34,0xf6,0x10,0x1f,0x34,0xf6,0x76,0x5f,0x2d,0xfd,0x74,0x64,0x3d,0xfa,0x0d,0x1d,0x38,0xf5,0x1f,0x2a,0x3a,0xf6,
+    0x1d,0x29,0x3a,0xf6,0x1d,0x29,0x3b,0xf6,0x1e,0x2a,0x3c,0xf5,0x1f,0x2b,0x3e,0xde,0x1f,0x2c,0x3e,0xf6,0x21,0x2d,0x3f,0xf6,0x19,0x29,0x40,0xf6,0x90,0x77,0x3d,0xfb,
+    0x33,0x3c,0x3f,0xde,0x0d,0x20,0x37,0xe5,0x15,0x26,0x3a,0xe0,0x12,0x21,0x32,0xf4,0x13,0x23,0x36,0xf3,0x00,0x09,0x2d,0xe9,0x69,0x64,0x3c,0xe5,0xd8,0x96,0x42,0xff,
+    0x88,0x1b,0x24,0xfe,0x90,0x26,0x26,0xff,0x8f,0x24,0x26,0xff,0x8e,0x23,0x26,0xff,0x8e,0x22,0x26,0xff,0x8f,0x24,0x26,0xff,0x86,0x18,0x24,0xff,0xae,0x50,0x2e,0xff,
+    0x6b,0x6f,0x56,0xff,0x10,0x30,0x5d,0xff,0x21,0x3c,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1f,0x3b,0x5c,0xff,0x20,0x3b,0x5c,0xff,0x23,0x3e,0x5c,0xff,0x13,0x33,0x5c,0xfe,
+    0xba,0x9f,0x53,0xff,0x72,0x5b,0x26,0xea,0x00,0x00,0x20,0xe1,0x14,0x25,0x38,0xf3,0x12,0x21,0x33,0xf5,0x14,0x25,0x38,0xe2,0x0f,0x22,0x37,0xe4,0x29,0x35,0x3e,0xde,
+    0x93,0x7a,0x3e,0xfa,0x1e,0x2c,0x40,0xf7,0x20,0x2c,0x3f,0xf5,0x1f,0x2c,0x3f,0xf6,0x1e,0x2c,0x3e,0xe0,0x1d,0x2a,0x3c,0xf1,0x1e,0x29,0x3c,0xf6,0x1d,0x29,0x3a,0xf6,
+    0x1f,0x2a,0x3a,0xf6,0x0d,0x1d,0x38,0xf5,0x6b,0x5e,0x3d,0xfa,0x7f,0x65,0x2d,0xfe,0x11,0x1f,0x34,0xf6,0x19,0x25,0x35,0xf6,0x18,0x24,0x33,0xf6,0x17,0x23,0x32,0xf6,
+    0x19,0x23,0x34,0xea,0x19,0x25,0x35,0xea,0x1b,0x26,0x36,0xea,0x10,0x1f,0x36,0xe9,0x77,0x60,0x2c,0xfb,0x76,0x67,0x3d,0xf4,0x0e,0x1d,0x39,0xe8,0x1f,0x2a,0x3a,0xea,
+    0x1d,0x29,0x3b,0xea,0x1e,0x2a,0x3d,0xea,0x1e,0x2a,0x3d,0xe9,0x1f,0x2c,0x3e,0xd4,0x20,0x2d,0x40,0xea,0x19,0x28,0x40,0xe9,0x3e,0x42,0x41,0xeb,0x91,0x7a,0x3f,0xec,
+    0x0e,0x26,0x42,0xd0,0x1b,0x2e,0x41,0xcb,0x16,0x29,0x3e,0xd5,0x16,0x27,0x3b,0xdb,0x19,0x29,0x3b,0xdc,0x0c,0x22,0x3f,0xd0,0x62,0x65,0x46,0xd6,0xd8,0x99,0x41,0xff,
+    0x88,0x1a,0x24,0xfe,0x8f,0x23,0x26,0xff,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x8f,0x24,0x26,0xff,0x87,0x17,0x24,0xff,0xbc,0x55,0x2f,0xff,
+    0x72,0x76,0x5b,0xff,0x0e,0x2f,0x5e,0xff,0x21,0x3c,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x20,0x3b,0x5c,0xff,0x13,0x33,0x5c,0xfe,
+    0xbf,0xa2,0x50,0xff,0x6e,0x5d,0x2d,0xe0,0x07,0x1f,0x3d,0xd2,0x19,0x29,0x3c,0xdc,0x16,0x27,0x3b,0xdb,0x16,0x29,0x3d,0xd6,0x1b,0x2e,0x42,0xca,0x0b,0x23,0x42,0xd0,
+    0x8d,0x77,0x40,0xea,0x48,0x48,0x40,0xec,0x17,0x27,0x40,0xe8,0x21,0x2d,0x40,0xea,0x1e,0x2c,0x3f,0xd6,0x1f,0x2b,0x3e,0xe6,0x1e,0x2a,0x3d,0xea,0x1d,0x29,0x3b,0xea,
+    0x1f,0x2a,0x3a,0xea,0x0e,0x1d,0x38,0xe9,0x6d,0x61,0x3d,0xf3,0x80,0x66,0x2d,0xfc,0x11,0x1f,0x35,0xe9,0x1b,0x26,0x36,0xea,0x19,0x25,0x35,0xea,0x19,0x23,0x34,0xea,
+    0x19,0x23,0x34,0xff,0x19,0x24,0x35,0xff,0x1b,0x25,0x36,0xff,0x11,0x1f,0x37,0xff,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xff,0x1f,0x2a,0x3b,0xff,
+    0x1d,0x29,0x3c,0xff,0x1e,0x2b,0x3d,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2b,0x3e,0xe9,0x22,0x2e,0x40,0xff,0x13,0x25,0x41,0xff,0x64,0x5a,0x40,0xff,0x74,0x67,0x41,0xe2,
+    0x04,0x1c,0x3a,0xdf,0x1a,0x2c,0x3f,0xd2,0x13,0x24,0x37,0xe7,0x13,0x24,0x37,0xe6,0x15,0x25,0x36,0xea,0x08,0x1d,0x3b,0xd6,0x53,0x56,0x40,0xe3,0xd9,0x9d,0x43,0xff,
+    0x8a,0x1d,0x25,0xfe,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x90,0x22,0x26,0xff,0x82,0x24,0x27,0xff,0x70,0x42,0x2c,0xff,
+    0x51,0x51,0x3e,0xff,0x20,0x38,0x55,0xff,0x1e,0x3b,0x5d,0xff,0x1e,0x3a,0x5b,0xff,0x1e,0x3a,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1f,0x3a,0x5c,0xff,0x17,0x35,0x5c,0xfe,
+    0xc5,0xa5,0x4f,0xff,0x61,0x53,0x2b,0xe0,0x04,0x1d,0x3b,0xd3,0x15,0x25,0x36,0xeb,0x13,0x24,0x37,0xe6,0x13,0x24,0x36,0xe8,0x1a,0x2c,0x3f,0xd2,0x05,0x1c,0x3a,0xdf,
+    0x69,0x61,0x40,0xe0,0x6c,0x60,0x40,0xff,0x12,0x24,0x41,0xff,0x23,0x2f,0x40,0xff,0x1f,0x2b,0x3e,0xeb,0x1e,0x2a,0x3d,0xfd,0x1e,0x2a,0x3d,0xff,0x1d,0x29,0x3c,0xff,
+    0x1f,0x2a,0x3b,0xff,0x0e,0x1e,0x39,0xff,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2d,0xff,0x12,0x20,0x36,0xff,0x1b,0x25,0x36,0xff,0x19,0x24,0x35,0xff,0x19,0x23,0x34,0xff,
+    0x19,0x23,0x33,0xfe,0x19,0x24,0x34,0xfe,0x1b,0x26,0x35,0xfe,0x11,0x1f,0x36,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x38,0xfe,0x1f,0x2a,0x3a,0xfe,
+    0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xfe,0x1e,0x2a,0x3d,0xfd,0x1f,0x2c,0x3f,0xe5,0x22,0x2e,0x3f,0xfe,0x13,0x24,0x40,0xfe,0x7d,0x6a,0x3e,0xfe,0x4f,0x4f,0x40,0xdc,
+    0x07,0x1c,0x37,0xe7,0x17,0x28,0x3b,0xdc,0x11,0x21,0x33,0xf3,0x12,0x22,0x34,0xef,0x13,0x22,0x33,0xf3,0x0a,0x1e,0x3a,0xdb,0x45,0x4a,0x3b,0xeb,0xd9,0xa1,0x44,0xff,
+    0x8d,0x21,0x26,0xff,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x8e,0x22,0x26,0xff,0x8b,0x22,0x26,0xff,0x8f,0x21,0x26,0xff,0x81,0x2b,0x28,0xff,0x11,0x1d,0x22,0xff,
+    0x17,0x18,0x1c,0xff,0x2a,0x3d,0x50,0xff,0x1c,0x39,0x5e,0xff,0x1e,0x39,0x5b,0xff,0x1e,0x3a,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1e,0x3a,0x5c,0xff,0x1b,0x39,0x5c,0xff,
+    0xcb,0xa8,0x4d,0xff,0x53,0x48,0x29,0xe5,0x07,0x1d,0x39,0xda,0x13,0x22,0x33,0xf3,0x12,0x22,0x34,0xef,0x11,0x21,0x33,0xf3,0x17,0x28,0x3a,0xdd,0x09,0x1d,0x37,0xe6,
+    0x44,0x49,0x40,0xdc,0x84,0x6e,0x3e,0xfd,0x15,0x26,0x40,0xfe,0x22,0x2e,0x40,0xfe,0x20,0x2c,0x3e,0xe7,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3c,0xfe,0x1d,0x29,0x3b,0xfe,
+    0x1f,0x2a,0x3a,0xfe,0x0e,0x1e,0x38,0xfe,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x35,0xfe,0x1b,0x25,0x35,0xfe,0x19,0x24,0x34,0xfe,0x19,0x23,0x33,0xfe,
+    0x19,0x23,0x33,0xff,0x19,0x24,0x34,0xff,0x1b,0x26,0x35,0xff,0x11,0x1f,0x36,0xff,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xff,0x20,0x2b,0x3a,0xff,
+    0x1d,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2b,0x3d,0xfe,0x20,0x2c,0x3f,0xe6,0x22,0x2e,0x3f,0xff,0x1a,0x29,0x41,0xff,0x8a,0x74,0x3d,0xfc,0x36,0x3e,0x3f,0xdc,
+    0x0e,0x21,0x37,0xe4,0x18,0x29,0x3a,0xdd,0x14,0x22,0x33,0xf1,0x14,0x23,0x34,0xed,0x15,0x24,0x34,0xf0,0x0e,0x22,0x3c,0xd7,0x3c,0x42,0x3a,0xed,0xd9,0xa4,0x44,0xff,
+    0x90,0x26,0x27,0xff,0x8e,0x22,0x26,0xff,0x8f,0x24,0x26,0xff,0x8f,0x23,0x26,0xff,0x97,0x23,0x26,0xff,0x96,0x21,0x26,0xff,0x94,0x27,0x27,0xff,0x1d,0x16,0x1d,0xff,
+    0x0e,0x17,0x21,0xff,0x25,0x3e,0x5b,0xff,0x1c,0x3b,0x61,0xff,0x1f,0x3d,0x60,0xff,0x1f,0x3b,0x5c,0xff,0x21,0x3b,0x5c,0xff,0x1f,0x3b,0x5c,0xff,0x22,0x3d,0x5c,0xff,
+    0xcf,0xaa,0x4b,0xff,0x46,0x40,0x27,0xe7,0x09,0x20,0x3b,0xd7,0x15,0x23,0x34,0xf0,0x13,0x22,0x34,0xed,0x13,0x22,0x33,0xf1,0x16,0x28,0x3a,0xdf,0x10,0x22,0x38,0xe3,
+    0x2d,0x37,0x3e,0xdc,0x8e,0x77,0x3e,0xfa,0x1e,0x2b,0x41,0xff,0x21,0x2d,0x40,0xff,0x1f,0x2b,0x3e,0xe8,0x1e,0x2a,0x3d,0xfa,0x1e,0x2a,0x3d,0xff,0x1d,0x29,0x3b,0xff,
+    0x20,0x2b,0x3a,0xff,0x0f,0x1e,0x38,0xff,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x35,0xff,0x1b,0x26,0x35,0xff,0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xff,
+    0x19,0x23,0x33,0xfe,0x19,0x24,0x34,0xfe,0x1b,0x26,0x35,0xff,0x11,0x1f,0x36,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xfe,0x20,0x2b,0x3a,0xff,
+    0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xfe,0x1e,0x2b,0x3d,0xfd,0x1f,0x2c,0x3f,0xe5,0x1e,0x2c,0x40,0xff,0x1d,0x2b,0x41,0xfe,0x8d,0x77,0x3e,0xf8,0x20,0x30,0x3d,0xdb,
+    0x0a,0x1d,0x37,0xe2,0x0d,0x21,0x39,0xde,0x09,0x1b,0x33,0xf0,0x09,0x1c,0x33,0xec,0x0a,0x1c,0x32,0xef,0x05,0x1b,0x3a,0xd6,0x2a,0x34,0x35,0xee,0xd7,0xa4,0x45,0xff,
+    0x8e,0x23,0x27,0xff,0x86,0x19,0x25,0xff,0x89,0x1a,0x25,0xff,0x85,0x22,0x27,0xff,0x5a,0x2c,0x28,0xff,0x69,0x29,0x28,0xff,0x7d,0x2b,0x2a,0xff,0x88,0x6d,0x4b,0xff,
+    0x79,0x75,0x55,0xff,0x2d,0x3e,0x52,0xff,0x28,0x37,0x47,0xff,0x2c,0x36,0x3d,0xff,0x20,0x38,0x56,0xff,0x15,0x33,0x5d,0xff,0x14,0x32,0x5c,0xff,0x1e,0x39,0x5c,0xff,
+    0xd1,0xaa,0x4a,0xff,0x3a,0x36,0x27,0xe8,0x0a,0x21,0x3f,0xd6,0x11,0x22,0x35,0xef,0x0e,0x20,0x36,0xec,0x0c,0x1e,0x34,0xf0,0x0f,0x23,0x3a,0xe0,0x0d,0x21,0x38,0xe0,
+    0x19,0x2a,0x3d,0xdd,0x90,0x79,0x3f,0xf5,0x23,0x2f,0x41,0xfe,0x1d,0x2b,0x40,0xfe,0x1e,0x2c,0x3e,0xe7,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3d,0xfe,0x1d,0x29,0x3b,0xfe,
+    0x20,0x2b,0x3b,0xff,0x0f,0x1e,0x39,0xfe,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x35,0xfe,0x1b,0x26,0x35,0xff,0x19,0x24,0x34,0xfe,0x19,0x23,0x33,0xfe,
+    0x19,0x23,0x33,0xff,0x19,0x24,0x34,0xff,0x1b,0x26,0x36,0xff,0x11,0x1f,0x37,0xff,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0f,0x1e,0x3a,0xff,0x20,0x2b,0x3c,0xff,
+    0x1e,0x29,0x3c,0xff,0x1e,0x2a,0x3e,0xff,0x1f,0x2c,0x3e,0xff,0x26,0x2f,0x3e,0xea,0x2b,0x34,0x3f,0xff,0x3e,0x41,0x40,0xff,0x97,0x7c,0x3d,0xfa,0x53,0x50,0x3b,0xe7,
+    0x56,0x50,0x39,0xed,0x64,0x5a,0x3a,0xed,0x69,0x5c,0x36,0xf8,0x74,0x64,0x37,0xf7,0x7e,0x6b,0x37,0xf9,0x8a,0x72,0x39,0xf2,0x98,0x7c,0x38,0xfb,0xdb,0xad,0x47,0xff,
+    0xc7,0x7a,0x39,0xff,0xc4,0x72,0x36,0xff,0xca,0x75,0x37,0xff,0xb3,0x6f,0x36,0xff,0x14,0x1e,0x20,0xff,0x02,0x0e,0x16,0xff,0x3c,0x40,0x36,0xff,0xfd,0xd0,0x5e,0xff,
+    0xff,0xd5,0x5e,0xff,0x44,0x4a,0x3e,0xff,0x02,0x0d,0x15,0xff,0x15,0x1a,0x1c,0xff,0x79,0x75,0x4d,0xff,0x87,0x85,0x58,0xff,0x82,0x80,0x56,0xff,0x90,0x88,0x55,0xff,
+    0xd1,0xa9,0x46,0xfd,0x65,0x54,0x29,0xee,0x97,0x80,0x41,0xf2,0x86,0x71,0x3b,0xf9,0x7b,0x6b,0x3b,0xf7,0x70,0x62,0x39,0xf8,0x67,0x5d,0x3b,0xef,0x5b,0x55,0x3a,0xec,
+    0x52,0x4f,0x3c,0xe7,0x9c,0x80,0x3d,0xf8,0x44,0x45,0x40,0xff,0x2c,0x35,0x3f,0xff,0x25,0x30,0x3d,0xec,0x1f,0x2b,0x3d,0xfd,0x1e,0x2a,0x3e,0xff,0x1e,0x2a,0x3c,0xff,
+    0x20,0x2b,0x3c,0xff,0x0f,0x1e,0x3a,0xff,0x69,0x5f,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x13,0x20,0x36,0xff,0x1b,0x26,0x37,0xff,0x19,0x24,0x34,0xff,0x19,0x23,0x34,0xff,
+    0x19,0x23,0x33,0xf2,0x19,0x24,0x34,0xf2,0x1b,0x26,0x35,0xf2,0x10,0x1e,0x37,0xf1,0x76,0x5f,0x2d,0xfd,0x75,0x66,0x3d,0xf8,0x0e,0x1d,0x39,0xf1,0x20,0x2b,0x3b,0xf2,
+    0x1d,0x2a,0x3c,0xf2,0x1e,0x2a,0x3d,0xf2,0x1e,0x2b,0x3d,0xf1,0x21,0x2d,0x3e,0xdb,0x21,0x2e,0x40,0xf2,0x27,0x31,0x41,0xf1,0x94,0x7b,0x3e,0xf4,0x2d,0x39,0x3d,0xdf,
+    0x1f,0x2d,0x39,0xe4,0x26,0x32,0x3b,0xe2,0x25,0x30,0x36,0xf2,0x28,0x33,0x37,0xef,0x2e,0x36,0x37,0xf2,0x33,0x3d,0x40,0xdc,0x42,0x46,0x3b,0xf0,0xd8,0xac,0x46,0xff,
+    0x89,0x4a,0x3b,0xff,0x6d,0x3c,0x3e,0xff,0x5f,0x43,0x48,0xff,0x51,0x48,0x4b,0xff,0x2a,0x2c,0x2d,0xff,0x23,0x29,0x31,0xff,0x31,0x3c,0x47,0xff,0xae,0x9d,0x61,0xff,
+    0xc1,0xa0,0x5b,0xff,0x68,0x36,0x32,0xff,0x41,0x23,0x24,0xff,0x36,0x29,0x26,0xff,0x7a,0x3e,0x35,0xff,0x77,0x3f,0x3d,0xff,0x5e,0x3f,0x46,0xff,0x63,0x51,0x4d,0xff,
+    0xd9,0xaf,0x47,0xfe,0x32,0x30,0x24,0xe9,0x23,0x30,0x39,0xdc,0x24,0x2c,0x33,0xf0,0x20,0x2a,0x33,0xef,0x1e,0x2a,0x32,0xf2,0x20,0x2c,0x37,0xe4,0x1d,0x2a,0x38,0xe3,
+    0x24,0x30,0x3c,0xe0,0x93,0x7a,0x3d,0xf3,0x2c,0x34,0x41,0xf2,0x20,0x2d,0x40,0xf2,0x21,0x2e,0x3f,0xdd,0x1f,0x2b,0x3e,0xed,0x1e,0x2a,0x3d,0xf2,0x1d,0x2a,0x3c,0xf2,
+    0x20,0x2b,0x3c,0xf2,0x0e,0x1d,0x39,0xf1,0x6b,0x61,0x3e,0xf7,0x80,0x65,0x2d,0xfd,0x13,0x1f,0x37,0xf1,0x1b,0x26,0x36,0xf2,0x19,0x24,0x34,0xf2,0x19,0x23,0x33,0xf2,
+    0x19,0x23,0x33,0xee,0x19,0x24,0x34,0xee,0x1b,0x26,0x35,0xee,0x11,0x1f,0x36,0xed,0x77,0x60,0x2c,0xfc,0x76,0x67,0x3d,0xf6,0x0e,0x1e,0x39,0xec,0x20,0x2b,0x3c,0xee,
+    0x1e,0x29,0x3c,0xee,0x1e,0x2a,0x3d,0xee,0x1f,0x2c,0x3d,0xed,0x20,0x2d,0x40,0xd7,0x20,0x2e,0x40,0xee,0x1a,0x29,0x41,0xed,0x8e,0x77,0x3e,0xf6,0x2d,0x38,0x3e,0xdd,
+    0x0b,0x1e,0x38,0xe3,0x11,0x24,0x3a,0xdd,0x0c,0x1e,0x32,0xf1,0x0c,0x1e,0x33,0xed,0x0b,0x1c,0x33,0xf0,0x10,0x24,0x3c,0xd7,0x00,0x14,0x33,0xe9,0xa9,0x8c,0x3e,0xfb,
+    0x84,0x7c,0x56,0xff,0x01,0x2b,0x5f,0xff,0x16,0x39,0x5f,0xff,0x17,0x38,0x5e,0xff,0x24,0x3e,0x5d,0xff,0x20,0x3e,0x60,0xff,0x23,0x3e,0x5f,0xff,0x19,0x23,0x2d,0xff,
+    0x24,0x1e,0x23,0xff,0x93,0x25,0x26,0xff,0x98,0x24,0x28,0xff,0x92,0x27,0x28,0xff,0x8f,0x1f,0x24,0xff,0x91,0x1e,0x23,0xff,0x85,0x0f,0x1f,0xff,0xc2,0x70,0x3b,0xff,
+    0xb0,0x92,0x39,0xf5,0x04,0x0e,0x20,0xe2,0x14,0x29,0x40,0xd8,0x0d,0x1e,0x33,0xef,0x0f,0x20,0x34,0xed,0x0e,0x1f,0x33,0xf1,0x12,0x25,0x3a,0xdf,0x0d,0x20,0x38,0xe2,
+    0x24,0x32,0x3e,0xdd,0x91,0x78,0x3e,0xf5,0x1f,0x2d,0x41,0xee,0x20,0x2d,0x40,0xee,0x1f,0x2c,0x40,0xd9,0x1e,0x2b,0x3e,0xe9,0x1e,0x2a,0x3d,0xee,0x1e,0x2a,0x3c,0xee,
+    0x20,0x2b,0x3c,0xee,0x0f,0x1e,0x39,0xec,0x6c,0x60,0x3e,0xf5,0x80,0x65,0x2d,0xfd,0x12,0x20,0x36,0xed,0x1b,0x26,0x36,0xee,0x19,0x24,0x34,0xee,0x19,0x23,0x33,0xee,
+    0x19,0x23,0x34,0xff,0x19,0x24,0x35,0xff,0x1b,0x26,0x36,0xff,0x11,0x1f,0x37,0xff,0x76,0x5f,0x2d,0xff,0x73,0x65,0x3d,0xff,0x0f,0x1e,0x3a,0xff,0x20,0x2b,0x3c,0xff,
+    0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3e,0xff,0x1f,0x2c,0x3e,0xff,0x1f,0x2b,0x3f,0xe9,0x23,0x2f,0x41,0xff,0x16,0x27,0x42,0xff,0x82,0x6f,0x3e,0xff,0x45,0x49,0x40,0xdc,
+    0x0a,0x1e,0x37,0xe5,0x18,0x29,0x3b,0xdb,0x13,0x21,0x33,0xf1,0x13,0x23,0x34,0xed,0x13,0x22,0x33,0xf1,0x18,0x2a,0x3b,0xda,0x0d,0x20,0x37,0xe7,0x26,0x2f,0x33,0xf1,
+    0xda,0xb0,0x49,0xfe,0x43,0x52,0x5a,0xff,0x17,0x34,0x5c,0xff,0x21,0x3b,0x5c,0xff,0x1c,0x39,0x5c,0xff,0x1b,0x38,0x5d,0xff,0x28,0x3e,0x56,0xff,0x19,0x1b,0x1f,0xff,
+    0x0f,0x19,0x1f,0xff,0x80,0x2b,0x28,0xff,0x8f,0x20,0x26,0xff,0x8c,0x21,0x26,0xff,0x8e,0x24,0x27,0xff,0x88,0x1d,0x25,0xff,0x9d,0x3c,0x2d,0xff,0xe0,0xb6,0x48,0xfd,
+    0x28,0x26,0x19,0xe4,0x09,0x1a,0x31,0xe7,0x19,0x2b,0x3d,0xd9,0x13,0x22,0x34,0xf0,0x12,0x22,0x34,0xed,0x11,0x21,0x33,0xf1,0x17,0x28,0x3b,0xdc,0x0c,0x1f,0x37,0xe4,
+    0x3b,0x42,0x3f,0xdc,0x87,0x72,0x3e,0xfe,0x18,0x28,0x42,0xff,0x22,0x2f,0x41,0xff,0x1f,0x2c,0x40,0xeb,0x1e,0x2a,0x3d,0xfe,0x1e,0x2b,0x3e,0xff,0x1e,0x2a,0x3c,0xff,
+    0x20,0x2b,0x3c,0xff,0x0f,0x1e,0x3a,0xff,0x69,0x5f,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x13,0x20,0x36,0xff,0x1b,0x26,0x37,0xff,0x19,0x24,0x35,0xff,0x19,0x23,0x34,0xff,
+    0x19,0x23,0x33,0xfe,0x19,0x24,0x34,0xfe,0x1b,0x26,0x35,0xfe,0x11,0x1f,0x36,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xfe,0x20,0x2b,0x3a,0xfe,
+    0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xfe,0x1e,0x2b,0x3d,0xfd,0x20,0x2c,0x3f,0xe5,0x22,0x2e,0x40,0xfe,0x12,0x24,0x41,0xfd,0x6d,0x60,0x3f,0xff,0x68,0x60,0x41,0xdf,
+    0x05,0x1a,0x37,0xe5,0x18,0x2a,0x3b,0xd9,0x12,0x22,0x34,0xf0,0x12,0x22,0x34,0xee,0x11,0x21,0x33,0xf2,0x14,0x27,0x3a,0xdd,0x18,0x29,0x39,0xe4,0x00,0x15,0x33,0xf0,
+    0x68,0x5b,0x33,0xf4,0xbd,0x9e,0x4a,0xfe,0x14,0x33,0x5d,0xff,0x1f,0x3b,0x5c,0xff,0x1f,0x3a,0x5b,0xff,0x1c,0x3a,0x5e,0xff,0x27,0x3c,0x53,0xff,0x34,0x35,0x2f,0xff,
+    0x40,0x34,0x28,0xff,0x7b,0x29,0x28,0xff,0x92,0x21,0x26,0xff,0x8d,0x22,0x26,0xff,0x8f,0x23,0x26,0xff,0x87,0x19,0x24,0xfe,0xe0,0xa2,0x47,0xff,0x6f,0x5e,0x24,0xeb,
+    0x00,0x0a,0x24,0xe8,0x19,0x2a,0x3b,0xe8,0x14,0x27,0x3a,0xdb,0x11,0x21,0x33,0xf2,0x12,0x22,0x34,0xed,0x11,0x21,0x33,0xf1,0x18,0x2a,0x3b,0xd9,0x06,0x1b,0x37,0xe6,
+    0x5e,0x59,0x41,0xde,0x75,0x65,0x3f,0xff,0x12,0x24,0x41,0xfd,0x23,0x2f,0x40,0xfe,0x20,0x2c,0x3e,0xe7,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3d,0xfe,0x1d,0x29,0x3b,0xfe,
+    0x20,0x2b,0x3b,0xfe,0x0f,0x1e,0x39,0xfe,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x35,0xfe,0x1b,0x26,0x35,0xfe,0x19,0x24,0x34,0xfe,0x19,0x23,0x33,0xfe,
+    0x19,0x23,0x33,0xff,0x19,0x24,0x34,0xff,0x1b,0x26,0x35,0xff,0x11,0x1f,0x36,0xff,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xff,0x20,0x2b,0x3a,0xff,
+    0x1d,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2b,0x3d,0xfe,0x20,0x2c,0x3f,0xe6,0x21,0x2e,0x3f,0xff,0x17,0x27,0x40,0xfe,0x4a,0x49,0x40,0xff,0x89,0x75,0x40,0xea,
+    0x09,0x22,0x41,0xcf,0x1d,0x30,0x44,0xc6,0x16,0x2a,0x3e,0xd4,0x16,0x29,0x3c,0xd7,0x16,0x29,0x3b,0xd9,0x1b,0x2f,0x43,0xcd,0x17,0x2c,0x41,0xca,0x0f,0x21,0x34,0xd7,
+    0x3d,0x50,0x6b,0xea,0xe1,0xbf,0x6a,0xff,0x76,0x71,0x51,0xff,0x0d,0x30,0x5e,0xff,0x23,0x3d,0x5c,0xff,0x20,0x3b,0x5c,0xff,0x13,0x32,0x5c,0xff,0x5d,0x69,0x5d,0xff,
+    0xbf,0x65,0x35,0xff,0x87,0x18,0x24,0xff,0x8f,0x24,0x27,0xff,0x90,0x26,0x27,0xff,0x85,0x15,0x23,0xff,0xbe,0x6a,0x39,0xff,0xba,0x9b,0x3a,0xf8,0x1b,0x22,0x30,0xdb,
+    0x13,0x26,0x3a,0xd9,0x16,0x29,0x3e,0xcc,0x1c,0x30,0x43,0xcc,0x16,0x29,0x3b,0xd9,0x16,0x29,0x3c,0xd7,0x16,0x29,0x3d,0xd6,0x1d,0x30,0x44,0xc6,0x08,0x21,0x41,0xcf,
+    0x83,0x71,0x40,0xe7,0x52,0x4f,0x40,0xff,0x15,0x26,0x40,0xfd,0x22,0x2e,0x40,0xff,0x1f,0x2b,0x3e,0xe8,0x1e,0x2a,0x3d,0xfa,0x1e,0x2a,0x3d,0xff,0x1d,0x29,0x3b,0xff,
+    0x20,0x2b,0x3a,0xff,0x0f,0x1e,0x38,0xff,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x35,0xff,0x1b,0x26,0x35,0xff,0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xff,
+    0x19,0x23,0x33,0xfe,0x19,0x24,0x34,0xfe,0x1b,0x26,0x35,0xfe,0x11,0x1f,0x36,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xfe,0x1f,0x2a,0x3a,0xfe,
+    0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xfe,0x1e,0x2a,0x3d,0xfd,0x1f,0x2c,0x3f,0xe5,0x20,0x2c,0x3f,0xfe,0x1f,0x2c,0x40,0xfe,0x23,0x2f,0x41,0xfe,0x95,0x7b,0x3d,0xf8,
+    0x22,0x32,0x3e,0xdb,0x12,0x24,0x38,0xe0,0x15,0x26,0x3a,0xe0,0x12,0x22,0x34,0xf0,0x13,0x23,0x36,0xee,0x08,0x1b,0x33,0xe7,0x16,0x28,0x39,0xd8,0x5d,0x69,0x79,0xfb,
+    0xa6,0xb6,0xcb,0xff,0x7d,0x7d,0x74,0xee,0xd2,0xa8,0x3e,0xfb,0x34,0x49,0x5d,0xff,0x0f,0x30,0x5d,0xff,0x25,0x3f,0x5c,0xff,0x12,0x31,0x5c,0xff,0x56,0x63,0x59,0xff,
+    0xb5,0x5f,0x33,0xff,0x86,0x17,0x24,0xff,0x91,0x28,0x28,0xff,0x87,0x17,0x23,0xff,0x96,0x31,0x2a,0xfe,0xe2,0xb3,0x48,0xfe,0x34,0x2e,0x1a,0xe3,0x82,0x91,0xaa,0xfa,
+    0x7c,0x8a,0x98,0xfd,0x13,0x25,0x37,0xd9,0x07,0x1a,0x33,0xe5,0x13,0x24,0x37,0xef,0x12,0x22,0x34,0xf0,0x14,0x26,0x39,0xe1,0x13,0x25,0x39,0xdf,0x1b,0x2c,0x3d,0xdc,
+    0x96,0x7c,0x3e,0xf5,0x29,0x33,0x41,0xfe,0x1e,0x2b,0x40,0xfd,0x20,0x2d,0x40,0xfe,0x20,0x2c,0x3e,0xe7,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3c,0xfe,0x1d,0x29,0x3b,0xfe,
+    0x1f,0x2a,0x3a,0xfe,0x0e,0x1e,0x38,0xfe,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x35,0xfe,0x1b,0x25,0x35,0xfe,0x19,0x24,0x34,0xfe,0x19,0x23,0x33,0xfe,
+    0x19,0x23,0x34,0xff,0x19,0x24,0x35,0xff,0x1b,0x26,0x36,0xff,0x11,0x1f,0x37,0xff,0x76,0x5f,0x2d,0xff,0x72,0x65,0x3d,0xff,0x0e,0x1e,0x39,0xff,0x1f,0x2a,0x3b,0xff,
+    0x1d,0x29,0x3c,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2b,0x3e,0xe9,0x20,0x2c,0x40,0xff,0x23,0x2f,0x41,0xff,0x13,0x25,0x42,0xff,0x76,0x66,0x40,0xff,
+    0x66,0x5e,0x40,0xe0,0x04,0x1b,0x38,0xe2,0x19,0x2b,0x3d,0xd9,0x11,0x21,0x35,0xf1,0x12,0x20,0x2d,0xed,0x3d,0x41,0x3d,0xf2,0x76,0x87,0x9d,0xf9,0xa6,0xb3,0xc3,0xfe,
+    0x4e,0x54,0x5a,0xe2,0x00,0x02,0x15,0xda,0x76,0x68,0x3b,0xf5,0xdc,0xb5,0x50,0xff,0x3c,0x4d,0x5a,0xff,0x0f,0x30,0x5d,0xff,0x15,0x33,0x5c,0xff,0x58,0x65,0x5a,0xff,
+    0xb7,0x61,0x33,0xff,0x88,0x19,0x24,0xff,0x87,0x17,0x23,0xff,0x98,0x37,0x2b,0xfe,0xf0,0xb6,0x4c,0xff,0x78,0x65,0x2c,0xed,0x25,0x22,0x1b,0xe6,0x6c,0x68,0x55,0xef,
+    0x90,0x9f,0xb4,0xfc,0x8f,0x9f,0xb4,0xf9,0x3e,0x43,0x3f,0xf2,0x0f,0x1d,0x29,0xed,0x12,0x22,0x35,0xf2,0x19,0x2a,0x3d,0xd9,0x06,0x1c,0x38,0xe3,0x5a,0x57,0x41,0xde,
+    0x7e,0x6c,0x3f,0xff,0x13,0x25,0x42,0xff,0x23,0x2f,0x41,0xff,0x20,0x2d,0x40,0xff,0x1f,0x2b,0x3e,0xeb,0x1e,0x2a,0x3d,0xfe,0x1e,0x2a,0x3d,0xff,0x1d,0x29,0x3c,0xff,
+    0x1f,0x2a,0x3b,0xff,0x0e,0x1e,0x39,0xff,0x69,0x5e,0x3e,0xff,0x7f,0x65,0x2e,0xff,0x12,0x20,0x36,0xff,0x1b,0x25,0x36,0xff,0x19,0x24,0x35,0xff,0x19,0x23,0x34,0xff,
+    0x18,0x23,0x33,0xee,0x19,0x24,0x34,0xee,0x1b,0x25,0x35,0xee,0x11,0x1f,0x35,0xed,0x77,0x60,0x2c,0xfc,0x75,0x66,0x3d,0xf6,0x0e,0x1e,0x39,0xec,0x1f,0x2a,0x3a,0xee,
+    0x1c,0x29,0x3c,0xee,0x1e,0x2a,0x3c,0xee,0x1e,0x2b,0x3c,0xed,0x1e,0x2d,0x3e,0xd7,0x1f,0x2d,0x3f,0xee,0x21,0x2d,0x3f,0xee,0x1a,0x29,0x41,0xed,0x36,0x3c,0x41,0xed,
+    0x9e,0x83,0x3e,0xef,0x13,0x27,0x3f,0xdc,0x16,0x27,0x3b,0xdc,0x0a,0x1b,0x2f,0xe1,0x3b,0x47,0x56,0xf6,0xe7,0xc5,0x6c,0xff,0xac,0xa7,0x92,0xfb,0x32,0x38,0x3e,0xde,
+    0x1d,0x20,0x1c,0xe2,0x15,0x26,0x39,0xf1,0x08,0x1a,0x33,0xee,0x7e,0x6a,0x34,0xf0,0xe7,0xb9,0x48,0xfe,0x78,0x74,0x57,0xff,0x03,0x27,0x5d,0xff,0x53,0x63,0x5a,0xff,
+    0xb7,0x5e,0x32,0xff,0x7d,0x0a,0x20,0xff,0xb6,0x63,0x37,0xff,0xeb,0xbd,0x4c,0xff,0x82,0x6a,0x2a,0xef,0x05,0x0c,0x19,0xe2,0x12,0x23,0x36,0xf0,0x5c,0x4f,0x2b,0xf3,
+    0x57,0x52,0x40,0xea,0x98,0x95,0x82,0xf9,0xf2,0xcf,0x75,0xff,0x47,0x55,0x62,0xf6,0x03,0x15,0x29,0xe3,0x18,0x29,0x3c,0xdb,0x0d,0x23,0x3e,0xdd,0x9c,0x81,0x3f,0xed,
+    0x3f,0x42,0x41,0xee,0x19,0x28,0x41,0xed,0x21,0x2e,0x3f,0xed,0x20,0x2b,0x3f,0xee,0x1f,0x2c,0x3f,0xd9,0x1e,0x2b,0x3e,0xe9,0x1e,0x2a,0x3d,0xee,0x1c,0x29,0x3c,0xee,
+    0x1f,0x2a,0x3a,0xee,0x0e,0x1e,0x39,0xec,0x6c,0x60,0x3d,0xf5,0x80,0x65,0x2d,0xfd,0x12,0x1f,0x35,0xed,0x1b,0x25,0x35,0xee,0x19,0x24,0x34,0xee,0x18,0x23,0x33,0xee,
+    0x18,0x23,0x32,0xf2,0x19,0x23,0x33,0xf2,0x1b,0x25,0x34,0xf2,0x10,0x1e,0x35,0xf1,0x76,0x5f,0x2d,0xfd,0x74,0x65,0x3d,0xf8,0x0d,0x1c,0x38,0xf1,0x1f,0x2a,0x39,0xf2,
+    0x1d,0x29,0x39,0xf2,0x1d,0x29,0x3b,0xf2,0x1e,0x2a,0x3c,0xf1,0x1f,0x2c,0x3e,0xdb,0x1f,0x2c,0x3e,0xf2,0x1f,0x2c,0x3f,0xf2,0x23,0x2f,0x40,0xf2,0x11,0x23,0x41,0xf1,
+    0x79,0x68,0x3f,0xfd,0x70,0x64,0x3c,0xe2,0x02,0x18,0x36,0xdd,0x53,0x61,0x6f,0xed,0xa1,0xb1,0xc7,0xff,0x8a,0x8b,0x82,0xf0,0x61,0x4b,0x14,0xde,0x3a,0x3c,0x32,0xdf,
+    0x17,0x28,0x3a,0xf0,0x12,0x22,0x34,0xea,0x14,0x24,0x34,0xef,0x00,0x17,0x38,0xd7,0x43,0x41,0x2f,0xe5,0xdd,0xaf,0x40,0xfa,0xa6,0x91,0x54,0xff,0x60,0x69,0x58,0xff,
+    0xb4,0x62,0x34,0xfe,0xcc,0x83,0x40,0xff,0xd8,0xb6,0x46,0xfc,0x49,0x3c,0x1e,0xe2,0x00,0x08,0x1f,0xd9,0x14,0x24,0x35,0xee,0x12,0x22,0x36,0xeb,0x0a,0x1e,0x35,0xee,
+    0x50,0x4d,0x38,0xe7,0x72,0x5f,0x29,0xe9,0x73,0x77,0x71,0xf0,0xa7,0xb6,0xcb,0xff,0x6c,0x7a,0x89,0xec,0x00,0x14,0x31,0xde,0x64,0x5c,0x3c,0xdf,0x83,0x6e,0x3f,0xfd,
+    0x11,0x25,0x42,0xf1,0x22,0x2f,0x40,0xf2,0x1f,0x2c,0x3f,0xf1,0x1f,0x2c,0x3f,0xf2,0x1f,0x2c,0x3e,0xdc,0x1e,0x29,0x3c,0xed,0x1d,0x2a,0x3c,0xf2,0x1d,0x29,0x3b,0xf2,
+    0x1f,0x2a,0x39,0xf2,0x0d,0x1d,0x38,0xf1,0x6b,0x60,0x3d,0xf7,0x80,0x65,0x2d,0xfd,0x11,0x1e,0x34,0xf1,0x1a,0x25,0x35,0xf2,0x19,0x23,0x33,0xf2,0x18,0x23,0x32,0xf2,
+    0x18,0x23,0x32,0xff,0x19,0x23,0x33,0xff,0x1b,0x25,0x34,0xff,0x11,0x1e,0x36,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3d,0xff,0x0e,0x1d,0x38,0xff,0x1f,0x2a,0x39,0xff,
+    0x1d,0x28,0x3b,0xff,0x1d,0x29,0x3c,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3e,0xe9,0x1f,0x2c,0x3f,0xff,0x1f,0x2c,0x40,0xff,0x21,0x2d,0x41,0xff,0x1f,0x2d,0x41,0xff,
+    0x23,0x2e,0x3f,0xff,0x84,0x73,0x46,0xfa,0x71,0x7e,0x8d,0xf4,0xad,0xb9,0xc8,0xff,0x59,0x63,0x6e,0xe6,0x1b,0x1b,0x16,0xdb,0x43,0x45,0x3b,0xe3,0x1b,0x31,0x4a,0xc3,
+    0x15,0x27,0x3d,0xd3,0x17,0x29,0x3d,0xd8,0x16,0x28,0x3b,0xda,0x1d,0x30,0x43,0xcd,0x0a,0x23,0x42,0xcb,0x18,0x23,0x30,0xde,0xa9,0x89,0x38,0xf5,0xe8,0xbc,0x4c,0xff,
+    0xef,0xbf,0x4e,0xff,0xae,0x8f,0x38,0xf3,0x18,0x16,0x14,0xe4,0x04,0x17,0x31,0xcd,0x1f,0x35,0x47,0xca,0x16,0x28,0x3b,0xda,0x16,0x29,0x3c,0xd7,0x17,0x29,0x3e,0xd5,
+    0x13,0x2b,0x47,0xc1,0x41,0x45,0x3d,0xe5,0x27,0x2d,0x2e,0xdb,0x41,0x4d,0x5b,0xe9,0xa6,0xb1,0xbf,0xff,0x88,0x96,0xa7,0xf4,0x89,0x77,0x48,0xf9,0x27,0x30,0x3d,0xff,
+    0x1e,0x2c,0x42,0xff,0x21,0x2e,0x41,0xff,0x1f,0x2d,0x3f,0xff,0x1f,0x2c,0x3f,0xff,0x1e,0x2b,0x3d,0xeb,0x1d,0x29,0x3c,0xfd,0x1d,0x29,0x3c,0xff,0x1d,0x29,0x3b,0xff,
+    0x1f,0x2a,0x3a,0xff,0x0e,0x1d,0x38,0xff,0x69,0x5e,0x3d,0xff,0x7f,0x65,0x2d,0xff,0x12,0x1f,0x34,0xff,0x1a,0x25,0x35,0xff,0x19,0x23,0x33,0xff,0x18,0x23,0x32,0xff,
+    0x18,0x22,0x32,0xfe,0x19,0x23,0x33,0xfe,0x1a,0x25,0x34,0xff,0x10,0x1e,0x35,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1d,0x37,0xfe,0x1f,0x29,0x39,0xff,
+    0x1c,0x28,0x3a,0xfe,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xfe,0x1f,0x2b,0x3c,0xe6,0x1f,0x2b,0x3e,0xfe,0x1f,0x2c,0x3e,0xfe,0x22,0x2d,0x3f,0xff,0x17,0x27,0x43,0xff,
+    0x6b,0x62,0x44,0xff,0xb2,0xa5,0x7d,0xff,0x9a,0xa9,0xbe,0xfd,0x2f,0x39,0x48,0xdd,0x10,0x15,0x16,0xd5,0x3b,0x3f,0x3b,0xec,0x10,0x21,0x34,0xf5,0x16,0x25,0x37,0xe6,
+    0x1a,0x2b,0x3b,0xdb,0x14,0x23,0x33,0xf4,0x15,0x23,0x33,0xf1,0x15,0x25,0x36,0xe9,0x1c,0x2b,0x3a,0xdd,0x11,0x21,0x34,0xf3,0x02,0x13,0x2e,0xea,0x78,0x65,0x33,0xf2,
+    0x79,0x62,0x27,0xec,0x02,0x07,0x17,0xe0,0x0f,0x1e,0x30,0xf0,0x1d,0x2d,0x3d,0xe0,0x16,0x25,0x36,0xe7,0x15,0x23,0x33,0xf1,0x14,0x23,0x33,0xf4,0x19,0x29,0x3a,0xdd,
+    0x17,0x27,0x37,0xe4,0x0f,0x1f,0x32,0xf4,0x38,0x3c,0x38,0xef,0x1c,0x26,0x2e,0xd8,0x24,0x32,0x43,0xdf,0x8b,0x99,0xae,0xfc,0xc2,0xb4,0x8b,0xff,0x6e,0x66,0x49,0xff,
+    0x18,0x28,0x43,0xff,0x22,0x2d,0x3f,0xfe,0x1f,0x2c,0x3e,0xfe,0x1f,0x2b,0x3e,0xfe,0x1e,0x2a,0x3d,0xe8,0x1d,0x29,0x3c,0xfa,0x1d,0x29,0x3b,0xfe,0x1c,0x28,0x3a,0xfe,
+    0x1f,0x29,0x39,0xff,0x0e,0x1d,0x37,0xfe,0x68,0x5e,0x3d,0xff,0x7f,0x65,0x2d,0xff,0x12,0x1f,0x34,0xfe,0x1a,0x25,0x34,0xff,0x19,0x23,0x33,0xfe,0x18,0x22,0x32,0xfe,
+    0x18,0x22,0x32,0xff,0x18,0x23,0x33,0xff,0x1a,0x24,0x34,0xff,0x10,0x1e,0x34,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1d,0x37,0xff,0x1e,0x29,0x38,0xff,
+    0x1c,0x28,0x39,0xff,0x1d,0x29,0x3a,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x2b,0x3c,0xe6,0x1e,0x2b,0x3d,0xff,0x1f,0x2b,0x3e,0xff,0x21,0x2d,0x3f,0xff,0x17,0x25,0x3b,0xff,
+    0x7a,0x7f,0x80,0xfc,0xdd,0xbc,0x67,0xf8,0x37,0x35,0x2a,0xe0,0x53,0x46,0x25,0xe3,0x21,0x33,0x44,0xdd,0x01,0x1b,0x3c,0xd2,0x04,0x1a,0x35,0xe4,0x03,0x18,0x31,0xf1,
+    0x05,0x1e,0x3a,0xd7,0x04,0x1b,0x37,0xe1,0x03,0x18,0x32,0xef,0x03,0x19,0x33,0xed,0x05,0x1f,0x3b,0xd5,0x06,0x1c,0x32,0xec,0x00,0x13,0x34,0xed,0x38,0x39,0x2f,0xf2,
+    0x3f,0x3d,0x2b,0xed,0x00,0x11,0x33,0xec,0x07,0x1c,0x34,0xee,0x05,0x1f,0x3a,0xd5,0x03,0x19,0x33,0xec,0x03,0x18,0x32,0xee,0x04,0x1a,0x35,0xe3,0x05,0x1e,0x3b,0xd6,
+    0x03,0x18,0x31,0xf1,0x04,0x1a,0x35,0xe6,0x02,0x1d,0x3c,0xd2,0x16,0x2b,0x40,0xdb,0x72,0x62,0x35,0xea,0x58,0x4e,0x36,0xec,0xca,0xad,0x5e,0xf9,0x7e,0x82,0x7d,0xf1,
+    0x14,0x22,0x35,0xf6,0x22,0x2e,0x41,0xff,0x1f,0x2b,0x3d,0xfe,0x1f,0x2b,0x3d,0xff,0x1d,0x2a,0x3c,0xe8,0x1d,0x29,0x3b,0xfa,0x1d,0x29,0x3a,0xff,0x1c,0x28,0x39,0xff,
+    0x1e,0x29,0x39,0xff,0x0d,0x1d,0x36,0xff,0x68,0x5e,0x3d,0xff,0x7f,0x65,0x2d,0xff,0x11,0x1e,0x34,0xff,0x1a,0x24,0x34,0xff,0x18,0x23,0x33,0xff,0x18,0x22,0x32,0xff,
+    0x18,0x22,0x31,0xfe,0x18,0x23,0x32,0xfe,0x1a,0x24,0x33,0xfe,0x10,0x1e,0x34,0xfe,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1c,0x36,0xfe,0x1e,0x29,0x38,0xfe,
+    0x1c,0x27,0x39,0xfe,0x1c,0x28,0x3a,0xfe,0x1d,0x29,0x3a,0xfd,0x1e,0x2a,0x3c,0xe5,0x1e,0x2a,0x3d,0xfe,0x1e,0x2b,0x3d,0xfe,0x1f,0x2c,0x3e,0xfe,0x1e,0x2a,0x3d,0xfe,
+    0x25,0x34,0x47,0xf9,0x21,0x2b,0x30,0xde,0x10,0x22,0x37,0xe5,0x94,0x80,0x4a,0xff,0xab,0x8a,0x45,0xee,0x70,0x62,0x46,0xe8,0x79,0x69,0x44,0xe6,0x6e,0x5e,0x3e,0xf7,
+    0x71,0x61,0x40,0xf3,0x78,0x67,0x44,0xe7,0x6f,0x60,0x3e,0xf7,0x6d,0x5c,0x3d,0xf7,0x75,0x64,0x43,0xeb,0x74,0x64,0x41,0xf1,0x65,0x57,0x3c,0xf6,0x95,0x79,0x40,0xf9,
+    0xa1,0x84,0x45,0xfb,0x66,0x57,0x3d,0xf5,0x73,0x64,0x41,0xf2,0x75,0x65,0x43,0xea,0x6d,0x5b,0x3d,0xf7,0x6f,0x61,0x40,0xf7,0x78,0x67,0x44,0xe7,0x71,0x61,0x40,0xf2,
+    0x6e,0x5e,0x3e,0xf7,0x79,0x68,0x44,0xe7,0x70,0x62,0x46,0xe8,0xa5,0x86,0x45,0xed,0x9a,0x82,0x47,0xff,0x18,0x2b,0x42,0xeb,0x27,0x34,0x3f,0xe9,0x15,0x22,0x30,0xe8,
+    0x1e,0x2a,0x3c,0xfc,0x1f,0x2c,0x3f,0xfe,0x1e,0x2b,0x3d,0xfd,0x1e,0x2b,0x3d,0xfe,0x1d,0x29,0x3c,0xe7,0x1c,0x28,0x3b,0xf9,0x1d,0x28,0x3a,0xfe,0x1c,0x27,0x39,0xfe,
+    0x1e,0x29,0x38,0xfe,0x0d,0x1c,0x36,0xfe,0x68,0x5d,0x3c,0xff,0x7e,0x65,0x2d,0xff,0x11,0x1e,0x33,0xfe,0x1a,0x24,0x33,0xfe,0x18,0x23,0x32,0xfe,0x18,0x22,0x31,0xfe,
+    0x17,0x22,0x32,0xff,0x18,0x22,0x33,0xff,0x1a,0x24,0x34,0xff,0x10,0x1d,0x34,0xff,0x76,0x5f,0x2d,0xff,0x72,0x64,0x3c,0xff,0x0d,0x1c,0x37,0xff,0x1e,0x29,0x38,0xff,
+    0x1c,0x27,0x39,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x28,0x3b,0xff,0x1d,0x29,0x3c,0xe9,0x1e,0x2b,0x3d,0xff,0x1e,0x2b,0x3d,0xff,0x20,0x2b,0x3e,0xff,0x1c,0x2e,0x42,0xff,
+    0x4e,0x2c,0x2e,0xff,0x63,0x1f,0x21,0xfe,0x63,0x2a,0x29,0xfb,0xac,0x69,0x3b,0xfe,0xa9,0x34,0x29,0xff,0xaa,0x37,0x29,0xff,0xaa,0x37,0x2a,0xff,0xaa,0x37,0x2a,0xff,
+    0xaa,0x37,0x2a,0xff,0xaa,0x37,0x2a,0xff,0xaa,0x36,0x2a,0xff,0xb0,0x41,0x2f,0xff,0xad,0x3b,0x2c,0xff,0xa7,0x31,0x27,0xff,0xb4,0x48,0x32,0xff,0xa4,0x31,0x28,0xff,
+    0xa6,0x34,0x2a,0xff,0xb2,0x43,0x2f,0xff,0xa8,0x34,0x28,0xff,0xac,0x39,0x2b,0xff,0xb1,0x43,0x30,0xff,0xa8,0x31,0x27,0xff,0xaa,0x38,0x2a,0xff,0xaa,0x37,0x2a,0xff,
+    0xaa,0x37,0x2a,0xff,0xaa,0x37,0x2a,0xff,0xaa,0x38,0x2a,0xff,0xa8,0x31,0x28,0xff,0xaf,0x69,0x3b,0xfe,0x65,0x2d,0x29,0xfb,0x62,0x1e,0x22,0xfe,0x54,0x2e,0x2f,0xff,
+    0x1d,0x2f,0x42,0xff,0x20,0x2b,0x3e,0xff,0x1e,0x2b,0x3d,0xff,0x1e,0x2a,0x3d,0xff,0x1d,0x29,0x3b,0xeb,0x1c,0x29,0x3a,0xfd,0x1c,0x28,0x3a,0xff,0x1c,0x27,0x39,0xff,
+    0x1e,0x29,0x39,0xff,0x0d,0x1c,0x36,0xff,0x68,0x5d,0x3c,0xff,0x7e,0x65,0x2d,0xff,0x11,0x1e,0x34,0xff,0x1a,0x24,0x34,0xff,0x18,0x22,0x33,0xff,0x17,0x22,0x32,0xff,
+    0x17,0x21,0x32,0xea,0x19,0x22,0x32,0xea,0x1a,0x25,0x33,0xea,0x0f,0x1d,0x34,0xe9,0x77,0x60,0x2c,0xfb,0x76,0x66,0x3c,0xf4,0x0c,0x1b,0x35,0xe8,0x1e,0x29,0x37,0xea,
+    0x1b,0x27,0x38,0xea,0x1c,0x28,0x39,0xea,0x1c,0x28,0x3a,0xe9,0x1e,0x2a,0x3c,0xd4,0x1d,0x2a,0x3d,0xea,0x1e,0x2a,0x3d,0xea,0x20,0x2b,0x3d,0xea,0x1a,0x2b,0x40,0xe9,
+    0x3f,0x2e,0x35,0xee,0x73,0x16,0x19,0xff,0x71,0x1d,0x1c,0xff,0xb3,0x62,0x36,0xff,0x8f,0x18,0x22,0xff,0x8f,0x1c,0x23,0xfe,0x8f,0x1b,0x23,0xfe,0x8f,0x1b,0x23,0xff,
+    0x8f,0x1b,0x23,0xff,0x90,0x1c,0x23,0xfe,0x8b,0x17,0x21,0xfe,0xc3,0x93,0x59,0xfa,0x9a,0x48,0x36,0xfa,0xb1,0x5a,0x40,0xfe,0xb7,0x8b,0x55,0xf8,0xb2,0x62,0x43,0xfe,
+    0x98,0x39,0x2f,0xfc,0xc6,0x9f,0x5f,0xf9,0x8c,0x1e,0x23,0xfd,0xb6,0x76,0x4c,0xfb,0xb6,0x83,0x50,0xf9,0xa1,0x42,0x35,0xfe,0x8b,0x13,0x1f,0xfe,0x90,0x1d,0x23,0xff,
+    0x8f,0x1b,0x23,0xff,0x8f,0x1b,0x23,0xfe,0x8f,0x1c,0x23,0xfe,0x8d,0x15,0x22,0xfe,0xb4,0x60,0x35,0xff,0x75,0x22,0x1e,0xff,0x73,0x14,0x18,0xff,0x44,0x2c,0x33,0xef,
+    0x19,0x2b,0x40,0xe9,0x20,0x2b,0x3d,0xea,0x1e,0x2a,0x3d,0xe9,0x1e,0x2a,0x3d,0xea,0x1d,0x2a,0x3b,0xd6,0x1c,0x29,0x3a,0xe6,0x1c,0x28,0x39,0xea,0x1b,0x28,0x38,0xea,
+    0x1e,0x29,0x38,0xea,0x0c,0x1b,0x35,0xe9,0x6c,0x60,0x3c,0xf3,0x7f,0x66,0x2d,0xfc,0x10,0x1d,0x33,0xe9,0x19,0x25,0x34,0xea,0x19,0x22,0x32,0xea,0x17,0x21,0x32,0xea,
+    0x16,0x21,0x30,0xf6,0x17,0x22,0x31,0xf6,0x18,0x23,0x32,0xf6,0x0e,0x1d,0x32,0xf6,0x76,0x5f,0x2c,0xfd,0x73,0x63,0x3b,0xfa,0x0b,0x1b,0x35,0xf5,0x1d,0x28,0x36,0xf6,
+    0x1a,0x26,0x37,0xf6,0x1b,0x27,0x37,0xf6,0x1c,0x27,0x39,0xf5,0x1c,0x29,0x3b,0xde,0x1d,0x29,0x3b,0xf6,0x1e,0x29,0x3c,0xf6,0x1f,0x2a,0x3c,0xf6,0x16,0x2b,0x3f,0xf6,
+    0x33,0x2f,0x39,0xf8,0x6d,0x1a,0x1d,0xff,0x6d,0x20,0x1f,0xfe,0xaf,0x62,0x37,0xff,0x90,0x19,0x22,0xff,0x90,0x1e,0x23,0xff,0x90,0x1d,0x23,0xff,0x90,0x1d,0x23,0xff,
+    0x90,0x1d,0x23,0xff,0x92,0x20,0x25,0xff,0x87,0x0b,0x1c,0xff,0xc4,0x82,0x52,0xfe,0x9b,0x53,0x3a,0xf9,0xaf,0x58,0x3f,0xff,0xb9,0x87,0x52,0xf9,0xc8,0xa2,0x5f,0xfa,
+    0x8c,0x22,0x24,0xfd,0xca,0x9d,0x5d,0xfb,0x98,0x38,0x2f,0xfd,0xc6,0x99,0x5c,0xfb,0xb7,0x73,0x4a,0xfc,0xb3,0x7c,0x4e,0xf9,0x86,0x0b,0x1b,0xff,0x92,0x20,0x25,0xff,
+    0x90,0x1d,0x23,0xff,0x90,0x1d,0x23,0xff,0x90,0x1e,0x23,0xff,0x8e,0x16,0x22,0xff,0xb0,0x60,0x36,0xff,0x70,0x25,0x21,0xfe,0x6c,0x18,0x1c,0xff,0x38,0x2f,0x37,0xf8,
+    0x16,0x2b,0x40,0xf6,0x1f,0x2a,0x3c,0xf6,0x1e,0x29,0x3c,0xf5,0x1d,0x29,0x3b,0xf6,0x1c,0x28,0x3b,0xe0,0x1c,0x28,0x39,0xf1,0x1b,0x27,0x39,0xf6,0x1a,0x26,0x37,0xf6,
+    0x1d,0x28,0x36,0xf6,0x0b,0x1b,0x35,0xf5,0x6a,0x5d,0x3c,0xfa,0x7e,0x65,0x2d,0xfe,0x0f,0x1d,0x32,0xf6,0x18,0x23,0x32,0xf6,0x17,0x22,0x31,0xf6,0x16,0x21,0x30,0xf6,
+    0x17,0x21,0x30,0xff,0x17,0x21,0x31,0xff,0x19,0x23,0x32,0xff,0x0f,0x1c,0x32,0xff,0x76,0x5f,0x2c,0xff,0x71,0x63,0x3b,0xff,0x0c,0x1b,0x35,0xff,0x1d,0x27,0x36,0xff,
+    0x1b,0x26,0x37,0xff,0x1b,0x27,0x38,0xff,0x1c,0x27,0x39,0xff,0x1c,0x28,0x3a,0xe8,0x1d,0x29,0x3b,0xff,0x1e,0x29,0x3b,0xff,0x1b,0x2a,0x3d,0xff,0x32,0x2c,0x37,0xff,
+    0x6f,0x1d,0x1d,0xff,0x72,0x14,0x18,0xff,0x72,0x1b,0x1b,0xff,0xbd,0x6b,0x37,0xff,0xa8,0x30,0x27,0xff,0xa6,0x31,0x27,0xff,0xa6,0x30,0x27,0xff,0xa6,0x30,0x27,0xff,
+    0xa6,0x31,0x27,0xff,0xa7,0x32,0x28,0xff,0xa2,0x27,0x23,0xff,0xd4,0x96,0x57,0xfc,0xb2,0x72,0x44,0xf7,0xa7,0x36,0x2a,0xfe,0xbb,0x7b,0x49,0xf8,0xac,0x7a,0x46,0xf4,
+    0xa7,0x3c,0x2d,0xfe,0xd6,0xb2,0x62,0xf8,0xa1,0x3d,0x2c,0xfb,0xd1,0x8c,0x51,0xfc,0xc3,0x8f,0x52,0xf8,0xa5,0x5a,0x37,0xf7,0xa4,0x28,0x24,0xff,0xa6,0x32,0x28,0xff,
+    0xa6,0x30,0x27,0xff,0xa6,0x30,0x27,0xff,0xa6,0x31,0x27,0xff,0xa6,0x2d,0x27,0xff,0xbf,0x6c,0x37,0xff,0x76,0x20,0x1d,0xff,0x70,0x13,0x18,0xff,0x71,0x1c,0x1c,0xff,
+    0x36,0x2c,0x36,0xff,0x1b,0x2a,0x3d,0xff,0x1e,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xff,0x1c,0x28,0x39,0xea,0x1b,0x27,0x38,0xfc,0x1b,0x27,0x38,0xff,0x1b,0x26,0x37,0xff,
+    0x1d,0x27,0x37,0xff,0x0c,0x1b,0x34,0xff,0x68,0x5d,0x3b,0xff,0x7e,0x65,0x2d,0xff,0x10,0x1d,0x32,0xff,0x19,0x23,0x32,0xff,0x17,0x21,0x31,0xff,0x17,0x21,0x30,0xff,
+    0x16,0x20,0x2f,0xff,0x17,0x21,0x30,0xff,0x19,0x23,0x31,0xff,0x0f,0x1c,0x31,0xff,0x76,0x5f,0x2c,0xff,0x71,0x63,0x3b,0xff,0x0b,0x1a,0x34,0xff,0x1d,0x27,0x36,0xff,
+    0x1a,0x25,0x36,0xff,0x1b,0x26,0x37,0xff,0x1b,0x27,0x38,0xfe,0x1c,0x27,0x39,0xe6,0x1d,0x28,0x3a,0xff,0x1c,0x28,0x3a,0xff,0x1f,0x2c,0x3c,0xff,0x4f,0x2e,0x2e,0xff,
+    0x58,0x26,0x28,0xff,0x55,0x29,0x2b,0xfd,0x53,0x23,0x28,0xf6,0x73,0x50,0x38,0xff,0x82,0x6c,0x46,0xff,0x7c,0x65,0x44,0xff,0x7d,0x67,0x45,0xff,0x7e,0x67,0x45,0xff,
+    0x7e,0x67,0x45,0xfb,0x81,0x69,0x45,0xf5,0x7f,0x6a,0x47,0xff,0x72,0x6a,0x48,0xfb,0x6d,0x63,0x45,0xfb,0x7e,0x6e,0x49,0xfe,0x6b,0x66,0x48,0xfa,0x7d,0x66,0x40,0xfc,
+    0x8d,0x76,0x48,0xfe,0x6a,0x67,0x47,0xfa,0x74,0x64,0x44,0xfc,0x7c,0x68,0x47,0xfe,0x69,0x65,0x45,0xf9,0x76,0x61,0x42,0xfe,0x83,0x6a,0x46,0xf7,0x7e,0x68,0x45,0xf9,
+    0x7e,0x67,0x45,0xff,0x7d,0x67,0x45,0xff,0x7c,0x65,0x44,0xff,0x82,0x6b,0x46,0xff,0x76,0x54,0x3a,0xff,0x53,0x23,0x29,0xf7,0x55,0x28,0x2a,0xfc,0x57,0x26,0x29,0xff,
+    0x51,0x2d,0x2d,0xff,0x21,0x2c,0x3b,0xff,0x1c,0x28,0x3a,0xfe,0x1d,0x28,0x3a,0xff,0x1c,0x28,0x39,0xe8,0x1b,0x26,0x38,0xfa,0x1b,0x26,0x37,0xff,0x1a,0x26,0x36,0xff,
+    0x1d,0x27,0x36,0xff,0x0c,0x1a,0x33,0xff,0x67,0x5c,0x3b,0xff,0x7e,0x65,0x2d,0xff,0x10,0x1c,0x31,0xff,0x18,0x22,0x31,0xff,0x17,0x21,0x30,0xff,0x16,0x20,0x2f,0xff,
+    0x16,0x20,0x2f,0xff,0x17,0x21,0x30,0xff,0x18,0x22,0x31,0xff,0x0e,0x1b,0x31,0xff,0x76,0x5f,0x2c,0xff,0x71,0x63,0x3b,0xff,0x0b,0x1a,0x33,0xff,0x1c,0x26,0x35,0xff,
+    0x1a,0x25,0x36,0xff,0x1b,0x26,0x37,0xff,0x1b,0x26,0x37,0xfe,0x1b,0x27,0x39,0xe6,0x1c,0x28,0x39,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x29,0x3a,0xff,0x1a,0x2a,0x3c,0xff,
+    0x19,0x2c,0x3f,0xff,0x19,0x2b,0x3f,0xfa,0x1a,0x2e,0x40,0xe6,0x15,0x27,0x3e,0xff,0x12,0x24,0x3d,0xfe,0x13,0x25,0x3f,0xff,0x13,0x25,0x3f,0xff,0x13,0x26,0x40,0xff,
+    0x12,0x26,0x40,0xf5,0x12,0x26,0x40,0xe8,0x14,0x27,0x41,0xff,0x16,0x26,0x40,0xff,0x18,0x28,0x41,0xff,0x15,0x26,0x41,0xff,0x13,0x24,0x41,0xff,0x2a,0x36,0x41,0xff,
+    0x2b,0x35,0x40,0xff,0x13,0x23,0x42,0xff,0x18,0x29,0x42,0xff,0x14,0x27,0x41,0xff,0x18,0x27,0x41,0xff,0x16,0x29,0x42,0xff,0x12,0x25,0x40,0xed,0x13,0x26,0x40,0xf1,
+    0x14,0x26,0x40,0xff,0x13,0x25,0x3f,0xfe,0x13,0x25,0x3f,0xff,0x12,0x24,0x3e,0xfe,0x15,0x26,0x3e,0xff,0x1a,0x2d,0x40,0xe9,0x18,0x2c,0x3f,0xf5,0x19,0x2c,0x3f,0xff,
+    0x19,0x2a,0x3d,0xff,0x1d,0x29,0x3a,0xff,0x1c,0x28,0x39,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x27,0x39,0xe8,0x1b,0x26,0x37,0xfa,0x1b,0x26,0x37,0xff,0x1a,0x25,0x36,0xff,
+    0x1c,0x27,0x35,0xff,0x0b,0x1a,0x33,0xff,0x67,0x5c,0x3b,0xff,0x7e,0x65,0x2d,0xff,0x0f,0x1c,0x30,0xff,0x18,0x22,0x31,0xff,0x17,0x21,0x30,0xff,0x16,0x20,0x2f,0xff,
+    0x16,0x20,0x2e,0xfe,0x16,0x20,0x2f,0xfe,0x18,0x22,0x30,0xfe,0x0e,0x1b,0x30,0xfe,0x76,0x5e,0x2c,0xfe,0x71,0x62,0x3a,0xff,0x0b,0x19,0x32,0xfe,0x1c,0x26,0x34,0xfe,
+    0x1a,0x25,0x35,0xfe,0x1a,0x25,0x36,0xfe,0x1b,0x26,0x36,0xfd,0x1b,0x26,0x38,0xe5,0x1c,0x27,0x38,0xfe,0x1c,0x27,0x39,0xfe,0x1c,0x28,0x39,0xfe,0x1d,0x28,0x3a,0xfe,
+    0x1e,0x29,0x3a,0xfe,0x1e,0x28,0x3b,0xf9,0x1f,0x29,0x3c,0xe8,0x21,0x2c,0x3d,0xfe,0x21,0x2c,0x3d,0xfd,0x22,0x2d,0x3e,0xfe,0x22,0x2d,0x3e,0xfe,0x22,0x2e,0x3f,0xfe,
+    0x23,0x2d,0x3f,0xf6,0x22,0x2e,0x40,0xea,0x23,0x2f,0x41,0xfe,0x22,0x2e,0x40,0xfd,0x22,0x2e,0x40,0xfe,0x23,0x2f,0x40,0xfe,0x20,0x2d,0x41,0xfe,0x2f,0x36,0x3f,0xfd,
+    0x31,0x38,0x3f,0xfc,0x20,0x2d,0x41,0xfe,0x23,0x2f,0x40,0xfe,0x23,0x2f,0x40,0xfe,0x22,0x2e,0x40,0xfd,0x23,0x2f,0x40,0xfe,0x23,0x2e,0x40,0xee,0x22,0x2e,0x3f,0xf2,
+    0x23,0x2e,0x3f,0xfe,0x22,0x2d,0x3e,0xfd,0x22,0x2d,0x3e,0xfe,0x21,0x2c,0x3d,0xfd,0x21,0x2c,0x3d,0xfe,0x1f,0x2a,0x3b,0xea,0x1f,0x29,0x3b,0xf6,0x1e,0x29,0x3b,0xfe,
+    0x1e,0x28,0x3a,0xfe,0x1c,0x28,0x3a,0xfe,0x1c,0x27,0x39,0xfd,0x1c,0x27,0x39,0xfe,0x1b,0x27,0x38,0xe7,0x1a,0x25,0x37,0xf9,0x1a,0x25,0x36,0xfe,0x1a,0x25,0x35,0xfe,
+    0x1c,0x26,0x34,0xfe,0x0b,0x19,0x32,0xfe,0x67,0x5c,0x3a,0xff,0x7e,0x65,0x2d,0xfe,0x0f,0x1c,0x30,0xfe,0x18,0x22,0x30,0xfe,0x16,0x20,0x2f,0xfe,0x16,0x20,0x2e,0xfe,
+    0x16,0x1f,0x2e,0xff,0x16,0x20,0x2f,0xff,0x18,0x21,0x30,0xff,0x0e,0x1b,0x30,0xff,0x6c,0x57,0x2b,0xff,0x7e,0x6b,0x3a,0xff,0x0c,0x1a,0x32,0xff,0x1c,0x26,0x34,0xff,
+    0x19,0x24,0x35,0xff,0x1a,0x25,0x36,0xff,0x1a,0x25,0x36,0xff,0x1b,0x26,0x38,0xe8,0x1b,0x27,0x38,0xff,0x1c,0x27,0x39,0xff,0x1c,0x28,0x39,0xff,0x1c,0x28,0x3a,0xff,
+    0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3a,0xfd,0x1d,0x2a,0x3b,0xea,0x1e,0x2a,0x3d,0xff,0x1e,0x2b,0x3d,0xff,0x1f,0x2b,0x3d,0xff,0x1f,0x2b,0x3e,0xff,0x1f,0x2c,0x3f,0xff,
+    0x1e,0x2c,0x3e,0xf9,0x1f,0x2c,0x3f,0xed,0x20,0x2d,0x40,0xff,0x20,0x2c,0x40,0xff,0x20,0x2d,0x40,0xff,0x20,0x2d,0x40,0xff,0x20,0x2d,0x41,0xff,0x22,0x2e,0x3f,0xf9,
+    0x22,0x2d,0x3f,0xf5,0x20,0x2d,0x41,0xff,0x20,0x2d,0x40,0xff,0x20,0x2d,0x40,0xff,0x20,0x2c,0x40,0xff,0x20,0x2d,0x40,0xff,0x1f,0x2c,0x3e,0xf1,0x1f,0x2b,0x3e,0xf5,
+    0x1f,0x2c,0x3f,0xff,0x1f,0x2b,0x3e,0xff,0x1f,0x2b,0x3e,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2b,0x3d,0xff,0x1d,0x29,0x3c,0xed,0x1c,0x28,0x3b,0xf9,0x1d,0x29,0x3b,0xff,
+    0x1c,0x28,0x3a,0xff,0x1c,0x28,0x39,0xff,0x1c,0x27,0x38,0xff,0x1b,0x27,0x38,0xff,0x1b,0x26,0x37,0xea,0x1a,0x25,0x36,0xfd,0x1a,0x25,0x36,0xff,0x19,0x24,0x35,0xff,
+    0x1c,0x26,0x34,0xff,0x0b,0x19,0x32,0xff,0x75,0x65,0x3a,0xff,0x75,0x5e,0x2c,0xff,0x0e,0x1b,0x30,0xff,0x18,0x21,0x30,0xff,0x16,0x20,0x2f,0xff,0x16,0x1f,0x2e,0xff,
+    0x15,0x1f,0x2e,0xe8,0x15,0x1f,0x2f,0xe8,0x19,0x22,0x30,0xe8,0x0e,0x1b,0x33,0xe6,0x53,0x46,0x29,0xef,0x97,0x7c,0x38,0xfc,0x12,0x20,0x34,0xe7,0x1a,0x24,0x33,0xe8,
+    0x19,0x24,0x34,0xe8,0x1a,0x25,0x35,0xe8,0x1a,0x25,0x36,0xe7,0x1a,0x27,0x38,0xd1,0x1b,0x26,0x38,0xe8,0x1b,0x27,0x38,0xe8,0x1c,0x27,0x39,0xe8,0x1c,0x28,0x39,0xe8,
+    0x1c,0x28,0x3a,0xe8,0x1d,0x29,0x3b,0xe3,0x1e,0x2a,0x3c,0xd3,0x1d,0x2a,0x3c,0xe8,0x1d,0x29,0x3c,0xe7,0x1e,0x2a,0x3c,0xe8,0x1e,0x2a,0x3d,0xe8,0x1e,0x2b,0x3e,0xe8,
+    0x1e,0x2c,0x3e,0xe0,0x1f,0x2c,0x3f,0xd5,0x1f,0x2b,0x3f,0xe8,0x1e,0x2c,0x3e,0xe7,0x1f,0x2b,0x3e,0xe8,0x20,0x2c,0x3e,0xe7,0x1f,0x2d,0x3f,0xe8,0x1f,0x2d,0x3f,0xdc,
+    0x1f,0x2c,0x3f,0xd8,0x1f,0x2d,0x3f,0xe8,0x20,0x2c,0x3e,0xe7,0x1f,0x2b,0x3e,0xe8,0x20,0x2c,0x3e,0xe7,0x1f,0x2b,0x3f,0xe8,0x1f,0x2c,0x3f,0xd9,0x1f,0x2c,0x3e,0xdc,
+    0x1e,0x2b,0x3e,0xe8,0x1e,0x2b,0x3d,0xe7,0x1e,0x2a,0x3c,0xe8,0x1d,0x29,0x3c,0xe7,0x1d,0x2a,0x3c,0xe8,0x1d,0x29,0x3b,0xd5,0x1d,0x28,0x3b,0xe0,0x1c,0x28,0x3a,0xe8,
+    0x1c,0x27,0x39,0xe8,0x1b,0x27,0x39,0xe8,0x1b,0x27,0x38,0xe7,0x1b,0x26,0x38,0xe8,0x1b,0x27,0x37,0xd3,0x1a,0x26,0x37,0xe3,0x1a,0x25,0x35,0xe8,0x19,0x24,0x34,0xe8,
+    0x1b,0x25,0x33,0xe8,0x0f,0x1d,0x34,0xe6,0x92,0x78,0x39,0xfb,0x5d,0x4d,0x29,0xed,0x0d,0x1b,0x32,0xe5,0x19,0x22,0x30,0xe8,0x17,0x1f,0x2f,0xe8,0x15,0x1f,0x2e,0xe8,
+    0x15,0x1e,0x2c,0xfa,0x15,0x1f,0x2d,0xfa,0x17,0x20,0x2d,0xfa,0x12,0x1e,0x30,0xfa,0x29,0x2b,0x2b,0xe3,0xa4,0x81,0x32,0xfd,0x38,0x3b,0x38,0xfa,0x10,0x1c,0x30,0xfa,
+    0x1a,0x24,0x33,0xfa,0x18,0x23,0x34,0xfa,0x19,0x24,0x35,0xf9,0x1b,0x26,0x36,0xe2,0x1a,0x25,0x36,0xfa,0x1a,0x25,0x37,0xfa,0x1b,0x26,0x37,0xfa,0x1b,0x26,0x38,0xfa,
+    0x1c,0x27,0x39,0xfa,0x1c,0x27,0x39,0xf5,0x1d,0x29,0x3a,0xe4,0x1d,0x28,0x3b,0xfa,0x1d,0x28,0x3b,0xf9,0x1d,0x28,0x3b,0xfa,0x1d,0x29,0x3b,0xfa,0x1e,0x29,0x3c,0xfa,
+    0x1e,0x2a,0x3d,0xf1,0x1f,0x2b,0x3c,0xe6,0x1e,0x2a,0x3e,0xfa,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3d,0xfa,0x1e,0x2b,0x3d,0xf9,0x1e,0x2b,0x3e,0xfa,0x1f,0x2b,0x3e,0xee,
+    0x1f,0x2b,0x3e,0xea,0x1e,0x2b,0x3e,0xfa,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3d,0xfa,0x1e,0x2b,0x3d,0xf9,0x1e,0x2a,0x3e,0xfa,0x1e,0x2a,0x3d,0xea,0x1e,0x2b,0x3d,0xed,
+    0x1e,0x2a,0x3d,0xfa,0x1d,0x29,0x3b,0xf9,0x1d,0x29,0x3b,0xfa,0x1d,0x28,0x3b,0xf9,0x1d,0x28,0x3b,0xfa,0x1c,0x29,0x3a,0xe6,0x1c,0x28,0x3a,0xf1,0x1c,0x27,0x39,0xfa,
+    0x1b,0x26,0x38,0xfa,0x1b,0x26,0x37,0xfa,0x1a,0x25,0x37,0xf9,0x1a,0x25,0x37,0xfa,0x1a,0x26,0x35,0xe4,0x1a,0x24,0x35,0xf5,0x18,0x23,0x34,0xfa,0x1a,0x24,0x33,0xfa,
+    0x12,0x1e,0x30,0xfa,0x2e,0x34,0x37,0xfa,0xa4,0x82,0x34,0xfe,0x31,0x30,0x2a,0xe3,0x11,0x1d,0x30,0xf9,0x17,0x20,0x2d,0xfa,0x15,0x1f,0x2d,0xfa,0x15,0x1e,0x2c,0xfa,
+    0x15,0x1e,0x2c,0xff,0x15,0x1f,0x2d,0xff,0x16,0x1f,0x2e,0xff,0x17,0x20,0x2f,0xff,0x10,0x1c,0x30,0xe7,0x74,0x5c,0x29,0xfe,0x8a,0x74,0x3c,0xff,0x06,0x16,0x31,0xff,
+    0x18,0x23,0x33,0xff,0x1a,0x24,0x33,0xff,0x19,0x24,0x34,0xff,0x1a,0x25,0x36,0xe7,0x1a,0x25,0x36,0xff,0x1a,0x25,0x36,0xff,0x1b,0x26,0x37,0xff,0x1b,0x26,0x37,0xff,
+    0x1b,0x27,0x38,0xff,0x1b,0x27,0x37,0xfb,0x1c,0x28,0x3a,0xe9,0x1c,0x28,0x3a,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xff,0x1e,0x2a,0x3c,0xff,
+    0x1d,0x29,0x3b,0xf7,0x1e,0x2a,0x3c,0xeb,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2b,0x3d,0xff,0x1e,0x2b,0x3c,0xf3,
+    0x1e,0x2a,0x3c,0xef,0x1f,0x2b,0x3e,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3d,0xff,0x1e,0x2a,0x3c,0xff,0x1e,0x2a,0x3d,0xff,0x1d,0x2a,0x3c,0xef,0x1d,0x29,0x3b,0xf3,
+    0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3a,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x28,0x3a,0xff,0x1c,0x28,0x39,0xeb,0x1b,0x27,0x38,0xf7,0x1b,0x27,0x38,0xff,
+    0x1b,0x26,0x37,0xff,0x1b,0x26,0x37,0xff,0x1a,0x25,0x36,0xff,0x1a,0x25,0x36,0xff,0x1a,0x25,0x35,0xe9,0x19,0x23,0x33,0xfb,0x1a,0x24,0x34,0xff,0x19,0x23,0x33,0xff,
+    0x04,0x14,0x30,0xff,0x81,0x6e,0x3c,0xff,0x7d,0x62,0x2a,0xff,0x11,0x1d,0x2f,0xe7,0x16,0x20,0x2f,0xff,0x16,0x1f,0x2e,0xff,0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2c,0xff,
+    0x14,0x1d,0x2b,0xff,0x15,0x1e,0x2c,0xff,0x15,0x1f,0x2d,0xff,0x17,0x20,0x2e,0xff,0x12,0x1f,0x30,0xe6,0x29,0x2a,0x2a,0xfe,0x9b,0x79,0x2e,0xff,0x68,0x5c,0x3a,0xff,
+    0x18,0x21,0x2f,0xff,0x18,0x23,0x33,0xff,0x1b,0x24,0x33,0xfe,0x19,0x24,0x35,0xe6,0x19,0x24,0x34,0xff,0x1a,0x25,0x35,0xff,0x1a,0x25,0x36,0xff,0x1a,0x25,0x36,0xff,
+    0x1b,0x26,0x37,0xff,0x1b,0x26,0x38,0xfa,0x1b,0x27,0x39,0xe8,0x1c,0x27,0x39,0xff,0x1c,0x27,0x39,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x28,0x3a,0xff,0x1d,0x29,0x3a,0xff,
+    0x1d,0x28,0x3b,0xf6,0x1d,0x29,0x3b,0xea,0x1d,0x29,0x3c,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xfe,0x1e,0x2a,0x3c,0xff,0x1d,0x2a,0x3c,0xf2,
+    0x1e,0x29,0x3c,0xee,0x1e,0x2a,0x3c,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3b,0xff,0x1d,0x29,0x3b,0xfe,0x1d,0x29,0x3c,0xff,0x1c,0x29,0x3a,0xee,0x1d,0x29,0x3b,0xf2,
+    0x1d,0x29,0x3b,0xff,0x1c,0x28,0x3a,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x27,0x39,0xfe,0x1c,0x28,0x39,0xff,0x1c,0x27,0x38,0xea,0x1a,0x26,0x37,0xf6,0x1b,0x26,0x37,0xff,
+    0x1a,0x26,0x36,0xff,0x1a,0x25,0x36,0xff,0x1a,0x25,0x35,0xfe,0x1a,0x24,0x35,0xff,0x19,0x24,0x34,0xe8,0x1a,0x24,0x34,0xfa,0x19,0x23,0x33,0xff,0x17,0x20,0x2f,0xff,
+    0x60,0x57,0x39,0xff,0x9f,0x7c,0x2f,0xff,0x2f,0x2e,0x2a,0xff,0x11,0x1d,0x31,0xe6,0x17,0x20,0x2d,0xfe,0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2c,0xff,0x15,0x1f,0x2d,0xff,0x18,0x21,0x2e,0xe6,0x11,0x1d,0x30,0xfe,0x3d,0x36,0x26,0xff,0xda,0xb1,0x4d,0xff,
+    0x6c,0x5e,0x38,0xff,0x04,0x15,0x31,0xff,0x12,0x1d,0x31,0xfe,0x1a,0x25,0x34,0xe6,0x1c,0x26,0x34,0xff,0x1c,0x26,0x34,0xff,0x1c,0x26,0x35,0xff,0x1d,0x27,0x36,0xff,
+    0x1d,0x27,0x36,0xff,0x1d,0x27,0x37,0xfa,0x1e,0x29,0x38,0xe8,0x1e,0x29,0x38,0xff,0x1e,0x29,0x38,0xfe,0x1e,0x29,0x39,0xff,0x1f,0x29,0x39,0xff,0x1f,0x2a,0x3a,0xff,
+    0x1f,0x2a,0x3a,0xf6,0x1f,0x2b,0x3a,0xea,0x20,0x2b,0x3b,0xff,0x1f,0x2a,0x3a,0xfe,0x20,0x2b,0x3a,0xff,0x20,0x2b,0x3a,0xfe,0x20,0x2b,0x3b,0xff,0x20,0x2b,0x3b,0xf2,
+    0x20,0x2a,0x3a,0xee,0x20,0x2b,0x3b,0xff,0x20,0x2b,0x3a,0xfe,0x20,0x2b,0x3a,0xff,0x1f,0x2a,0x3a,0xfe,0x20,0x2b,0x3b,0xff,0x20,0x2a,0x3a,0xee,0x1f,0x2a,0x39,0xf2,
+    0x1f,0x2a,0x3a,0xff,0x1f,0x29,0x39,0xfe,0x1e,0x29,0x39,0xff,0x1e,0x29,0x38,0xfe,0x1e,0x29,0x38,0xff,0x1e,0x29,0x38,0xea,0x1e,0x28,0x36,0xf6,0x1d,0x28,0x37,0xff,
+    0x1d,0x27,0x36,0xff,0x1c,0x27,0x35,0xff,0x1c,0x26,0x34,0xfe,0x1c,0x26,0x34,0xff,0x1b,0x25,0x33,0xe8,0x12,0x1e,0x30,0xfa,0x04,0x14,0x30,0xff,0x60,0x56,0x37,0xff,
+    0xdd,0xb4,0x4e,0xff,0x46,0x3c,0x27,0xff,0x10,0x1c,0x30,0xff,0x18,0x21,0x2f,0xe6,0x15,0x1f,0x2d,0xfe,0x15,0x1e,0x2d,0xff,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,
+    0x13,0x1d,0x2a,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2d,0xff,0x16,0x20,0x2e,0xe6,0x16,0x20,0x2e,0xfe,0x11,0x1d,0x30,0xff,0x40,0x38,0x26,0xff,
+    0x9b,0x79,0x2e,0xff,0x87,0x72,0x3c,0xff,0x32,0x36,0x37,0xfe,0x0f,0x1e,0x34,0xe4,0x0b,0x19,0x32,0xff,0x0b,0x19,0x32,0xff,0x0b,0x1a,0x33,0xff,0x0c,0x1a,0x33,0xff,
+    0x0c,0x1b,0x34,0xff,0x0c,0x1b,0x35,0xfa,0x0b,0x1b,0x36,0xe6,0x0d,0x1c,0x36,0xff,0x0d,0x1c,0x36,0xfe,0x0d,0x1d,0x37,0xff,0x0d,0x1d,0x37,0xff,0x0e,0x1d,0x38,0xff,
+    0x0d,0x1d,0x38,0xf5,0x0d,0x1d,0x39,0xe8,0x0f,0x1e,0x39,0xff,0x0e,0x1e,0x38,0xfe,0x0e,0x1e,0x38,0xff,0x0e,0x1e,0x38,0xfe,0x0f,0x1f,0x39,0xff,0x0d,0x1d,0x39,0xf1,
+    0x0d,0x1e,0x39,0xed,0x0f,0x1f,0x39,0xff,0x0e,0x1e,0x38,0xfe,0x0e,0x1e,0x39,0xff,0x0e,0x1e,0x38,0xfe,0x0f,0x1e,0x39,0xff,0x0c,0x1d,0x37,0xed,0x0d,0x1d,0x38,0xf1,
+    0x0e,0x1e,0x38,0xff,0x0d,0x1d,0x37,0xfe,0x0d,0x1d,0x37,0xff,0x0d,0x1c,0x36,0xfe,0x0d,0x1c,0x36,0xff,0x0c,0x1b,0x35,0xe8,0x0b,0x1b,0x35,0xf5,0x0c,0x1b,0x34,0xff,
+    0x0c,0x1a,0x33,0xff,0x0b,0x1a,0x33,0xff,0x0b,0x19,0x32,0xfe,0x0b,0x19,0x32,0xff,0x0f,0x1d,0x33,0xe7,0x2f,0x34,0x37,0xf9,0x81,0x6e,0x3c,0xff,0x9f,0x7c,0x2f,0xff,
+    0x45,0x3b,0x26,0xff,0x12,0x1e,0x30,0xff,0x16,0x20,0x2e,0xff,0x16,0x20,0x2e,0xe6,0x15,0x1e,0x2c,0xfe,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1d,0x2a,0xff,
+    0x13,0x1c,0x2a,0xff,0x13,0x1d,0x2a,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x14,0x1e,0x2e,0xe7,0x15,0x1f,0x2d,0xff,0x17,0x20,0x2e,0xff,0x10,0x1d,0x30,0xff,
+    0x2b,0x2c,0x2b,0xff,0x79,0x5f,0x29,0xff,0xa4,0x82,0x33,0xff,0x94,0x7a,0x39,0xfa,0x76,0x66,0x3a,0xff,0x67,0x5c,0x3a,0xff,0x67,0x5c,0x3a,0xff,0x67,0x5c,0x3b,0xff,
+    0x68,0x5d,0x3b,0xff,0x68,0x5d,0x3b,0xfc,0x6c,0x5f,0x3d,0xf2,0x68,0x5e,0x3c,0xff,0x68,0x5d,0x3c,0xfe,0x69,0x5e,0x3d,0xff,0x69,0x5e,0x3d,0xff,0x69,0x5e,0x3d,0xff,
+    0x6a,0x5f,0x3d,0xfa,0x6d,0x61,0x3d,0xf3,0x69,0x5e,0x3e,0xff,0x69,0x5e,0x3d,0xfe,0x69,0x5e,0x3e,0xff,0x69,0x5e,0x3e,0xfe,0x69,0x5f,0x3e,0xff,0x6c,0x61,0x3d,0xf7,
+    0x6c,0x60,0x3e,0xf5,0x69,0x5f,0x3e,0xff,0x69,0x5e,0x3e,0xfe,0x69,0x5e,0x3e,0xff,0x69,0x5e,0x3d,0xfe,0x69,0x5e,0x3e,0xff,0x6c,0x60,0x3e,0xf5,0x6b,0x60,0x3d,0xf7,
+    0x69,0x5e,0x3d,0xff,0x69,0x5e,0x3d,0xfe,0x69,0x5e,0x3d,0xff,0x68,0x5d,0x3c,0xfe,0x68,0x5e,0x3c,0xff,0x6c,0x60,0x3c,0xf3,0x69,0x5d,0x3c,0xfa,0x68,0x5d,0x3c,0xff,
+    0x67,0x5c,0x3b,0xff,0x67,0x5c,0x3b,0xff,0x67,0x5c,0x3a,0xff,0x75,0x65,0x3a,0xff,0x92,0x78,0x39,0xfb,0xa4,0x82,0x34,0xff,0x7d,0x63,0x2a,0xff,0x2f,0x2e,0x2a,0xff,
+    0x10,0x1d,0x30,0xff,0x16,0x20,0x2e,0xff,0x15,0x1f,0x2e,0xff,0x16,0x20,0x2e,0xe7,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1c,0x2a,0xff,
+    0x13,0x1c,0x2a,0xe6,0x13,0x1c,0x2b,0xe6,0x13,0x1d,0x2c,0xe6,0x15,0x1f,0x2c,0xe6,0x16,0x1f,0x2e,0xd0,0x16,0x1f,0x2d,0xe5,0x16,0x20,0x2e,0xe6,0x18,0x21,0x2e,0xe6,
+    0x11,0x1f,0x30,0xe6,0x10,0x1c,0x2f,0xe7,0x2d,0x2d,0x2a,0xe4,0x5c,0x4b,0x29,0xeb,0x73,0x5d,0x2c,0xff,0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,
+    0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xfe,0x7f,0x66,0x2d,0xfc,0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,0x7f,0x65,0x2d,0xff,0x7f,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,
+    0x7e,0x65,0x2d,0xfe,0x7f,0x66,0x2d,0xfc,0x7f,0x65,0x2e,0xff,0x7f,0x65,0x2d,0xff,0x7f,0x65,0x2e,0xff,0x7f,0x65,0x2e,0xff,0x7f,0x65,0x2e,0xff,0x80,0x65,0x2d,0xfd,
+    0x7e,0x65,0x2d,0xfd,0x7f,0x65,0x2e,0xff,0x7f,0x65,0x2e,0xff,0x7f,0x65,0x2e,0xff,0x7f,0x65,0x2d,0xff,0x7f,0x65,0x2e,0xff,0x7e,0x65,0x2d,0xfd,0x7e,0x65,0x2d,0xfd,
+    0x7e,0x65,0x2d,0xff,0x7f,0x65,0x2d,0xff,0x7f,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,0x7f,0x66,0x2d,0xfc,0x7e,0x65,0x2d,0xfe,0x7e,0x65,0x2d,0xff,
+    0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xff,0x7e,0x65,0x2d,0xfe,0x75,0x5e,0x2c,0xff,0x5d,0x4d,0x29,0xed,0x31,0x30,0x2a,0xe3,0x11,0x1c,0x2f,0xe6,0x11,0x1d,0x31,0xe6,
+    0x17,0x21,0x2f,0xe6,0x16,0x20,0x2e,0xe6,0x16,0x1f,0x2e,0xe6,0x16,0x1f,0x2e,0xd0,0x15,0x1e,0x2c,0xe5,0x13,0x1d,0x2c,0xe6,0x13,0x1c,0x2b,0xe6,0x13,0x1c,0x2a,0xe6,
+    0x12,0x1b,0x28,0xfe,0x13,0x1b,0x29,0xfe,0x13,0x1c,0x29,0xfe,0x14,0x1d,0x2a,0xfe,0x15,0x1e,0x2c,0xe5,0x14,0x1d,0x2c,0xfd,0x15,0x1e,0x2c,0xfe,0x15,0x1f,0x2d,0xfe,
+    0x17,0x20,0x2d,0xfe,0x17,0x20,0x2e,0xfe,0x12,0x1e,0x30,0xfc,0x0d,0x1c,0x32,0xe3,0x0e,0x1b,0x30,0xff,0x0f,0x1c,0x30,0xff,0x10,0x1c,0x30,0xff,0x10,0x1c,0x31,0xff,
+    0x10,0x1d,0x32,0xff,0x10,0x1d,0x31,0xfa,0x10,0x1d,0x32,0xe7,0x11,0x1e,0x33,0xff,0x11,0x1e,0x33,0xfe,0x11,0x1e,0x34,0xff,0x12,0x1f,0x34,0xff,0x12,0x1f,0x35,0xff,
+    0x11,0x1f,0x34,0xf6,0x11,0x1f,0x35,0xe9,0x13,0x20,0x36,0xff,0x12,0x1f,0x35,0xfe,0x12,0x20,0x35,0xff,0x12,0x20,0x35,0xfe,0x13,0x20,0x36,0xff,0x12,0x1f,0x35,0xf2,
+    0x12,0x20,0x36,0xed,0x13,0x20,0x36,0xff,0x12,0x20,0x35,0xfe,0x12,0x20,0x35,0xff,0x12,0x1f,0x35,0xfe,0x13,0x20,0x36,0xff,0x12,0x1f,0x35,0xed,0x11,0x1f,0x34,0xf2,
+    0x12,0x1f,0x35,0xff,0x12,0x1f,0x34,0xfe,0x11,0x1e,0x34,0xff,0x11,0x1e,0x33,0xfe,0x11,0x1e,0x33,0xff,0x10,0x1d,0x33,0xe9,0x10,0x1d,0x32,0xf6,0x10,0x1d,0x32,0xff,
+    0x10,0x1c,0x31,0xff,0x10,0x1c,0x30,0xff,0x0f,0x1b,0x30,0xfe,0x0e,0x1b,0x30,0xff,0x0d,0x1b,0x32,0xe5,0x11,0x1d,0x30,0xf8,0x16,0x20,0x2f,0xfe,0x17,0x20,0x2d,0xfe,
+    0x15,0x1f,0x2d,0xfe,0x15,0x1e,0x2c,0xfe,0x14,0x1e,0x2c,0xfe,0x15,0x1e,0x2c,0xe5,0x13,0x1d,0x2a,0xfd,0x13,0x1c,0x2a,0xfe,0x13,0x1b,0x29,0xfe,0x12,0x1b,0x28,0xfe,
+    0x12,0x1a,0x28,0xff,0x12,0x1b,0x28,0xff,0x13,0x1c,0x29,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1d,0x2c,0xe6,0x14,0x1d,0x2b,0xfe,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2c,0xff,
+    0x15,0x1f,0x2d,0xff,0x16,0x1f,0x2e,0xff,0x17,0x20,0x2e,0xfe,0x18,0x22,0x2f,0xe7,0x18,0x22,0x30,0xff,0x18,0x22,0x30,0xff,0x18,0x22,0x31,0xff,0x18,0x22,0x31,0xff,
+    0x19,0x23,0x32,0xff,0x19,0x23,0x31,0xfa,0x19,0x24,0x33,0xe8,0x1a,0x24,0x34,0xff,0x1a,0x24,0x33,0xfe,0x1a,0x24,0x34,0xff,0x1a,0x25,0x34,0xff,0x1a,0x25,0x35,0xff,
+    0x1a,0x25,0x34,0xf6,0x1b,0x26,0x36,0xea,0x1b,0x26,0x36,0xff,0x1b,0x25,0x35,0xfe,0x1b,0x26,0x35,0xff,0x1b,0x26,0x35,0xfe,0x1b,0x26,0x36,0xff,0x1b,0x25,0x35,0xf2,
+    0x1b,0x26,0x36,0xee,0x1b,0x26,0x36,0xff,0x1b,0x26,0x35,0xfe,0x1b,0x26,0x35,0xff,0x1b,0x25,0x35,0xfe,0x1b,0x26,0x36,0xff,0x1a,0x25,0x35,0xee,0x1a,0x25,0x35,0xf2,
+    0x1b,0x25,0x35,0xff,0x1a,0x25,0x34,0xfe,0x1a,0x24,0x34,0xff,0x1a,0x24,0x33,0xfe,0x1a,0x24,0x34,0xff,0x1a,0x25,0x34,0xea,0x18,0x23,0x32,0xf6,0x19,0x23,0x32,0xff,
+    0x18,0x23,0x31,0xff,0x18,0x22,0x31,0xff,0x18,0x22,0x30,0xfe,0x18,0x22,0x30,0xff,0x19,0x21,0x30,0xe9,0x17,0x20,0x2e,0xfa,0x16,0x1f,0x2e,0xff,0x15,0x1f,0x2d,0xff,
+    0x15,0x1e,0x2c,0xff,0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x13,0x1d,0x2c,0xe6,0x13,0x1c,0x2a,0xfe,0x13,0x1c,0x29,0xff,0x12,0x1b,0x28,0xff,0x12,0x1b,0x28,0xff,
+    0x11,0x1a,0x27,0xff,0x12,0x1b,0x27,0xff,0x12,0x1b,0x28,0xff,0x13,0x1c,0x29,0xff,0x13,0x1c,0x2b,0xe6,0x13,0x1c,0x2a,0xfe,0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,
+    0x15,0x1e,0x2c,0xff,0x15,0x1e,0x2d,0xff,0x15,0x1f,0x2d,0xfe,0x16,0x20,0x2f,0xe6,0x16,0x20,0x2f,0xff,0x16,0x20,0x2f,0xff,0x17,0x21,0x2f,0xff,0x17,0x21,0x30,0xff,
+    0x17,0x22,0x31,0xff,0x17,0x21,0x30,0xfa,0x18,0x23,0x32,0xe8,0x18,0x23,0x32,0xff,0x18,0x23,0x32,0xfe,0x18,0x23,0x33,0xff,0x19,0x23,0x33,0xff,0x19,0x23,0x34,0xff,
+    0x18,0x24,0x33,0xf6,0x19,0x25,0x34,0xea,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xfe,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xfe,0x1a,0x25,0x35,0xff,0x19,0x24,0x34,0xf2,
+    0x19,0x24,0x35,0xee,0x1a,0x25,0x35,0xff,0x19,0x24,0x34,0xfe,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xfe,0x19,0x24,0x34,0xff,0x19,0x24,0x34,0xee,0x19,0x23,0x33,0xf2,
+    0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xfe,0x18,0x23,0x33,0xff,0x18,0x23,0x32,0xfe,0x18,0x23,0x32,0xff,0x17,0x22,0x33,0xea,0x17,0x22,0x31,0xf6,0x17,0x22,0x31,0xff,
+    0x17,0x21,0x30,0xff,0x17,0x21,0x30,0xff,0x16,0x20,0x2f,0xfe,0x16,0x20,0x2f,0xff,0x15,0x20,0x2f,0xe8,0x15,0x1f,0x2d,0xfa,0x15,0x1f,0x2d,0xff,0x15,0x1e,0x2c,0xff,
+    0x14,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,0x14,0x1d,0x2a,0xff,0x13,0x1d,0x2b,0xe6,0x13,0x1c,0x29,0xfe,0x12,0x1b,0x28,0xff,0x12,0x1b,0x28,0xff,0x11,0x1a,0x27,0xff,
+    0x11,0x19,0x26,0xff,0x11,0x1a,0x27,0xff,0x12,0x1a,0x27,0xff,0x12,0x1b,0x28,0xff,0x13,0x1c,0x2a,0xe6,0x13,0x1c,0x29,0xfe,0x13,0x1d,0x2a,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1d,0x2b,0xff,0x14,0x1e,0x2c,0xff,0x15,0x1e,0x2c,0xfe,0x16,0x20,0x2e,0xe6,0x16,0x1f,0x2e,0xff,0x16,0x20,0x2e,0xff,0x16,0x20,0x2f,0xff,0x16,0x20,0x2f,0xff,
+    0x17,0x21,0x30,0xff,0x17,0x20,0x2f,0xfa,0x18,0x22,0x31,0xe8,0x17,0x22,0x31,0xff,0x18,0x22,0x31,0xfe,0x18,0x22,0x32,0xff,0x18,0x22,0x32,0xff,0x18,0x23,0x33,0xff,
+    0x18,0x23,0x32,0xf6,0x19,0x23,0x33,0xea,0x19,0x23,0x33,0xff,0x19,0x23,0x33,0xfe,0x19,0x23,0x33,0xff,0x19,0x23,0x33,0xfe,0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xf2,
+    0x18,0x24,0x34,0xee,0x19,0x24,0x34,0xff,0x19,0x23,0x33,0xfe,0x19,0x23,0x33,0xff,0x19,0x23,0x33,0xfe,0x19,0x23,0x33,0xff,0x18,0x23,0x33,0xee,0x18,0x22,0x32,0xf2,
+    0x18,0x23,0x33,0xff,0x18,0x22,0x32,0xfe,0x18,0x22,0x32,0xff,0x18,0x22,0x31,0xfe,0x18,0x22,0x31,0xff,0x17,0x21,0x32,0xea,0x16,0x21,0x30,0xf6,0x17,0x21,0x30,0xff,
+    0x16,0x20,0x2f,0xff,0x16,0x20,0x2f,0xff,0x16,0x20,0x2e,0xfe,0x16,0x1f,0x2e,0xff,0x15,0x1f,0x2e,0xe8,0x15,0x1e,0x2c,0xfa,0x15,0x1e,0x2c,0xff,0x14,0x1d,0x2b,0xff,
+    0x14,0x1d,0x2b,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1c,0x2a,0xff,0x13,0x1c,0x2a,0xe6,0x12,0x1b,0x28,0xfe,0x12,0x1b,0x28,0xff,0x11,0x1a,0x27,0xff,0x11,0x1a,0x26,0xff,
+];
+
+fn window_conf() -> Conf {
+    Conf {
+        window_title: "Iron Front: 1910".to_owned(),
+        window_width: 1280,
+        window_height: 720,
+        high_dpi: true,
+        icon: Some(macroquad::miniquad::conf::Icon {
+            small: ICON_SMALL,
+            medium: ICON_MEDIUM,
+            big: ICON_BIG,
+        }),
+        ..Default::default()
+    }
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    const LOADING_QUOTES: [&str; 4] = [
+        "«Война — это продолжение политики иными средствами.» — Карл фон Клаузевиц",
+        "«Дипломатия без оружия — всё равно что музыка без инструментов.» — Фридрих II",
+        "«Кто не хочет кормить свою армию, будет кормить чужую.» — Наполеон Бонапарт",
+        "«Победа любит подготовку.» — А. В. Суворов",
+    ];
+    let quote = LOADING_QUOTES[(macroquad::miniquad::date::now().abs() as usize) % LOADING_QUOTES.len()];
+
+    // Кадр 0: мгновенный вывод экрана загрузки вместо чёрного экрана
+    draw_loading_screen(0.06, "Loading...", "", None);
+    next_frame().await;
+
+    let font = load_ttf_font_from_bytes(include_bytes!("font.ttf")).ok();
+    draw_loading_screen(0.20, "Инициализация держав и дипломатии 1910 года...", quote, font.as_ref());
+    next_frame().await;
+
+    let mut sim = Sim::new();
+    draw_loading_screen(0.45, "Построение политической карты и границ...", quote, font.as_ref());
+    next_frame().await;
+
+    let prov_grid = build_province_grid(&sim.provinces);
+    draw_loading_screen(0.70, "Размещение портов, флотов и 3D-ландшафта...", quote, font.as_ref());
+    next_frame().await;
+
+    sim.apply_coastal_map(&prov_grid);
+    let prov_props = build_prov_props(&sim.provinces, &prov_grid);
+    draw_loading_screen(0.88, "Генерация текстур и атласа карты мира...", quote, font.as_ref());
+    next_frame().await;
+
+    let atlas = MapAtlas::build(&sim.provinces, &sim.countries, &prov_grid);
+    draw_loading_screen(1.0, "Готово! Открытие главного меню...", quote, font.as_ref());
+    next_frame().await;
+
+    let mut game = GameState::from_parts(font, sim, prov_grid, prov_props, atlas);
+
+    let mut last_interact = macroquad::miniquad::date::now();
+
+    loop {
+        let frame_start = macroquad::miniquad::date::now();
+        let dt = get_frame_time();
+        game.anim_time += dt;
+        game.handle_input(dt);
+        game.update_simulation(dt);
+
+        if game.sim.map_dirty || game.show_alliances_drawer != game.last_alliances_mode {
+            game.atlas.refresh_mode(
+                &game.sim.provinces,
+                &game.sim.countries,
+                &game.sim.alliances,
+                game.show_alliances_drawer,
+                &game.prov_grid,
+            );
+            game.sim.map_dirty = false;
+            game.last_alliances_mode = game.show_alliances_drawer;
+        }
+        game.sync_daynight();
+        if game.started {
+            game.sync_build_overlay();
+        }
+
+        clear_background(Color::from_rgba(14, 28, 44, 255));
+        game.draw_map_3d();
+        game.draw_map_overlays_2d();
+        game.draw_hud_and_actions();
+
+        // Ограничитель кадров: главная причина перегрева телефона — рендер без паузы на максимальной частоте экрана.
+        let now = macroquad::miniquad::date::now();
+        if game.mouse_down
+            || game.is_panning
+            || game.pan_touch_id.is_some()
+            || game.pinch_ids.is_some()
+            || game.tap_pos.is_some()
+            || game.right_click_pos.is_some()
+        {
+            last_interact = now;
+        }
+        let target_fps = if game.settings.eco_fps {
+            if now - last_interact < 0.6 {
+                40.0
+            } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
+                18.0
+            } else {
+                24.0
+            }
+        } else if now - last_interact < 0.6 {
+            60.0
+        } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
+            24.0
+        } else {
+            30.0
+        };
+        let budget = 1.0 / target_fps - 0.004;
+        let spent = now - frame_start;
+        if spent < budget {
+            std::thread::sleep(std::time::Duration::from_secs_f64(budget - spent));
+        }
+
+        next_frame().await;
+    }
+}
