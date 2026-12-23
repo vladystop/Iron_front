@@ -2534,12 +2534,12 @@ impl GameState {
                         continue;
                     }
                     let is_enemy = self.sim.is_at_war(self.sim.provinces[sel].owner, self.sim.provinces[nb].owner);
+                    let col = if is_enemy {
+                        Color::from_rgba(245, 75, 75, 220)
+                    } else {
+                        Color::from_rgba(110, 245, 140, 220)
+                    };
                     if self.order_mode || is_enemy {
-                        let col = if is_enemy {
-                            Color::from_rgba(245, 75, 75, 220)
-                        } else {
-                            Color::from_rgba(110, 245, 140, 220)
-                        };
                         draw_line(p1.x, p1.y, p2.x, p2.y, 2.0 * s, col);
                     }
                     if self.order_mode {
