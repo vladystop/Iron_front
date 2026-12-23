@@ -9,12 +9,12 @@ pub const TEX_H: usize = 1440;
 // Компактная сетка полей высот и биомов (720×360, ~1.5 МБ в u8)
 const EW: usize = 720;
 const EH: usize = 360;
-const MESH_CHUNKS_X: usize = 12;
-const MESH_CHUNKS_Z: usize = 8;
+const MESH_CHUNKS_X: usize = 8;
+const MESH_CHUNKS_Z: usize = 4;
 const CHUNK_QUADS_X: usize = 20;
-const CHUNK_QUADS_Z: usize = 15;
-const GRID_X: usize = MESH_CHUNKS_X * CHUNK_QUADS_X; // 240
-const GRID_Z: usize = MESH_CHUNKS_Z * CHUNK_QUADS_Z; // 120
+const CHUNK_QUADS_Z: usize = 20;
+const GRID_X: usize = MESH_CHUNKS_X * CHUNK_QUADS_X; // 160
+const GRID_Z: usize = MESH_CHUNKS_Z * CHUNK_QUADS_Z; // 80
 const MESH_HEIGHT_SCALE: f32 = 5.5;
 
 const LAND_WATER: u16 = 0xFFFF;
