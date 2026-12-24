@@ -480,6 +480,8 @@ fn emit_ship_3d(batch: &mut MeshBatch3D, x: f32, base_y: f32, z: f32, sc: f32, c
 }
 
 fn draw_unit_3d(
+    batch: &mut MeshBatch3D,
+    smoke: &mut Vec<(f32, f32, f32, f32, u8)>,
     cx: f32,
     base_y: f32,
     cz: f32,
@@ -496,23 +498,26 @@ fn draw_unit_3d(
     let pt = |lx: f32, ly: f32, lz: f32| -> Vec3 {
         vec3(cx + lx * cy + lz * sy, base_y + ly, cz - lx * sy + lz * cy)
     };
-
-    let uniform = Color::from_rgba(color[0], color[1], color[2], 255);
-    let uniform_dark = Color::from_rgba(
-        (color[0] as f32 * 0.62) as u8,
-        (color[1] as f32 * 0.62) as u8,
-        (color[2] as f32 * 0.62) as u8,
-        255,
-    );
-    let boot = Color::from_rgba(36, 32, 30, 255);
-    let skin = Color::from_rgba(232, 194, 158, 255);
-    let steel = Color::from_rgba(196, 208, 222, 255);
-
-    let stride = if moving {
-        (anim_t * 9.5 + phase).sin()
-    } else {
-        0.0
+    let dark = |c: [u8; 3], m: f32| -> [u8; 3] {
+        [
+            (c[0] as f32 * m).clamp(0.0, 255.0) as u8,
+            (c[1] as f32 * m).clamp(0.0, 255.0) as u8,
+            (c[2] as f32 * m).clamp(0.0, 255.0) as u8,
+        ]
     };
+
+    let uniform = color;
+    let uniform_dark = dark(color, 0.62);
+    let uniform_hi = dark(color, 1.18);
+    let boot = [36u8, 30, 26];
+    let leather = [94u8, 62, 36];
+    let skin = [232u8, 194, 158];
+    let steel = [188u8, 198, 210];
+    let brass = [224u8, 188, 86];
+    let wood = [142u8, 94, 48];
+    let pack_c = [118u8, 108, 82];
+
+    let stride = if moving { (anim_t * 9.5 + phase).sin() } else { 0.0 };
     let bob = if moving {
         stride.abs() * 0.14 * sc
     } else {
@@ -521,111 +526,175 @@ fn draw_unit_3d(
 
     match kind {
         BattalionKind::Infantry => {
-            let leg_l_z = stride * 0.28 * sc;
-            let leg_r_z = -stride * 0.28 * sc;
-            draw_cube(pt(-0.18 * sc, 0.42 * sc, leg_l_z), vec3(0.24 * sc, 0.84 * sc, 0.24 * sc), None, boot);
-            draw_cube(pt(0.18 * sc, 0.42 * sc, leg_r_z), vec3(0.24 * sc, 0.84 * sc, 0.24 * sc), None, boot);
+            // Заземлённая тень-подставка под бойцом
+            batch.push_prism(cx, base_y - 0.02 * sc, cz, 0.68 * sc, 0.72 * sc, 0.05 * sc, 6, [28, 32, 26]);
 
-            // Шинель / мундир в цвете страны
-            draw_cube(pt(0.0, 1.32 * sc + bob, 0.0), vec3(0.76 * sc, 1.04 * sc, 0.52 * sc), None, uniform);
+            let leg_l = stride * 0.28 * sc;
+            let leg_r = -stride * 0.28 * sc;
+            // Сапоги и голенища
+            batch.push_box(pt(-0.18 * sc, 0.28 * sc, leg_l).x, base_y + 0.28 * sc, pt(-0.18 * sc, 0.28 * sc, leg_l).z, 0.22 * sc, 0.56 * sc, 0.26 * sc, boot, 255);
+            batch.push_box(pt(0.18 * sc, 0.28 * sc, leg_r).x, base_y + 0.28 * sc, pt(0.18 * sc, 0.28 * sc, leg_r).z, 0.22 * sc, 0.56 * sc, 0.26 * sc, boot, 255);
+            // Полы шинели
+            let skirt_p = pt(0.0, 0.76 * sc + bob, 0.0);
+            batch.push_prism(skirt_p.x, skirt_p.y - 0.24 * sc, skirt_p.z, 0.36 * sc, 0.44 * sc, 0.48 * sc, 6, uniform_dark);
+            // Торс / мундир
+            let torso_p = pt(0.0, 1.32 * sc + bob, 0.0);
+            batch.push_box(torso_p.x, torso_p.y, torso_p.z, 0.74 * sc, 0.86 * sc, 0.46 * sc, uniform, 255);
+            // Ремень с пряжкой и портупея
+            let belt_p = pt(0.0, 1.02 * sc + bob, 0.0);
+            batch.push_box(belt_p.x, belt_p.y, belt_p.z, 0.78 * sc, 0.14 * sc, 0.50 * sc, leather, 255);
+            let bkl_p = pt(0.0, 1.02 * sc + bob, 0.26 * sc);
+            batch.push_box(bkl_p.x, bkl_p.y, bkl_p.z, 0.18 * sc, 0.14 * sc, 0.06 * sc, brass, 255);
+            // Плечи / погоны
+            let sh_l = pt(-0.42 * sc, 1.62 * sc + bob, 0.0);
+            let sh_r = pt(0.42 * sc, 1.62 * sc + bob, 0.0);
+            batch.push_box(sh_l.x, sh_l.y, sh_l.z, 0.20 * sc, 0.24 * sc, 0.34 * sc, uniform_hi, 255);
+            batch.push_box(sh_r.x, sh_r.y, sh_r.z, 0.20 * sc, 0.24 * sc, 0.34 * sc, uniform_hi, 255);
+            // Ранец за спиной с шинельной скаткой
+            let pk_p = pt(0.0, 1.34 * sc + bob, -0.34 * sc);
+            batch.push_box(pk_p.x, pk_p.y, pk_p.z, 0.52 * sc, 0.62 * sc, 0.26 * sc, pack_c, 255);
+            let rl_p = pt(0.0, 1.72 * sc + bob, -0.34 * sc);
+            batch.push_box(rl_p.x, rl_p.y, rl_p.z, 0.60 * sc, 0.18 * sc, 0.20 * sc, uniform_dark, 255);
+            // Голова и каска 1910 года с козырьком и навершием
+            let hd_p = pt(0.0, 2.02 * sc + bob, 0.02 * sc);
+            batch.push_prism(hd_p.x, hd_p.y - 0.22 * sc, hd_p.z, 0.23 * sc, 0.22 * sc, 0.44 * sc, 6, skin);
+            let hm_p = pt(0.0, 2.26 * sc + bob, 0.0);
+            batch.push_prism(hm_p.x, hm_p.y - 0.06 * sc, hm_p.z, 0.24 * sc, 0.33 * sc, 0.30 * sc, 6, uniform_dark);
+            let spk_p = pt(0.0, 2.52 * sc + bob, 0.0);
+            batch.push_prism(spk_p.x, spk_p.y, spk_p.z, 0.02 * sc, 0.07 * sc, 0.24 * sc, 4, brass);
 
-            // Голова и каска / пикельхаубе 1910 года
-            draw_cube(pt(0.0, 2.08 * sc + bob, 0.0), vec3(0.46 * sc, 0.46 * sc, 0.46 * sc), None, skin);
-            draw_cube(pt(0.0, 2.38 * sc + bob, 0.0), vec3(0.56 * sc, 0.22 * sc, 0.56 * sc), None, uniform_dark);
-
-            // Винтовка со штыком
+            // Винтовка со штыком (объёмный брус вместо тонкой линии)
             let (gun_start, gun_end) = if fighting {
-                (pt(0.32 * sc, 1.56 * sc + bob, 0.05 * sc), pt(0.24 * sc, 1.62 * sc + bob, 1.75 * sc))
+                (pt(0.34 * sc, 1.50 * sc + bob, -0.02 * sc), pt(0.24 * sc, 1.60 * sc + bob, 1.78 * sc))
             } else if moving {
-                (pt(0.36 * sc, 1.25 * sc + bob, -0.10 * sc), pt(0.28 * sc, 2.15 * sc + bob, 0.95 * sc))
+                (pt(0.38 * sc, 1.24 * sc + bob, -0.14 * sc), pt(0.30 * sc, 2.18 * sc + bob, 0.96 * sc))
             } else {
-                (pt(0.42 * sc, 0.85 * sc + bob, 0.15 * sc), pt(0.42 * sc, 2.48 * sc + bob, 0.25 * sc))
+                (pt(0.46 * sc, 0.72 * sc + bob, 0.16 * sc), pt(0.46 * sc, 2.48 * sc + bob, 0.24 * sc))
             };
-            draw_line_3d(gun_start, gun_end, Color::from_rgba(156, 102, 54, 255));
-            let bayo_end = gun_end + (gun_end - gun_start).normalize_or_zero() * (0.45 * sc);
-            draw_line_3d(gun_end, bayo_end, steel);
+            let gun_mid = gun_start.lerp(gun_end, 0.52);
+            batch.push_beam(gun_start, gun_mid, 0.055 * sc, wood);
+            batch.push_beam(gun_mid, gun_end, 0.036 * sc, [68, 72, 76]);
+            let bayo_end = gun_end + (gun_end - gun_start).normalize_or_zero() * (0.48 * sc);
+            batch.push_beam(gun_end, bayo_end, 0.025 * sc, steel);
 
             if fighting {
                 let fire_cycle = (anim_t * 5.2 + phase).fract();
                 if fire_cycle < 0.24 {
-                    draw_cube(bayo_end, vec3(0.42 * sc, 0.42 * sc, 0.42 * sc), None, Color::from_rgba(255, 224, 96, 255));
-                    draw_line_3d(bayo_end, pt(0.22 * sc, 1.58 * sc, 3.6 * sc), Color::from_rgba(255, 185, 65, 230));
+                    batch.push_box(bayo_end.x, bayo_end.y, bayo_end.z, 0.40 * sc, 0.40 * sc, 0.40 * sc, [255, 224, 96], 255);
+                    batch.push_beam(bayo_end, pt(0.22 * sc, 1.58 * sc, 3.6 * sc), 0.04 * sc, [255, 185, 65]);
                 }
                 if fire_cycle > 0.15 && fire_cycle < 0.82 {
                     let sp = (fire_cycle - 0.15) / 0.67;
-                    let sz = (0.28 + sp * 0.36) * sc;
-                    draw_cube(
-                        pt(0.22 * sc, (1.65 + sp * 1.1) * sc, (1.8 + sp * 0.7) * sc),
-                        vec3(sz, sz, sz),
-                        None,
-                        Color::from_rgba(210, 214, 220, ((1.0 - sp) * 165.0) as u8),
-                    );
+                    let sz = (0.28 + sp * 0.34) * sc;
+                    let sm_p = pt(0.22 * sc, (1.65 + sp * 1.1) * sc, (1.8 + sp * 0.7) * sc);
+                    smoke.push((sm_p.x, sm_p.y, sm_p.z, sz, ((1.0 - sp) * 155.0) as u8));
                 }
             }
         }
         BattalionKind::Cavalry => {
-            let horse = Color::from_rgba(128, 78, 44, 255);
-            let leg_f = stride * 0.35 * sc;
-            draw_cube(pt(-0.24 * sc, 0.45 * sc, 0.55 * sc + leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
-            draw_cube(pt(0.24 * sc, 0.45 * sc, 0.55 * sc - leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
-            draw_cube(pt(-0.24 * sc, 0.45 * sc, -0.55 * sc - leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
-            draw_cube(pt(0.24 * sc, 0.45 * sc, -0.55 * sc + leg_f), vec3(0.18 * sc, 0.90 * sc, 0.18 * sc), None, boot);
-            draw_cube(pt(0.0, 1.05 * sc + bob, 0.0), vec3(0.68 * sc, 0.62 * sc, 1.48 * sc), None, horse);
-            draw_cube(pt(0.0, 1.56 * sc + bob, 0.68 * sc), vec3(0.36 * sc, 0.62 * sc, 0.48 * sc), None, horse);
-            draw_cube(pt(0.0, 1.78 * sc + bob, -0.05 * sc), vec3(0.58 * sc, 0.86 * sc, 0.46 * sc), None, uniform);
-            draw_cube(pt(0.0, 2.42 * sc + bob, -0.05 * sc), vec3(0.42 * sc, 0.42 * sc, 0.42 * sc), None, skin);
-            draw_cube(pt(0.0, 2.68 * sc + bob, -0.05 * sc), vec3(0.50 * sc, 0.18 * sc, 0.50 * sc), None, uniform_dark);
-            draw_line_3d(
-                pt(0.35 * sc, 1.85 * sc + bob, 0.05 * sc),
-                pt(0.55 * sc, 2.75 * sc + bob, 0.65 * sc),
-                steel,
-            );
+            let horse = [124u8, 76, 44];
+            let horse_dark = [76u8, 46, 26];
+            let leg_f = stride * 0.36 * sc;
+
+            batch.push_prism(cx, base_y - 0.02 * sc, cz, 0.82 * sc, 0.86 * sc, 0.05 * sc, 6, [28, 32, 26]);
+            // Четыре ноги с копытами
+            for (lx, lz, off) in [
+                (-0.24 * sc, 0.56 * sc, leg_f),
+                (0.24 * sc, 0.56 * sc, -leg_f),
+                (-0.24 * sc, -0.56 * sc, -leg_f),
+                (0.24 * sc, -0.56 * sc, leg_f),
+            ] {
+                let p_leg = pt(lx, 0.44 * sc, lz + off);
+                batch.push_box(p_leg.x, p_leg.y, p_leg.z, 0.15 * sc, 0.78 * sc, 0.16 * sc, horse, 255);
+                let p_hf = pt(lx, 0.09 * sc, lz + off);
+                batch.push_box(p_hf.x, p_hf.y, p_hf.z, 0.18 * sc, 0.18 * sc, 0.20 * sc, boot, 255);
+            }
+            // Корпус лошади + чепрак в цвете страны
+            let body_p = pt(0.0, 1.04 * sc + bob, 0.0);
+            batch.push_box(body_p.x, body_p.y, body_p.z, 0.66 * sc, 0.62 * sc, 1.56 * sc, horse, 255);
+            let bl_p = pt(0.0, 1.12 * sc + bob, -0.04 * sc);
+            batch.push_box(bl_p.x, bl_p.y, bl_p.z, 0.74 * sc, 0.46 * sc, 0.72 * sc, uniform_dark, 255);
+            // Хвост
+            batch.push_beam(pt(0.0, 1.18 * sc + bob, -0.78 * sc), pt(0.0, 0.66 * sc + bob, -1.04 * sc), 0.09 * sc, horse_dark);
+            // Шея и голова лошади
+            batch.push_beam(pt(0.0, 1.24 * sc + bob, 0.56 * sc), pt(0.0, 1.88 * sc + bob, 0.92 * sc), 0.20 * sc, horse);
+            batch.push_beam(pt(0.0, 1.88 * sc + bob, 0.92 * sc), pt(0.0, 1.68 * sc + bob, 1.28 * sc), 0.14 * sc, horse_dark);
+            // Всадник
+            let rt_p = pt(0.0, 1.76 * sc + bob, -0.04 * sc);
+            batch.push_box(rt_p.x, rt_p.y, rt_p.z, 0.56 * sc, 0.78 * sc, 0.42 * sc, uniform, 255);
+            let rh_p = pt(0.0, 2.34 * sc + bob, -0.04 * sc);
+            batch.push_prism(rh_p.x, rh_p.y - 0.18 * sc, rh_p.z, 0.20 * sc, 0.19 * sc, 0.36 * sc, 6, skin);
+            let rhm_p = pt(0.0, 2.54 * sc + bob, -0.04 * sc);
+            batch.push_prism(rhm_p.x, rhm_p.y - 0.04 * sc, rhm_p.z, 0.20 * sc, 0.28 * sc, 0.24 * sc, 6, uniform_dark);
+            // Сабля
+            batch.push_beam(pt(0.36 * sc, 1.78 * sc + bob, 0.08 * sc), pt(0.56 * sc, 2.74 * sc + bob, 0.74 * sc), 0.04 * sc, steel);
         }
         BattalionKind::Artillery => {
-            let gun_col = Color::from_rgba(92, 108, 84, 255);
-            let wheel_col = Color::from_rgba(148, 108, 56, 255);
-            draw_cube(pt(-0.56 * sc, 0.42 * sc, 0.0), vec3(0.18 * sc, 0.84 * sc, 0.84 * sc), None, wheel_col);
-            draw_cube(pt(0.56 * sc, 0.42 * sc, 0.0), vec3(0.18 * sc, 0.84 * sc, 0.84 * sc), None, wheel_col);
-            draw_cube(pt(0.0, 0.48 * sc, -0.25 * sc), vec3(0.86 * sc, 0.36 * sc, 0.95 * sc), None, gun_col);
-            let muzzle = pt(0.0, 0.92 * sc, 1.35 * sc);
-            draw_line_3d(pt(0.0, 0.68 * sc, -0.25 * sc), muzzle, steel);
-            draw_cube(pt(-0.86 * sc, 0.82 * sc, -0.20 * sc), vec3(0.48 * sc, 1.10 * sc, 0.40 * sc), None, uniform);
-            draw_cube(pt(-0.86 * sc, 1.56 * sc, -0.20 * sc), vec3(0.36 * sc, 0.36 * sc, 0.36 * sc), None, skin);
+            let gun_col = [88u8, 102, 78];
+            let gun_dark = [58u8, 68, 52];
+            let wheel_col = [132u8, 92, 48];
+
+            batch.push_prism(cx, base_y - 0.02 * sc, cz, 0.96 * sc, 1.00 * sc, 0.05 * sc, 6, [28, 32, 26]);
+            // Два больших колеса с ободами
+            for sx_off in [-0.56 * sc, 0.56 * sc] {
+                let wp = pt(sx_off, 0.46 * sc, 0.04 * sc);
+                batch.push_box(wp.x, wp.y, wp.z, 0.16 * sc, 0.86 * sc, 0.86 * sc, wheel_col, 255);
+                let hb = pt(sx_off * 1.12, 0.46 * sc, 0.04 * sc);
+                batch.push_box(hb.x, hb.y, hb.z, 0.12 * sc, 0.26 * sc, 0.26 * sc, steel, 255);
+            }
+            // Станина и щит орудия
+            let cr_p = pt(0.0, 0.42 * sc, -0.36 * sc);
+            batch.push_box(cr_p.x, cr_p.y, cr_p.z, 0.56 * sc, 0.28 * sc, 1.12 * sc, gun_col, 255);
+            let sh_p = pt(0.0, 0.86 * sc, 0.20 * sc);
+            batch.push_box(sh_p.x, sh_p.y, sh_p.z, 1.08 * sc, 0.72 * sc, 0.16 * sc, gun_dark, 255);
+            // Ствол
+            let muzzle = pt(0.0, 0.98 * sc, 1.54 * sc);
+            batch.push_beam(pt(0.0, 0.76 * sc, -0.18 * sc), muzzle, 0.095 * sc, steel);
+            // Ящик снарядов
+            let am_p = pt(0.76 * sc, 0.28 * sc, -0.44 * sc);
+            batch.push_box(am_p.x, am_p.y, am_p.z, 0.52 * sc, 0.44 * sc, 0.42 * sc, wood, 255);
+            // Артиллерист
+            let ld_p = pt(-0.84 * sc, 0.78 * sc, -0.26 * sc);
+            batch.push_box(ld_p.x, ld_p.y, ld_p.z, 0.50 * sc, 1.02 * sc, 0.40 * sc, uniform, 255);
+            let lh_p = pt(-0.84 * sc, 1.48 * sc, -0.26 * sc);
+            batch.push_prism(lh_p.x, lh_p.y - 0.16 * sc, lh_p.z, 0.18 * sc, 0.17 * sc, 0.34 * sc, 6, skin);
+            let lhm_p = pt(-0.84 * sc, 1.68 * sc, -0.26 * sc);
+            batch.push_prism(lhm_p.x, lhm_p.y - 0.04 * sc, lhm_p.z, 0.18 * sc, 0.25 * sc, 0.20 * sc, 6, uniform_dark);
 
             if fighting {
                 let fire_cycle = (anim_t * 3.1 + phase).fract();
                 if fire_cycle < 0.24 {
-                    draw_cube(muzzle, vec3(0.58 * sc, 0.58 * sc, 0.58 * sc), None, Color::from_rgba(255, 200, 72, 255));
+                    batch.push_box(muzzle.x, muzzle.y, muzzle.z, 0.56 * sc, 0.56 * sc, 0.56 * sc, [255, 200, 72], 255);
                 }
                 if fire_cycle > 0.12 && fire_cycle < 0.86 {
                     let sp = (fire_cycle - 0.12) / 0.74;
-                    let sz = (0.36 + sp * 0.48) * sc;
-                    draw_cube(
-                        pt(0.0, (1.0 + sp * 1.4) * sc, (1.45 + sp * 0.9) * sc),
-                        vec3(sz, sz, sz),
-                        None,
-                        Color::from_rgba(205, 208, 214, ((1.0 - sp) * 180.0) as u8),
-                    );
+                    let sz = (0.34 + sp * 0.46) * sc;
+                    let sm_p = pt(0.0, (1.0 + sp * 1.4) * sc, (1.45 + sp * 0.9) * sc);
+                    smoke.push((sm_p.x, sm_p.y, sm_p.z, sz, ((1.0 - sp) * 175.0) as u8));
                 }
             }
         }
         BattalionKind::ArmoredCar => {
-            let hull = Color::from_rgba(
+            let hull = [
                 ((color[0] as u16 + 110) / 2) as u8,
                 ((color[1] as u16 + 118) / 2) as u8,
                 ((color[2] as u16 + 126) / 2) as u8,
-                255,
-            );
-            draw_cube(pt(-0.52 * sc, 0.30 * sc, 0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
-            draw_cube(pt(0.52 * sc, 0.30 * sc, 0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
-            draw_cube(pt(-0.52 * sc, 0.30 * sc, -0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
-            draw_cube(pt(0.52 * sc, 0.30 * sc, -0.55 * sc), vec3(0.22 * sc, 0.56 * sc, 0.56 * sc), None, boot);
-            draw_cube(pt(0.0, 0.68 * sc + bob * 0.5, 0.0), vec3(0.96 * sc, 0.62 * sc, 1.65 * sc), None, hull);
-            draw_cube(pt(0.0, 1.12 * sc + bob * 0.5, -0.05 * sc), vec3(0.64 * sc, 0.38 * sc, 0.64 * sc), None, uniform_dark);
-            let gun_tip = pt(0.0, 1.18 * sc + bob * 0.5, 1.25 * sc);
-            draw_line_3d(pt(0.0, 1.18 * sc + bob * 0.5, 0.15 * sc), gun_tip, steel);
+            ];
+            batch.push_prism(cx, base_y - 0.02 * sc, cz, 1.00 * sc, 1.04 * sc, 0.05 * sc, 6, [28, 32, 26]);
+            for (wx, wz) in [(-0.56 * sc, 0.56 * sc), (0.56 * sc, 0.56 * sc), (-0.56 * sc, -0.56 * sc), (0.56 * sc, -0.56 * sc)] {
+                let wp = pt(wx, 0.30 * sc, wz);
+                batch.push_box(wp.x, wp.y, wp.z, 0.22 * sc, 0.56 * sc, 0.56 * sc, boot, 255);
+            }
+            let h_p = pt(0.0, 0.68 * sc + bob * 0.4, 0.0);
+            batch.push_box(h_p.x, h_p.y, h_p.z, 0.98 * sc, 0.58 * sc, 1.72 * sc, hull, 255);
+            let hood_p = pt(0.0, 0.64 * sc + bob * 0.4, 0.72 * sc);
+            batch.push_box(hood_p.x, hood_p.y, hood_p.z, 0.76 * sc, 0.48 * sc, 0.52 * sc, uniform_dark, 255);
+            let tur_p = pt(0.0, 0.96 * sc + bob * 0.4, -0.10 * sc);
+            batch.push_prism(tur_p.x, tur_p.y, tur_p.z, 0.30 * sc, 0.40 * sc, 0.42 * sc, 8, uniform_dark);
+            let gun_tip = pt(0.0, 1.22 * sc + bob * 0.4, 1.38 * sc);
+            batch.push_beam(pt(0.0, 1.20 * sc + bob * 0.4, 0.14 * sc), gun_tip, 0.06 * sc, steel);
             if fighting && (anim_t * 7.0 + phase).fract() < 0.3 {
-                draw_cube(gun_tip, vec3(0.38 * sc, 0.38 * sc, 0.38 * sc), None, Color::from_rgba(255, 224, 96, 255));
+                batch.push_box(gun_tip.x, gun_tip.y, gun_tip.z, 0.38 * sc, 0.38 * sc, 0.38 * sc, [255, 224, 96], 255);
             }
         }
     }
@@ -1333,73 +1402,293 @@ fn draw_hoi4_pill(x: f32, y: f32, w: f32, h: f32, icon_kind: u8, val: &str, val_
 }
 
 fn draw_leader_portrait(x: f32, y: f32, w: f32, h: f32, country_col: [u8; 3], tag: &str) {
-    draw_rectangle(x, y, w, h, Color::from_rgba(24, 28, 36, 255));
-    // Фон-драпировка в приглушённых тонах державы
-    draw_rectangle(
-        x + 2.0,
-        y + 2.0,
-        w - 4.0,
-        h - 4.0,
-        Color::from_rgba(
-            (country_col[0] as f32 * 0.25) as u8 + 16,
-            (country_col[1] as f32 * 0.25) as u8 + 16,
-            (country_col[2] as f32 * 0.25) as u8 + 20,
-            255,
-        ),
-    );
+    // Тёплый портретный фон с мягкой драпировкой в приглушённых тонах державы
+    draw_rectangle(x, y, w, h, Color::from_rgba(18, 20, 24, 255));
+    let bg_r = ((country_col[0] as f32 * 0.28) + 22.0).min(255.0) as u8;
+    let bg_g = ((country_col[1] as f32 * 0.28) + 20.0).min(255.0) as u8;
+    let bg_b = ((country_col[2] as f32 * 0.28) + 22.0).min(255.0) as u8;
+    draw_rectangle(x + 2.0, y + 2.0, w - 4.0, h - 4.0, Color::from_rgba(bg_r, bg_g, bg_b, 255));
+    // Вертикальные складки драпировки
+    for i in 0..4 {
+        let px = x + w * (0.14 + i as f32 * 0.24);
+        draw_rectangle(px, y + 2.0, w * 0.10, h - 4.0, Color::from_rgba(0, 0, 0, 26));
+    }
+    // Мягкий верхний свет / ореол за головой
     let cx = x + w * 0.5;
-    let is_republic = matches!(tag, "ФРА" | "FRA" | "США" | "USA" | "БРА" | "BRA" | "АРГ" | "ARG" | "МЕК" | "MEX");
+    draw_circle(cx, y + h * 0.36, w * 0.42, Color::from_rgba(255, 240, 200, 22));
+
+    let is_republic = matches!(tag, "ФРА" | "FRA" | "США" | "USA" | "БРА" | "BRA" | "АРГ" | "ARG" | "МЕК" | "MEX" | "КУБ" | "CUB" | "ГАИ" | "HAI" | "ДОМ" | "DOM" | "ГВА" | "GUA" | "САЛ" | "SAL" | "ГОН" | "HON" | "НИК" | "NIC" | "КОС" | "COS" | "ПАН" | "PAN");
+    let is_elder = matches!(tag, "АВВ" | "АВГ" | "AUH");
+    let is_ottoman = matches!(tag, "ОСМ" | "OTT");
+    let is_kaiser = matches!(tag, "ГЕР" | "GER");
+    let is_tsar_king = matches!(tag, "РУС" | "RUS" | "БРИ" | "ВБР" | "GBR");
+    let is_asian = matches!(tag, "ЯПО" | "JAP" | "ЦИН" | "КИТ" | "CHI" | "СИА" | "SIA");
+
     let coat = if is_republic {
-        Color::from_rgba(32, 36, 44, 255)
+        Color::from_rgba(30, 34, 42, 255)
+    } else if is_elder {
+        Color::from_rgba(218, 220, 212, 255) // Белый парадный мундир Габсбургов
+    } else if is_kaiser {
+        Color::from_rgba(52, 62, 68, 255)
     } else {
         Color::from_rgba(
-            (country_col[0] as f32 * 0.45) as u8 + 18,
-            (country_col[1] as f32 * 0.45) as u8 + 18,
-            (country_col[2] as f32 * 0.45) as u8 + 18,
+            (country_col[0] as f32 * 0.42) as u8 + 18,
+            (country_col[1] as f32 * 0.42) as u8 + 18,
+            (country_col[2] as f32 * 0.42) as u8 + 20,
             255,
         )
     };
-    // Плечи / мундир
-    draw_rectangle(x + w * 0.12, y + h * 0.62, w * 0.76, h * 0.36, coat);
-    // Золотые эполеты и орденская лента для монархов, галстук/манишка для республик
+    let coat_shade = Color::from_rgba(
+        (coat.r * 255.0 * 0.72) as u8,
+        (coat.g * 255.0 * 0.72) as u8,
+        (coat.b * 255.0 * 0.72) as u8,
+        255,
+    );
+
+    // Округлые плечи и мундир
+    draw_circle(cx - w * 0.24, y + h * 0.76, w * 0.22, coat);
+    draw_circle(cx + w * 0.24, y + h * 0.76, w * 0.22, coat);
+    draw_rectangle(x + w * 0.06, y + h * 0.74, w * 0.88, h * 0.24, coat);
+    // Тени по краям плеч
+    draw_rectangle(x + w * 0.06, y + h * 0.76, w * 0.14, h * 0.22, coat_shade);
+    draw_rectangle(x + w * 0.80, y + h * 0.76, w * 0.14, h * 0.22, coat_shade);
+
     if !is_republic {
-        draw_rectangle(x + w * 0.12, y + h * 0.62, w * 0.22, h * 0.08, GOLD);
-        draw_rectangle(x + w * 0.66, y + h * 0.62, w * 0.22, h * 0.08, GOLD);
-        draw_line(
-            x + w * 0.24,
-            y + h * 0.66,
-            x + w * 0.72,
-            y + h * 0.96,
-            (w * 0.09).max(3.0),
-            Color::from_rgba(country_col[0], country_col[1], country_col[2], 225),
-        );
-        draw_circle(x + w * 0.34, y + h * 0.80, w * 0.06, GOLD);
-        draw_circle(x + w * 0.46, y + h * 0.82, w * 0.05, Color::from_rgba(220, 230, 240, 255));
+        // Высокий парадный воротник с золотым шитьём
+        draw_rectangle(cx - w * 0.14, y + h * 0.57, w * 0.28, h * 0.10, coat_shade);
+        draw_rectangle_lines(cx - w * 0.14, y + h * 0.57, w * 0.28, h * 0.10, 1.3, GOLD);
+        // Объёмные эполеты с бахромой
+        draw_rectangle(x + w * 0.07, y + h * 0.62, w * 0.24, h * 0.065, GOLD);
+        draw_rectangle(x + w * 0.69, y + h * 0.62, w * 0.24, h * 0.065, GOLD);
+        draw_line(x + w * 0.08, y + h * 0.65, x + w * 0.30, y + h * 0.65, 1.2, Color::from_rgba(148, 114, 38, 255));
+        draw_line(x + w * 0.70, y + h * 0.65, x + w * 0.92, y + h * 0.65, 1.2, Color::from_rgba(148, 114, 38, 255));
+        // Орденская лента через плечо
+        let sash = if is_elder {
+            Color::from_rgba(176, 42, 42, 232)
+        } else {
+            Color::from_rgba(country_col[0], country_col[1], country_col[2], 235)
+        };
+        draw_line(x + w * 0.22, y + h * 0.67, x + w * 0.74, y + h * 0.97, (w * 0.11).max(3.5), sash);
+        // Ордена и звёзды
+        draw_circle(x + w * 0.30, y + h * 0.79, w * 0.055, GOLD);
+        draw_circle(x + w * 0.30, y + h * 0.79, w * 0.025, Color::from_rgba(186, 44, 44, 255));
+        draw_circle(x + w * 0.43, y + h * 0.81, w * 0.048, Color::from_rgba(226, 234, 244, 255));
+        draw_circle(x + w * 0.43, y + h * 0.81, w * 0.020, GOLD);
+        // Золотые пуговицы по центру
+        for bi in 0..3 {
+            draw_circle(cx, y + h * (0.72 + bi as f32 * 0.085), (w * 0.020).max(1.2), GOLD);
+        }
     } else {
+        // Пиджак, белая рубашка и галстук
         draw_triangle(
-            vec2(cx - w * 0.12, y + h * 0.62),
-            vec2(cx + w * 0.12, y + h * 0.62),
-            vec2(cx, y + h * 0.86),
-            Color::from_rgba(232, 236, 242, 255),
+            vec2(cx - w * 0.16, y + h * 0.60),
+            vec2(cx + w * 0.16, y + h * 0.60),
+            vec2(cx, y + h * 0.89),
+            Color::from_rgba(232, 234, 240, 255),
         );
-        draw_line(cx, y + h * 0.64, cx, y + h * 0.84, (w * 0.05).max(2.0), Color::from_rgba(145, 42, 42, 255));
+        draw_line(cx - w * 0.18, y + h * 0.61, cx, y + h * 0.89, 2.2, coat_shade);
+        draw_line(cx + w * 0.18, y + h * 0.61, cx, y + h * 0.89, 2.2, coat_shade);
+        draw_triangle(
+            vec2(cx - w * 0.045, y + h * 0.62),
+            vec2(cx + w * 0.045, y + h * 0.62),
+            vec2(cx, y + h * 0.85),
+            Color::from_rgba(148, 38, 42, 255),
+        );
     }
-    // Шея и лицо
-    let skin = Color::from_rgba(228, 192, 158, 255);
-    draw_rectangle(cx - w * 0.09, y + h * 0.54, w * 0.18, h * 0.10, skin);
-    draw_circle(cx, y + h * 0.40, w * 0.22, skin);
-    // Причёска / волосы и усы-борода эпохи 1910 года
-    let hair = Color::from_rgba(72, 54, 42, 255);
-    draw_rectangle(cx - w * 0.22, y + h * 0.18, w * 0.44, h * 0.12, hair);
-    // Глаза
-    draw_circle(cx - w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
-    draw_circle(cx + w * 0.08, y + h * 0.38, w * 0.025, Color::from_rgba(28, 32, 38, 255));
-    // Усы (почти у всех лидеров 1910 года!)
-    draw_rectangle(cx - w * 0.11, y + h * 0.45, w * 0.22, h * 0.04, hair);
-    if matches!(tag, "РУС" | "RUS" | "БРИ" | "ВБР" | "GBR" | "АВВ" | "АВГ" | "AUH" | "ОСМ" | "OTT") {
-        draw_rectangle(cx - w * 0.10, y + h * 0.49, w * 0.20, h * 0.07, hair);
+
+    // Шея и тень под подбородком
+    let skin = Color::from_rgba(226, 188, 152, 255);
+    let skin_shade = Color::from_rgba(188, 146, 114, 255);
+    let skin_hi = Color::from_rgba(242, 210, 178, 255);
+    draw_rectangle(cx - w * 0.095, y + h * 0.51, w * 0.19, h * 0.11, skin_shade);
+    draw_rectangle(cx - w * 0.08, y + h * 0.53, w * 0.16, h * 0.06, skin);
+
+    // Уши
+    draw_circle(cx - w * 0.205, y + h * 0.39, w * 0.042, skin_shade);
+    draw_circle(cx + w * 0.205, y + h * 0.39, w * 0.042, skin_shade);
+
+    // Скульптурная голова (овал + подбородок + светотень лба)
+    draw_circle(cx, y + h * 0.36, w * 0.205, skin);
+    draw_rectangle(cx - w * 0.185, y + h * 0.36, w * 0.37, h * 0.11, skin);
+    draw_circle(cx, y + h * 0.46, w * 0.155, skin);
+    // Светотень на правой щеке и блик на лбу
+    draw_circle(cx - w * 0.04, y + h * 0.28, w * 0.10, Color::from_rgba(255, 232, 206, 48));
+    draw_rectangle(cx + w * 0.08, y + h * 0.32, w * 0.10, h * 0.16, Color::from_rgba(148, 106, 76, 40));
+
+    // Волосы и цвет растительности по типажу лидера 1910
+    let hair = if is_elder {
+        Color::from_rgba(218, 216, 208, 255) // Седые бакенбарды Франца Иосифа
+    } else if is_kaiser {
+        Color::from_rgba(104, 82, 58, 255)
+    } else if is_asian || is_ottoman {
+        Color::from_rgba(38, 34, 32, 255)
+    } else {
+        Color::from_rgba(78, 56, 40, 255)
+    };
+    let hair_dark = Color::from_rgba(
+        (hair.r * 255.0 * 0.72) as u8,
+        (hair.g * 255.0 * 0.72) as u8,
+        (hair.b * 255.0 * 0.72) as u8,
+        255,
+    );
+
+    if is_ottoman {
+        // Красная османская феска
+        draw_rectangle(cx - w * 0.18, y + h * 0.12, w * 0.36, h * 0.15, Color::from_rgba(168, 36, 40, 255));
+        draw_line(cx + w * 0.14, y + h * 0.13, cx + w * 0.20, y + h * 0.27, 2.0, Color::from_rgba(24, 24, 28, 255));
+    } else {
+        // Причёска с боковым пробором
+        draw_circle(cx, y + h * 0.25, w * 0.215, hair);
+        draw_rectangle(cx - w * 0.215, y + h * 0.22, w * 0.43, h * 0.08, hair);
+        draw_line(cx - w * 0.06, y + h * 0.18, cx + w * 0.14, y + h * 0.24, 1.3, hair_dark);
+        // Виски
+        draw_rectangle(cx - w * 0.21, y + h * 0.27, w * 0.045, h * 0.11, hair_dark);
+        draw_rectangle(cx + w * 0.165, y + h * 0.27, w * 0.045, h * 0.11, hair_dark);
     }
-    draw_rectangle_lines(x, y, w, h, 1.8, GOLD);
+
+    // Брови
+    draw_line(cx - w * 0.13, y + h * 0.335, cx - w * 0.035, y + h * 0.342, (w * 0.024).max(1.2), hair_dark);
+    draw_line(cx + w * 0.035, y + h * 0.342, cx + w * 0.13, y + h * 0.335, (w * 0.024).max(1.2), hair_dark);
+
+    // Глаза (белок + тёмная радужка)
+    for ex in [cx - w * 0.08, cx + w * 0.08] {
+        draw_rectangle(ex - w * 0.036, y + h * 0.362, w * 0.072, h * 0.026, Color::from_rgba(238, 236, 230, 255));
+        draw_circle(ex, y + h * 0.375, (w * 0.022).max(1.2), Color::from_rgba(32, 38, 44, 255));
+    }
+
+    // Нос (тень + блик)
+    draw_line(cx + w * 0.008, y + h * 0.355, cx + w * 0.018, y + h * 0.432, 1.4, skin_shade);
+    draw_line(cx - w * 0.006, y + h * 0.358, cx - w * 0.004, y + h * 0.425, 1.0, skin_hi);
+    draw_line(cx - w * 0.028, y + h * 0.434, cx + w * 0.028, y + h * 0.434, 1.2, skin_shade);
+
+    // Губы / рот
+    draw_line(cx - w * 0.06, y + h * 0.478, cx + w * 0.06, y + h * 0.478, 1.3, Color::from_rgba(148, 92, 82, 230));
+
+    // Характерная растительность эпохи 1910 года
+    if is_elder {
+        // Пышные бакенбарды и усы Франца Иосифа
+        draw_circle(cx - w * 0.145, y + h * 0.46, w * 0.075, hair);
+        draw_circle(cx + w * 0.145, y + h * 0.46, w * 0.075, hair);
+        draw_rectangle(cx - w * 0.13, y + h * 0.445, w * 0.26, h * 0.036, hair);
+        draw_line(cx - w * 0.12, y + h * 0.458, cx - w * 0.17, y + h * 0.488, 2.2, hair_dark);
+        draw_line(cx + w * 0.12, y + h * 0.458, cx + w * 0.17, y + h * 0.488, 2.2, hair_dark);
+    } else if is_kaiser {
+        // Лихо закрученные вверх усы Вильгельма II
+        draw_rectangle(cx - w * 0.09, y + h * 0.446, w * 0.18, h * 0.026, hair);
+        draw_line(cx - w * 0.07, y + h * 0.456, cx - w * 0.15, y + h * 0.415, 2.0, hair_dark);
+        draw_line(cx + w * 0.07, y + h * 0.456, cx + w * 0.15, y + h * 0.415, 2.0, hair_dark);
+    } else if is_tsar_king {
+        // Усы и аккуратная бородка (Николай II / Георг V)
+        draw_rectangle(cx - w * 0.10, y + h * 0.446, w * 0.20, h * 0.028, hair);
+        draw_triangle(
+            vec2(cx - w * 0.10, y + h * 0.48),
+            vec2(cx + w * 0.10, y + h * 0.48),
+            vec2(cx, y + h * 0.565),
+            hair,
+        );
+    } else if is_ottoman {
+        draw_rectangle(cx - w * 0.10, y + h * 0.446, w * 0.20, h * 0.032, hair);
+        draw_rectangle(cx - w * 0.08, y + h * 0.485, w * 0.16, h * 0.06, hair_dark);
+    } else {
+        // Классические усы 1910 года
+        draw_rectangle(cx - w * 0.095, y + h * 0.446, w * 0.19, h * 0.026, hair);
+    }
+
+    // Двойная бронзовая рамка HoI4
+    draw_rectangle_lines(x, y, w, h, 2.0, Color::from_rgba(168, 140, 78, 245));
+    draw_rectangle_lines(x + 2.5, y + 2.5, w - 5.0, h - 5.0, 1.0, Color::from_rgba(52, 46, 36, 220));
+}
+
+fn draw_conscription_icon(law: ConscriptionLaw, cx: f32, cy: f32, sz: f32, active: bool) {
+    let fg = if active { GOLD } else { Color::from_rgba(202, 212, 198, 240) };
+    match law {
+        ConscriptionLaw::Volunteer => {
+            // Одиночный доброволец (фуражка / силуэт)
+            draw_circle(cx, cy - sz * 0.16, sz * 0.16, fg);
+            draw_rectangle(cx - sz * 0.24, cy + sz * 0.04, sz * 0.48, sz * 0.30, Color::from_rgba(78, 152, 92, 255));
+            draw_line(cx - sz * 0.20, cy - sz * 0.26, cx + sz * 0.20, cy - sz * 0.26, 1.8, fg);
+        }
+        ConscriptionLaw::Limited => {
+            // Каска + одна шевронная полоска
+            draw_bat_icon(BattalionKind::Infantry, cx, cy - sz * 0.08, sz * 0.78);
+            draw_line(cx - sz * 0.22, cy + sz * 0.28, cx, cy + sz * 0.38, 1.8, fg);
+            draw_line(cx, cy + sz * 0.38, cx + sz * 0.22, cy + sz * 0.28, 1.8, fg);
+        }
+        ConscriptionLaw::Extensive => {
+            // Две каски рядом — массовый призыв
+            draw_bat_icon(BattalionKind::Infantry, cx - sz * 0.18, cy, sz * 0.64);
+            draw_bat_icon(BattalionKind::Infantry, cx + sz * 0.18, cy - sz * 0.05, sz * 0.64);
+        }
+        ConscriptionLaw::ServiceByReq => {
+            // Всеобщая мобилизация (красное знамя + звезда)
+            draw_rectangle(cx - sz * 0.34, cy - sz * 0.34, sz * 0.68, sz * 0.68, Color::from_rgba(148, 42, 40, 235));
+            draw_rectangle_lines(cx - sz * 0.34, cy - sz * 0.34, sz * 0.68, sz * 0.68, 1.4, fg);
+            draw_triangle(vec2(cx, cy - sz * 0.22), vec2(cx - sz * 0.18, cy + sz * 0.14), vec2(cx + sz * 0.18, cy + sz * 0.14), fg);
+            draw_triangle(vec2(cx, cy + sz * 0.20), vec2(cx - sz * 0.20, cy - sz * 0.08), vec2(cx + sz * 0.20, cy - sz * 0.08), fg);
+        }
+    }
+}
+
+fn draw_economy_icon(law: EconomyLaw, cx: f32, cy: f32, sz: f32, active: bool) {
+    let fg = if active { GOLD } else { Color::from_rgba(226, 208, 166, 240) };
+    match law {
+        EconomyLaw::Civilian => {
+            // Гражданский дом / мирная экономика
+            let wall = Color::from_rgba(214, 188, 146, 255);
+            let roof = Color::from_rgba(168, 86, 58, 255);
+            draw_rectangle(cx - sz * 0.28, cy - sz * 0.02, sz * 0.56, sz * 0.38, wall);
+            draw_triangle(vec2(cx - sz * 0.36, cy), vec2(cx + sz * 0.36, cy), vec2(cx, cy - sz * 0.34), roof);
+            draw_rectangle(cx - sz * 0.08, cy + sz * 0.14, sz * 0.16, sz * 0.22, Color::from_rgba(62, 48, 38, 255));
+        }
+        EconomyLaw::EarlyMob => {
+            // Шестерёнка ранней мобилизации
+            for k in 0..6 {
+                let a = k as f32 * std::f32::consts::TAU / 6.0;
+                draw_circle(cx + a.cos() * sz * 0.26, cy + a.sin() * sz * 0.26, sz * 0.10, fg);
+            }
+            draw_circle(cx, cy, sz * 0.23, fg);
+            draw_circle(cx, cy, sz * 0.10, Color::from_rgba(28, 32, 28, 255));
+        }
+        EconomyLaw::PartialMob => {
+            // Завод + щит
+            draw_build_icon(BuildKind::CivFactory, cx - sz * 0.06, cy, sz * 0.78);
+            draw_shield_mini_icon(cx + sz * 0.22, cy + sz * 0.16, sz * 0.48, Color::from_rgba(104, 198, 118, 255));
+        }
+        EconomyLaw::WarEconomy => {
+            // Военный завод + красная/золотая молния производства
+            draw_build_icon(BuildKind::MilFactory, cx, cy, sz * 0.84);
+            draw_circle_lines(cx, cy, sz * 0.38, 1.5, Color::from_rgba(240, 116, 62, 240));
+        }
+    }
+}
+
+fn draw_trade_icon(law: TradeLaw, cx: f32, cy: f32, sz: f32, active: bool) {
+    let fg = if active { GOLD } else { Color::from_rgba(156, 214, 238, 240) };
+    match law {
+        TradeLaw::FreeTrade => {
+            // Свободная торговля: глобус + меридианы
+            draw_circle_lines(cx, cy, sz * 0.32, 1.5, fg);
+            draw_line(cx - sz * 0.32, cy, cx + sz * 0.32, cy, 1.2, fg);
+            draw_line(cx, cy - sz * 0.32, cx, cy + sz * 0.32, 1.2, fg);
+            draw_circle_lines(cx, cy, sz * 0.16, 1.0, fg);
+        }
+        TradeLaw::ExportFocus => {
+            // Экспортный фокус: ящик + стрелка наружу
+            draw_rectangle(cx - sz * 0.30, cy - sz * 0.16, sz * 0.44, sz * 0.44, Color::from_rgba(176, 134, 76, 255));
+            draw_line(cx - sz * 0.08, cy + sz * 0.06, cx + sz * 0.32, cy - sz * 0.24, 2.0, fg);
+            draw_triangle(vec2(cx + sz * 0.36, cy - sz * 0.28), vec2(cx + sz * 0.18, cy - sz * 0.28), vec2(cx + sz * 0.34, cy - sz * 0.10), fg);
+        }
+        TradeLaw::LimitedExports => {
+            // Ограниченный экспорт: ящик + полоса контроля
+            draw_rectangle(cx - sz * 0.28, cy - sz * 0.20, sz * 0.56, sz * 0.48, Color::from_rgba(148, 118, 72, 255));
+            draw_rectangle(cx - sz * 0.28, cy - sz * 0.04, sz * 0.56, sz * 0.10, Color::from_rgba(222, 178, 78, 255));
+            draw_rectangle_lines(cx - sz * 0.28, cy - sz * 0.20, sz * 0.56, sz * 0.48, 1.2, fg);
+        }
+        TradeLaw::ClosedEconomy => {
+            // Закрытая экономика: замок
+            draw_lock_icon(cx, cy + sz * 0.04, sz * 0.80, Color::from_rgba(228, 108, 92, 255));
+        }
+    }
 }
 
 fn draw_ship_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &ShipTemplate) {
@@ -1945,14 +2234,19 @@ impl GameState {
     }
 
     fn sync_build_overlay(&mut self) {
-        let sig: Vec<(usize, BuildKind)> = self.sim.countries[self.player]
-            .build_queue
+        let show_hatch = self.started && self.active_tab == 1;
+        let queue: &[BuildOrder] = if show_hatch {
+            &self.sim.countries[self.player].build_queue
+        } else {
+            &[]
+        };
+        let sig: Vec<(usize, BuildKind)> = queue
             .iter()
             .map(|o| (o.province, o.kind))
             .collect();
         if sig != self.last_build_sig {
             self.atlas.update_build_overlay(
-                &self.sim.countries[self.player].build_queue,
+                queue,
                 &self.sim.provinces,
                 &self.sim.countries,
                 &self.sim.alliances,
@@ -2558,11 +2852,7 @@ impl GameState {
         let cam3d = self.camera_3d();
         let (min_zoom, _) = self.zoom_bounds();
         let rel_z = (self.zoom / min_zoom.max(0.1)).max(1.0);
-        // Небольшой гистерезис не даёт режимам карты переключаться туда-сюда
-        // при дрожании zoom около порога (особенно заметно на сенсорном управлении).
-        let was_prov = self.atlas.is_prov_mode();
-        let prov_threshold = if was_prov { 1.30 } else { 1.40 };
-        let use_prov = rel_z >= prov_threshold || (self.started && self.active_tab == 1);
+        let use_prov = rel_z >= 1.35 || (self.started && self.active_tab == 1);
 
         let vis_w = (screen_width() / self.zoom) * 0.88 + 32.0;
         let vis_h = (screen_height() / self.zoom) * 1.45 + 32.0;
@@ -2705,6 +2995,7 @@ impl GameState {
                 self.bld_batch.push_box(sx, sy, sz, puff, puff * 0.80, puff, [208, 212, 218], alpha);
             }
             self.bld_batch.flush();
+            self.smoke_buf.clear();
         }
 
         // 2. 3D-дивизии на поверхности рельефа (появляются на ближнем зуме и остаются на макс. зуме)
@@ -2729,6 +3020,8 @@ impl GameState {
                         let off_x = (fi as f32 - (fig_cnt as f32 - 1.0) * 0.5) * 1.45 * u_sc;
                         let off_z = if fi == 1 { -0.45 * u_sc } else { 0.35 * u_sc };
                         draw_unit_3d(
+                            &mut self.bld_batch,
+                            &mut self.smoke_buf,
                             wx + off_x,
                             base_y,
                             pg.py + off_z,
@@ -2776,6 +3069,8 @@ impl GameState {
                     }
                     let base_y = self.atlas.sample_height(wx, mz) + 0.06;
                     draw_unit_3d(
+                        &mut self.bld_batch,
+                        &mut self.smoke_buf,
                         wx,
                         base_y,
                         mz,
@@ -2789,6 +3084,14 @@ impl GameState {
                         (di * 17) as f32,
                     );
                 }
+            }
+            self.bld_batch.flush();
+            if !self.smoke_buf.is_empty() {
+                for &(sx, sy, sz, puff, alpha) in &self.smoke_buf {
+                    self.bld_batch.push_box(sx, sy, sz, puff, puff * 0.80, puff, [208, 212, 218], alpha);
+                }
+                self.bld_batch.flush();
+                self.smoke_buf.clear();
             }
         }
 
@@ -3380,14 +3683,6 @@ impl GameState {
             let fsz = (8.8 + (rel_z - 1.85) * 0.65).clamp(8.8, 12.2) * s;
             let w_scale = fsz * 0.10;
             self.placed_labels.clear();
-
-            // Пространственная сетка для проверки пересечений подписей.
-            // Раньше каждая новая подпись сравнивалась со ВСЕМИ уже размещёнными
-            // (O(n²)); теперь проверяем только подписи в соседних ячейках экрана.
-            const LABEL_CELL: f32 = 64.0;
-            let mut label_grid: std::collections::HashMap<(i32, i32), Vec<usize>> =
-                std::collections::HashMap::with_capacity(128);
-
             for (pid, p) in self.sim.provinces.iter().enumerate() {
                 let fac = p.civ_factories + p.mil_factories;
                 if fac < min_fac {
@@ -3413,41 +3708,13 @@ impl GameState {
                     let y_off = if self.started && self.prov_stacks[pid].is_some() { -18.0 * s } else { -8.0 * s };
                     let lx = pos.x - lw * 0.5;
                     let ly = pos.y + y_off - lh;
-                    let gx0 = (lx / LABEL_CELL).floor() as i32;
-                    let gx1 = ((lx + lw) / LABEL_CELL).floor() as i32;
-                    let gy0 = (ly / LABEL_CELL).floor() as i32;
-                    let gy1 = ((ly + lh) / LABEL_CELL).floor() as i32;
-
-                    let mut overlaps = false;
-                    let mut checked = Vec::with_capacity(8);
-                    'cells: for gy in gy0..=gy1 {
-                        for gx in gx0..=gx1 {
-                            if let Some(indices) = label_grid.get(&(gx, gy)) {
-                                for &idx in indices {
-                                    if checked.contains(&idx) {
-                                        continue;
-                                    }
-                                    checked.push(idx);
-                                    let (ax, ay, aw, ah) = self.placed_labels[idx];
-                                    if lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay {
-                                        overlaps = true;
-                                        break 'cells;
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let overlaps = self.placed_labels.iter().any(|&(ax, ay, aw, ah)| {
+                        lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay
+                    });
                     if overlaps {
                         continue;
                     }
-
-                    let label_idx = self.placed_labels.len();
                     self.placed_labels.push((lx, ly, lw, lh));
-                    for gy in gy0..=gy1 {
-                        for gx in gx0..=gx1 {
-                            label_grid.entry((gx, gy)).or_default().push(label_idx);
-                        }
-                    }
                     draw_circle(pos.x, pos.y + y_off + 2.0 * s, if fac >= 6 { 2.8 * s } else { 2.1 * s }, Color::from_rgba(238, 224, 178, 235));
                     if draw_shadow {
                         draw_txt(lbl, lx + 4.5 * s, ly + lh - 2.2 * s, fsz, Color::from_rgba(16, 18, 16, 220), font);
@@ -3904,7 +4171,7 @@ impl GameState {
         }
 
         draw_txt_centered(
-            "Iron Front v1.2.2 (1215)",
+            "Iron Front v1.2.3 (1215)",
             px + panel_w * 0.5,
             py + panel_h - 11.0 * s,
             10.5 * s,
@@ -6296,14 +6563,13 @@ impl GameState {
                     }
                 }
             }
-            // ===== ВКЛАДКА 5: МЕНЮ СТРАНЫ HoI4 (ЛИДЕР, МЕСТО ПОД ФОКУСЫ, ЗАКОНЫ) =====
+            // ===== ВКЛАДКА 5: МЕНЮ СТРАНЫ HoI4 (ДЕТАЛЬНЫЙ ПОРТРЕТ, ФОКУС, ИКОНОЧНЫЕ ЗАКОНЫ) =====
             else if self.active_tab == 5 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
                 let dy = 68.0 * s;
-                let dw = 456.0 * s;
-                let dh = 398.0 * s;
-                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 248));
-                draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, GOLD);
+                let dw = 446.0 * s;
+                let dh = 400.0 * s;
+                draw_hoi4_frame(dx, dy, dw, dh, s);
 
                 let (c_tag, c_name, c_col, c_pp, c_stab, c_ws, c_con, c_eco, c_tr) = {
                     let c = &self.sim.countries[self.player];
@@ -6321,134 +6587,153 @@ impl GameState {
                 };
                 let (leader_name, ideology, spirit_title) = country_leader_info(c_tag, c_name);
                 let (occ_cnt, _, _, _) = self.sim.country_occupation_stats(self.player);
+                let (cf, mf) = self.sim.country_factories(self.player);
+                let df = self.sim.country_dockyards(self.player);
+                let my_divs = self.sim.divisions.iter().filter(|d| d.owner == self.player).count();
 
-                // Заголовок державы
-                draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(28, 34, 42, 248));
-                draw_txt(&format!("{} [{}]", c_name, c_tag), dx + 10.0 * s, dy + 19.0 * s, 14.5 * s, GOLD, font);
-                if ui_button(dx + dw - 32.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, " X", false, s, tap, font) {
+                // Шапка державы с флагом и кнопкой закрытия
+                draw_rectangle(dx + 3.0 * s, dy + 3.0 * s, dw - 6.0 * s, 28.0 * s, Color::from_rgba(26, 32, 26, 250));
+                draw_line(dx + 3.0 * s, dy + 31.0 * s, dx + dw - 3.0 * s, dy + 31.0 * s, 1.4 * s, Color::from_rgba(168, 138, 72, 235));
+                draw_country_flag_box(dx + 8.0 * s, dy + 7.5 * s, 32.0 * s, 19.0 * s, c_col, c_tag, false, s, font);
+                draw_txt(&format!("{} [{}]", short_name(c_name, 26), c_tag), dx + 46.0 * s, dy + 21.5 * s, 14.0 * s, GOLD, font);
+                if ui_button(dx + dw - 33.0 * s, dy + 6.5 * s, 25.0 * s, 20.0 * s, "✕", false, s, tap, font) {
                     self.active_tab = 0;
                     ui_hit = true;
                 }
 
-                // Портрет лидера (слева)
+                // Портрет лидера (слева) в духе HoI4
                 let port_x = dx + 10.0 * s;
-                let port_y = dy + 34.0 * s;
-                let port_w = 104.0 * s;
-                let port_h = 122.0 * s;
+                let port_y = dy + 36.0 * s;
+                let port_w = 108.0 * s;
+                let port_h = 126.0 * s;
                 draw_leader_portrait(port_x, port_y, port_w, port_h, c_col, c_tag);
-                draw_rectangle(port_x, port_y + port_h - 18.0 * s, port_w, 18.0 * s, Color::from_rgba(12, 15, 20, 232));
-                draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 5.0 * s, 10.2 * s, WHITE, font);
+                draw_rectangle(port_x + 2.0 * s, port_y + port_h - 19.0 * s, port_w - 4.0 * s, 17.0 * s, Color::from_rgba(12, 15, 14, 238));
+                draw_txt_centered(&short_name(leader_name, 15), port_x + port_w * 0.5, port_y + port_h - 6.5 * s, 9.8 * s, WHITE, font);
 
-                // Справа от портрета: МЕСТО ПОД ПОЛИТИЧЕСКИЕ ФОКУСЫ (как в HoI4!)
-                let fx0 = dx + 122.0 * s;
-                let fy0 = dy + 34.0 * s;
-                let fw0 = dw - 132.0 * s;
-                draw_rectangle(fx0, fy0, fw0, 54.0 * s, Color::from_rgba(26, 30, 38, 245));
-                draw_rectangle(fx0, fy0, fw0, 17.0 * s, Color::from_rgba(44, 38, 28, 245));
-                draw_rectangle_lines(fx0, fy0, fw0, 54.0 * s, 1.3 * s, Color::from_rgba(176, 144, 78, 235));
-                draw_txt("ПОЛИТИЧЕСКИЙ ФОКУС", fx0 + 8.0 * s, fy0 + 13.0 * s, 10.5 * s, GOLD, font);
-                draw_txt("Фокус не выбран", fx0 + 8.0 * s, fy0 + 32.0 * s, 12.2 * s, WHITE, font);
-                draw_txt("Дерево фокусов будет добавлено в след. обновлении", fx0 + 8.0 * s, fy0 + 47.0 * s, 9.8 * s, GRAY, font);
+                // Справа от портрета: Политический фокус
+                let fx0 = dx + 126.0 * s;
+                let fy0 = dy + 36.0 * s;
+                let fw0 = dw - 136.0 * s;
+                draw_rectangle(fx0, fy0, fw0, 56.0 * s, Color::from_rgba(24, 29, 25, 245));
+                draw_rectangle(fx0, fy0, fw0, 17.0 * s, Color::from_rgba(44, 38, 26, 248));
+                draw_rectangle_lines(fx0, fy0, fw0, 56.0 * s, 1.3 * s, Color::from_rgba(176, 144, 78, 235));
+                draw_txt("ПОЛИТИЧЕСКИЙ ФОКУС", fx0 + 8.0 * s, fy0 + 12.8 * s, 10.0 * s, GOLD, font);
+                // Значок фокуса слева
+                draw_circle(fx0 + 22.0 * s, fy0 + 36.5 * s, 13.0 * s, Color::from_rgba(36, 42, 34, 245));
+                draw_circle_lines(fx0 + 22.0 * s, fy0 + 36.5 * s, 13.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 220));
+                draw_topbar_icon(0, fx0 + 22.0 * s, fy0 + 36.5 * s, 15.0 * s);
+                draw_txt("Фокус не выбран", fx0 + 42.0 * s, fy0 + 33.5 * s, 11.8 * s, WHITE, font);
+                draw_txt("Дерево фокусов будет в след. обновлении", fx0 + 42.0 * s, fy0 + 48.0 * s, 9.4 * s, GRAY, font);
 
-                // Национальный дух + Идеология (под фокусом)
-                let sy0 = dy + 94.0 * s;
-                draw_rectangle(fx0, sy0, fw0, 62.0 * s, Color::from_rgba(22, 28, 36, 242));
-                draw_rectangle_lines(fx0, sy0, fw0, 62.0 * s, 1.0 * s, Color::from_rgba(74, 84, 98, 230));
-                draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 17.0 * s, 11.4 * s, Color::from_rgba(160, 215, 250, 255), font);
+                // Блок: строй, альянс/дух + мини-капсулы показателей
+                let sy0 = dy + 98.0 * s;
+                draw_rectangle(fx0, sy0, fw0, 64.0 * s, Color::from_rgba(22, 27, 23, 242));
+                draw_rectangle_lines(fx0, sy0, fw0, 64.0 * s, 1.0 * s, Color::from_rgba(88, 92, 76, 220));
+                draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 16.5 * s, 11.0 * s, Color::from_rgba(160, 215, 250, 255), font);
                 let my_al_str = self
                     .sim
                     .country_alliance(self.player)
-                    .map(|ia| format!("Альянс: {}", self.sim.alliances[ia].name))
-                    .unwrap_or_else(|| format!("Нац. дух: «{}»", spirit_title));
-                draw_txt(&my_al_str, fx0 + 8.0 * s, sy0 + 35.0 * s, 11.4 * s, Color::from_rgba(245, 205, 115, 255), font);
-                draw_txt(
-                    &format!("ПВ: {:.0}  |  Стаб: {:.0}%  |  Подд. войны: {:.0}%", c_pp, c_stab, c_ws),
-                    fx0 + 8.0 * s,
-                    sy0 + 53.0 * s,
-                    11.0 * s,
-                    LIGHTGRAY,
-                    font,
-                );
+                    .map(|ia| format!("Альянс: {}", short_name(&self.sim.alliances[ia].name, 24)))
+                    .unwrap_or_else(|| format!("Нац. дух: «{}»", short_name(spirit_title, 24)));
+                draw_txt(&my_al_str, fx0 + 8.0 * s, sy0 + 33.0 * s, 10.6 * s, Color::from_rgba(245, 205, 115, 255), font);
+                // 3 мини-капсулы ПВ | Стаб | Поддержка войны
+                draw_hoi4_pill(fx0 + 6.0 * s, sy0 + 39.5 * s, 72.0 * s, 19.5 * s, 0, &format!("{:.0}", c_pp), WHITE, s, font);
+                draw_hoi4_pill(fx0 + 82.0 * s, sy0 + 39.5 * s, 72.0 * s, 19.5 * s, 1, &format!("{:.0}%", c_stab), Color::from_rgba(165, 220, 255, 255), s, font);
+                draw_hoi4_pill(fx0 + 158.0 * s, sy0 + 39.5 * s, 72.0 * s, 19.5 * s, 2, &format!("{:.0}%", c_ws), Color::from_rgba(248, 200, 112, 255), s, font);
+                draw_txt(&format!("Д:{}", my_divs), fx0 + 236.0 * s, sy0 + 53.0 * s, 10.0 * s, Color::from_rgba(208, 220, 198, 240), font);
+                draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 266.0 * s, sy0 + 53.0 * s, 9.6 * s, GOLD, font);
 
-                // Кнопка быстрого перехода к оккупированным территориям (как в HoI4!)
-                let occ_lbl = if occ_cnt > 0 {
-                    format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt)
-                } else {
-                    "ОККУПИРОВАННЫЕ ТЕРРИТОРИИ (0)".to_string()
-                };
-                if ui_button(dx + 10.0 * s, dy + 162.0 * s, dw - 20.0 * s, 25.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
+                // Кнопка оккупированных территорий
+                let occ_lbl = format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt);
+                if ui_button(dx + 10.0 * s, dy + 168.0 * s, dw - 20.0 * s, 24.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
                     self.active_tab = 3;
                     self.army_subtab = 1;
                     self.editing_tpl = false;
                     ui_hit = true;
                 }
 
-                // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена за 50 ПВ) =====
-                draw_line(dx + 8.0 * s, dy + 194.0 * s, dx + dw - 8.0 * s, dy + 194.0 * s, 1.0 * s, DARKGRAY);
-                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО (смена закона: 50 ПВ)", dx + 10.0 * s, dy + 209.0 * s, 11.8 * s, GOLD, font);
+                // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО: КОМПАКТНАЯ ИКОНОЧНАЯ СЕТКА (50 ПВ) =====
+                draw_line(dx + 10.0 * s, dy + 198.0 * s, dx + dw - 10.0 * s, dy + 198.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
+                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО", dx + 10.0 * s, dy + 213.0 * s, 11.4 * s, GOLD, font);
+                draw_txt("50 ПВ", dx + dw - 48.0 * s, dy + 213.0 * s, 10.2 * s, Color::from_rgba(220, 214, 188, 220), font);
 
-                // 1. Закон о призыве
+                let icon_w = 54.0 * s;
+                let icon_h = 46.0 * s;
+                let icon_gap = 6.0 * s;
+                let cards_x0 = dx + 186.0 * s;
+
+                // --- 1. Призыв ---
                 let monthly_mp = self.sim.daily_manpower_gain(self.player) * 30.0;
-                draw_txt(
-                    &format!("ПРИЗЫВ (x{:.2} | +{:.1}K/мес)", c_con.manpower_mult(), monthly_mp),
-                    dx + 10.0 * s,
-                    dy + 227.0 * s,
-                    10.8 * s,
-                    Color::from_rgba(190, 225, 200, 255),
-                    font,
-                );
-                let bw_law = (dw - 32.0 * s) / 4.0;
+                let r1_y = dy + 221.0 * s;
+                draw_rectangle(dx + 10.0 * s, r1_y, 170.0 * s, icon_h, Color::from_rgba(22, 27, 23, 238));
+                draw_rectangle_lines(dx + 10.0 * s, r1_y, 170.0 * s, icon_h, 1.0 * s, Color::from_rgba(78, 92, 74, 215));
+                draw_txt("ПРИЗЫВ", dx + 17.0 * s, r1_y + 15.0 * s, 10.8 * s, Color::from_rgba(182, 228, 192, 255), font);
+                draw_txt(c_con.label(), dx + 17.0 * s, r1_y + 29.0 * s, 10.2 * s, WHITE, font);
+                draw_txt(&format!("x{:.2}  +{:.1}K/мес", c_con.manpower_mult(), monthly_mp), dx + 17.0 * s, r1_y + 41.5 * s, 9.0 * s, LIGHTGRAY, font);
                 for (i, law) in ConscriptionLaw::all().iter().enumerate() {
-                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
-                    if ui_button(bx, dy + 232.0 * s, bw_law, 28.0 * s, law.label(), c_con == *law, s, tap, font) {
+                    let bx = cards_x0 + i as f32 * (icon_w + icon_gap);
+                    let active = c_con == *law;
+                    let clicked = tap.map(|p| p.x >= bx && p.x <= bx + icon_w && p.y >= r1_y && p.y <= r1_y + icon_h).unwrap_or(false);
+                    draw_rectangle(bx, r1_y, icon_w, icon_h, if active { Color::from_rgba(58, 66, 44, 250) } else { Color::from_rgba(26, 31, 27, 244) });
+                    draw_rectangle(bx, r1_y, icon_w, 2.2 * s, if active { GOLD } else { Color::from_rgba(88, 128, 92, 200) });
+                    draw_rectangle_lines(bx, r1_y, icon_w, icon_h, if active { 1.8 * s } else { 1.0 * s }, if active { GOLD } else { Color::from_rgba(88, 94, 78, 215) });
+                    draw_conscription_icon(*law, bx + icon_w * 0.5, r1_y + 19.0 * s, 22.0 * s, active);
+                    draw_txt_centered(&format!("x{:.2}", law.manpower_mult()), bx + icon_w * 0.5, r1_y + 41.0 * s, 8.8 * s, if active { GOLD } else { LIGHTGRAY }, font);
+                    if clicked {
                         self.sim.set_conscription_law(self.player, *law);
                         ui_hit = true;
                     }
                 }
 
-                // 2. Экономический закон
-                draw_txt(
-                    &format!(
-                        "ЭКОНОМИКА (ширпотреб {:.0}%, стройка x{:.2})",
-                        c_eco.consumer_goods_rate() * 100.0,
-                        c_eco.build_speed_mult()
-                    ),
-                    dx + 10.0 * s,
-                    dy + 278.0 * s,
-                    10.8 * s,
-                    Color::from_rgba(248, 206, 118, 255),
-                    font,
-                );
+                // --- 2. Экономика ---
+                let r2_y = r1_y + icon_h + 7.0 * s;
+                draw_rectangle(dx + 10.0 * s, r2_y, 170.0 * s, icon_h, Color::from_rgba(22, 27, 23, 238));
+                draw_rectangle_lines(dx + 10.0 * s, r2_y, 170.0 * s, icon_h, 1.0 * s, Color::from_rgba(112, 94, 62, 215));
+                draw_txt("ЭКОНОМИКА", dx + 17.0 * s, r2_y + 15.0 * s, 10.8 * s, Color::from_rgba(248, 206, 118, 255), font);
+                draw_txt(c_eco.label(), dx + 17.0 * s, r2_y + 29.0 * s, 10.2 * s, WHITE, font);
+                draw_txt(&format!("Ширп:{:.0}%  Стр.x{:.2}", c_eco.consumer_goods_rate() * 100.0, c_eco.build_speed_mult()), dx + 17.0 * s, r2_y + 41.5 * s, 9.0 * s, LIGHTGRAY, font);
                 for (i, law) in EconomyLaw::all().iter().enumerate() {
-                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
-                    if ui_button(bx, dy + 283.0 * s, bw_law, 28.0 * s, law.label(), c_eco == *law, s, tap, font) {
+                    let bx = cards_x0 + i as f32 * (icon_w + icon_gap);
+                    let active = c_eco == *law;
+                    let clicked = tap.map(|p| p.x >= bx && p.x <= bx + icon_w && p.y >= r2_y && p.y <= r2_y + icon_h).unwrap_or(false);
+                    draw_rectangle(bx, r2_y, icon_w, icon_h, if active { Color::from_rgba(68, 58, 34, 250) } else { Color::from_rgba(26, 31, 27, 244) });
+                    draw_rectangle(bx, r2_y, icon_w, 2.2 * s, if active { GOLD } else { Color::from_rgba(156, 122, 58, 200) });
+                    draw_rectangle_lines(bx, r2_y, icon_w, icon_h, if active { 1.8 * s } else { 1.0 * s }, if active { GOLD } else { Color::from_rgba(88, 94, 78, 215) });
+                    draw_economy_icon(*law, bx + icon_w * 0.5, r2_y + 19.0 * s, 22.0 * s, active);
+                    draw_txt_centered(&format!("{:.0}%", law.consumer_goods_rate() * 100.0), bx + icon_w * 0.5, r2_y + 41.0 * s, 8.8 * s, if active { GOLD } else { LIGHTGRAY }, font);
+                    if clicked {
                         self.sim.set_economy_law(self.player, *law);
                         ui_hit = true;
                     }
                 }
 
-                // 3. Торговый закон
-                draw_txt(
-                    &format!("ТОРГОВЛЯ (производство и стройка x{:.2})", c_tr.prod_mult()),
-                    dx + 10.0 * s,
-                    dy + 329.0 * s,
-                    10.8 * s,
-                    Color::from_rgba(128, 218, 248, 255),
-                    font,
-                );
+                // --- 3. Торговля ---
+                let r3_y = r2_y + icon_h + 7.0 * s;
+                draw_rectangle(dx + 10.0 * s, r3_y, 170.0 * s, icon_h, Color::from_rgba(22, 27, 23, 238));
+                draw_rectangle_lines(dx + 10.0 * s, r3_y, 170.0 * s, icon_h, 1.0 * s, Color::from_rgba(68, 108, 126, 215));
+                draw_txt("ТОРГОВЛЯ", dx + 17.0 * s, r3_y + 15.0 * s, 10.8 * s, Color::from_rgba(128, 218, 248, 255), font);
+                draw_txt(c_tr.label(), dx + 17.0 * s, r3_y + 29.0 * s, 10.2 * s, WHITE, font);
+                draw_txt(&format!("Пр. и стр. x{:.2}", c_tr.prod_mult()), dx + 17.0 * s, r3_y + 41.5 * s, 9.0 * s, LIGHTGRAY, font);
                 for (i, law) in TradeLaw::all().iter().enumerate() {
-                    let bx = dx + 10.0 * s + i as f32 * (bw_law + 4.0 * s);
-                    if ui_button(bx, dy + 334.0 * s, bw_law, 28.0 * s, law.label(), c_tr == *law, s, tap, font) {
+                    let bx = cards_x0 + i as f32 * (icon_w + icon_gap);
+                    let active = c_tr == *law;
+                    let clicked = tap.map(|p| p.x >= bx && p.x <= bx + icon_w && p.y >= r3_y && p.y <= r3_y + icon_h).unwrap_or(false);
+                    draw_rectangle(bx, r3_y, icon_w, icon_h, if active { Color::from_rgba(34, 56, 68, 250) } else { Color::from_rgba(26, 31, 27, 244) });
+                    draw_rectangle(bx, r3_y, icon_w, 2.2 * s, if active { GOLD } else { Color::from_rgba(78, 146, 178, 200) });
+                    draw_rectangle_lines(bx, r3_y, icon_w, icon_h, if active { 1.8 * s } else { 1.0 * s }, if active { GOLD } else { Color::from_rgba(88, 94, 78, 215) });
+                    draw_trade_icon(*law, bx + icon_w * 0.5, r3_y + 19.0 * s, 22.0 * s, active);
+                    draw_txt_centered(&format!("x{:.2}", law.prod_mult()), bx + icon_w * 0.5, r3_y + 41.0 * s, 8.8 * s, if active { GOLD } else { LIGHTGRAY }, font);
+                    if clicked {
                         self.sim.set_trade_law(self.player, *law);
                         ui_hit = true;
                     }
                 }
 
-                draw_txt(
-                    "Нажмите на флаг страны в углу в любой момент, чтобы открыть/закрыть это меню.",
-                    dx + 10.0 * s,
-                    dy + 384.0 * s,
-                    10.0 * s,
+                draw_txt_centered(
+                    "Нажмите на флаг державы в углу, чтобы открыть / закрыть меню страны.",
+                    dx + dw * 0.5,
+                    dy + dh - 10.0 * s,
+                    9.4 * s,
                     GRAY,
                     font,
                 );
