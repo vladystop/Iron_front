@@ -5,6 +5,8 @@ mod world_1910;
 use crate::geo_shapes::*;
 use crate::sim::*;
 use macroquad::prelude::*;
+use std::collections::HashMap;
+
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DesignerBrush {
@@ -773,6 +775,10 @@ struct GameState {
     border_flags_buf: Vec<bool>,
     shown_enemy_buf: Vec<bool>,
     owner_div_buf: Vec<u32>,
+    portraits: PortraitStore,
+    last_use_prov: bool,
+    last_show_bld: bool,
+    last_show_unit: bool,
 }
 
 fn ui_scale() -> f32 {
@@ -1401,200 +1407,1597 @@ fn draw_hoi4_pill(x: f32, y: f32, w: f32, h: f32, icon_kind: u8, val: &str, val_
     draw_txt(val, x + 22.0 * s, y + h * 0.72, 12.0 * s, val_col, font);
 }
 
-fn draw_leader_portrait(x: f32, y: f32, w: f32, h: f32, country_col: [u8; 3], tag: &str) {
-    // Тёплый портретный фон с мягкой драпировкой в приглушённых тонах державы
-    draw_rectangle(x, y, w, h, Color::from_rgba(18, 20, 24, 255));
-    let bg_r = ((country_col[0] as f32 * 0.28) + 22.0).min(255.0) as u8;
-    let bg_g = ((country_col[1] as f32 * 0.28) + 20.0).min(255.0) as u8;
-    let bg_b = ((country_col[2] as f32 * 0.28) + 22.0).min(255.0) as u8;
-    draw_rectangle(x + 2.0, y + 2.0, w - 4.0, h - 4.0, Color::from_rgba(bg_r, bg_g, bg_b, 255));
-    // Вертикальные складки драпировки
-    for i in 0..4 {
-        let px = x + w * (0.14 + i as f32 * 0.24);
-        draw_rectangle(px, y + 2.0, w * 0.10, h - 4.0, Color::from_rgba(0, 0, 0, 26));
-    }
-    // Мягкий верхний свет / ореол за головой
-    let cx = x + w * 0.5;
-    draw_circle(cx, y + h * 0.36, w * 0.42, Color::from_rgba(255, 240, 200, 22));
+// ===== ПРОЦЕДУРНЫЕ ЖИВОПИСНЫЕ ПОРТРЕТЫ ЛИДЕРОВ 1910 (БЕЗ ВНЕШНИХ PNG) =====
+// Каждый портрет один раз рендерится в Image 128×156 (мягкие SDF-градиенты, светотень
+// Рембрандта, живая причёска по контуру черепа без «шлема», фактура холста) и кэшируется
+// в PortraitStore — 1 draw_texture_ex на карточку и нулевой риск потери файлов в сборке.
+const PORT_W: usize = 128;
+const PORT_H: usize = 156;
+const PORT_ASPECT: f32 = 1.21875; // 156.0 / 128.0
 
-    let is_republic = matches!(tag, "ФРА" | "FRA" | "США" | "USA" | "БРА" | "BRA" | "АРГ" | "ARG" | "МЕК" | "MEX" | "КУБ" | "CUB" | "ГАИ" | "HAI" | "ДОМ" | "DOM" | "ГВА" | "GUA" | "САЛ" | "SAL" | "ГОН" | "HON" | "НИК" | "NIC" | "КОС" | "COS" | "ПАН" | "PAN");
-    let is_elder = matches!(tag, "АВВ" | "АВГ" | "AUH");
-    let is_ottoman = matches!(tag, "ОСМ" | "OTT");
-    let is_kaiser = matches!(tag, "ГЕР" | "GER");
-    let is_tsar_king = matches!(tag, "РУС" | "RUS" | "БРИ" | "ВБР" | "GBR");
-    let is_asian = matches!(tag, "ЯПО" | "JAP" | "ЦИН" | "КИТ" | "CHI" | "СИА" | "SIA");
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeaderOutfit {
+    Military,
+    Republican,
+    QingRobe,
+    RoyalGown,
+    AbyssinianCloak,
+    OmaniBisht,
+}
 
-    let coat = if is_republic {
-        Color::from_rgba(30, 34, 42, 255)
-    } else if is_elder {
-        Color::from_rgba(218, 220, 212, 255) // Белый парадный мундир Габсбургов
-    } else if is_kaiser {
-        Color::from_rgba(52, 62, 68, 255)
-    } else {
-        Color::from_rgba(
-            (country_col[0] as f32 * 0.42) as u8 + 18,
-            (country_col[1] as f32 * 0.42) as u8 + 18,
-            (country_col[2] as f32 * 0.42) as u8 + 20,
-            255,
-        )
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeaderHeadgear {
+    None,
+    Fez,
+    KarakulCap,
+    NepaliCrown,
+    Headwrap,
+    MassarTurban,
+    QingQueue,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FacialHair {
+    None,
+    ThinMustache,
+    ClassicMustache,
+    DroopingMustache,
+    HandlebarUp,
+    Walrus,
+    MustacheGoatee,
+    RoyalBeard,
+    MuttonChops,
+}
+
+#[derive(Clone, Copy)]
+struct LeaderStyle {
+    outfit: LeaderOutfit,
+    headgear: LeaderHeadgear,
+    facial: FacialHair,
+    skin: [f32; 3],
+    hair: [f32; 3],
+    iris: [f32; 3],
+    coat: [f32; 3],
+    collar_trim: [f32; 3],
+    sash: Option<[f32; 3]>,
+    sash2: Option<[f32; 3]>,
+    sash3: Option<[f32; 3]>,
+    receding: f32,
+    head_w: f32,
+    jaw_w: f32,
+    age: f32,
+    brow_thick: f32,
+    part_x: f32,
+    glasses: bool,
+    female: bool,
+    lapel_pin: Option<[f32; 3]>,
+    aiguillette: bool,
+    ribbons: bool,
+    medal_stars: u8,
+    seed: i32,
+}
+
+fn leader_style_for(tag: &str, country_col: [u8; 3]) -> LeaderStyle {
+    let muted_coat = [
+        country_col[0] as f32 * 0.36 + 22.0,
+        country_col[1] as f32 * 0.36 + 22.0,
+        country_col[2] as f32 * 0.36 + 26.0,
+    ];
+    let c_sash = [
+        country_col[0] as f32 * 0.86 + 14.0,
+        country_col[1] as f32 * 0.86 + 10.0,
+        country_col[2] as f32 * 0.86 + 10.0,
+    ];
+    let gold = [218.0, 180.0, 74.0];
+    let white_skin = [226.0, 186.0, 152.0];
+    let olive_skin = [214.0, 174.0, 138.0];
+    let tanned_skin = [204.0, 160.0, 122.0];
+    let afro_brz = [168.0, 122.0, 88.0];
+    let dark_skin = [132.0, 90.0, 62.0];
+    let east_asian = [224.0, 186.0, 146.0];
+    let black_coat = [30.0, 32.0, 38.0];
+    let navy = [32.0, 42.0, 66.0];
+
+    let mut st = LeaderStyle {
+        outfit: LeaderOutfit::Military,
+        headgear: LeaderHeadgear::None,
+        facial: FacialHair::ClassicMustache,
+        skin: white_skin,
+        hair: [78.0, 56.0, 40.0],
+        iris: [76.0, 94.0, 114.0],
+        coat: muted_coat,
+        collar_trim: gold,
+        sash: Some(c_sash),
+        sash2: None,
+        sash3: None,
+        receding: 0.15,
+        head_w: 0.41,
+        jaw_w: 0.84,
+        age: 0.35,
+        brow_thick: 1.0,
+        part_x: -0.11,
+        glasses: false,
+        female: false,
+        lapel_pin: None,
+        aiguillette: false,
+        ribbons: true,
+        medal_stars: 1,
+        seed: 7,
     };
-    let coat_shade = Color::from_rgba(
-        (coat.r * 255.0 * 0.72) as u8,
-        (coat.g * 255.0 * 0.72) as u8,
-        (coat.b * 255.0 * 0.72) as u8,
-        255,
-    );
 
-    // Округлые плечи и мундир
-    draw_circle(cx - w * 0.24, y + h * 0.76, w * 0.22, coat);
-    draw_circle(cx + w * 0.24, y + h * 0.76, w * 0.22, coat);
-    draw_rectangle(x + w * 0.06, y + h * 0.74, w * 0.88, h * 0.24, coat);
-    // Тени по краям плеч
-    draw_rectangle(x + w * 0.06, y + h * 0.76, w * 0.14, h * 0.22, coat_shade);
-    draw_rectangle(x + w * 0.80, y + h * 0.76, w * 0.14, h * 0.22, coat_shade);
-
-    if !is_republic {
-        // Высокий парадный воротник с золотым шитьём
-        draw_rectangle(cx - w * 0.14, y + h * 0.57, w * 0.28, h * 0.10, coat_shade);
-        draw_rectangle_lines(cx - w * 0.14, y + h * 0.57, w * 0.28, h * 0.10, 1.3, GOLD);
-        // Объёмные эполеты с бахромой
-        draw_rectangle(x + w * 0.07, y + h * 0.62, w * 0.24, h * 0.065, GOLD);
-        draw_rectangle(x + w * 0.69, y + h * 0.62, w * 0.24, h * 0.065, GOLD);
-        draw_line(x + w * 0.08, y + h * 0.65, x + w * 0.30, y + h * 0.65, 1.2, Color::from_rgba(148, 114, 38, 255));
-        draw_line(x + w * 0.70, y + h * 0.65, x + w * 0.92, y + h * 0.65, 1.2, Color::from_rgba(148, 114, 38, 255));
-        // Орденская лента через плечо
-        let sash = if is_elder {
-            Color::from_rgba(176, 42, 42, 232)
-        } else {
-            Color::from_rgba(country_col[0], country_col[1], country_col[2], 235)
-        };
-        draw_line(x + w * 0.22, y + h * 0.67, x + w * 0.74, y + h * 0.97, (w * 0.11).max(3.5), sash);
-        // Ордена и звёзды
-        draw_circle(x + w * 0.30, y + h * 0.79, w * 0.055, GOLD);
-        draw_circle(x + w * 0.30, y + h * 0.79, w * 0.025, Color::from_rgba(186, 44, 44, 255));
-        draw_circle(x + w * 0.43, y + h * 0.81, w * 0.048, Color::from_rgba(226, 234, 244, 255));
-        draw_circle(x + w * 0.43, y + h * 0.81, w * 0.020, GOLD);
-        // Золотые пуговицы по центру
-        for bi in 0..3 {
-            draw_circle(cx, y + h * (0.72 + bi as f32 * 0.085), (w * 0.020).max(1.2), GOLD);
+    match tag {
+        "РУС" | "RUS" => {
+            // Николай II
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = [226.0, 188.0, 156.0];
+            st.hair = [96.0, 66.0, 44.0];
+            st.iris = [86.0, 112.0, 124.0];
+            st.coat = [56.0, 70.0, 50.0];
+            st.collar_trim = [208.0, 174.0, 82.0];
+            st.sash = None;
+            st.receding = 0.08;
+            st.head_w = 0.39;
+            st.jaw_w = 0.78;
+            st.age = 0.25;
+            st.part_x = -0.14;
+            st.medal_stars = 1;
+            st.seed = 11;
         }
-    } else {
-        // Пиджак, белая рубашка и галстук
-        draw_triangle(
-            vec2(cx - w * 0.16, y + h * 0.60),
-            vec2(cx + w * 0.16, y + h * 0.60),
-            vec2(cx, y + h * 0.89),
-            Color::from_rgba(232, 234, 240, 255),
-        );
-        draw_line(cx - w * 0.18, y + h * 0.61, cx, y + h * 0.89, 2.2, coat_shade);
-        draw_line(cx + w * 0.18, y + h * 0.61, cx, y + h * 0.89, 2.2, coat_shade);
-        draw_triangle(
-            vec2(cx - w * 0.045, y + h * 0.62),
-            vec2(cx + w * 0.045, y + h * 0.62),
-            vec2(cx, y + h * 0.85),
-            Color::from_rgba(148, 38, 42, 255),
-        );
+        "ГЕР" | "GER" => {
+            // Вильгельм II
+            st.facial = FacialHair::HandlebarUp;
+            st.skin = [222.0, 182.0, 148.0];
+            st.hair = [118.0, 102.0, 84.0];
+            st.iris = [84.0, 110.0, 134.0];
+            st.coat = [92.0, 100.0, 96.0];
+            st.collar_trim = [184.0, 48.0, 44.0];
+            st.sash = None;
+            st.receding = 0.18;
+            st.head_w = 0.405;
+            st.jaw_w = 0.84;
+            st.age = 0.45;
+            st.part_x = 0.12;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 19;
+        }
+        "АВВ" | "АВГ" | "AUH" => {
+            // Франц Иосиф I
+            st.facial = FacialHair::MuttonChops;
+            st.skin = [222.0, 182.0, 148.0];
+            st.hair = [224.0, 222.0, 214.0];
+            st.iris = [92.0, 116.0, 134.0];
+            st.coat = [218.0, 216.0, 206.0];
+            st.collar_trim = [196.0, 158.0, 62.0];
+            st.sash = Some([178.0, 44.0, 42.0]);
+            st.receding = 0.88;
+            st.head_w = 0.40;
+            st.jaw_w = 0.86;
+            st.age = 0.92;
+            st.brow_thick = 1.25;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 23;
+        }
+        "ФРА" | "FRA" => {
+            // Арман Фальер
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::MustacheGoatee;
+            st.skin = [224.0, 182.0, 148.0];
+            st.hair = [174.0, 170.0, 162.0];
+            st.iris = [86.0, 74.0, 58.0];
+            st.coat = black_coat;
+            st.sash = None;
+            st.lapel_pin = Some([192.0, 38.0, 36.0]);
+            st.receding = 0.16;
+            st.head_w = 0.44;
+            st.jaw_w = 0.90;
+            st.age = 0.68;
+            st.part_x = 0.15;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 29;
+        }
+        "БРИ" | "ВБР" | "GBR" => {
+            // Георг V
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = [222.0, 184.0, 152.0];
+            st.hair = [94.0, 72.0, 52.0];
+            st.iris = [88.0, 114.0, 132.0];
+            st.coat = [24.0, 34.0, 58.0];
+            st.collar_trim = gold;
+            st.sash = Some([48.0, 96.0, 166.0]);
+            st.receding = 0.12;
+            st.head_w = 0.395;
+            st.jaw_w = 0.80;
+            st.age = 0.35;
+            st.part_x = 0.04;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 31;
+        }
+        "ОСМ" | "OTT" => {
+            // Мехмед V
+            st.headgear = LeaderHeadgear::Fez;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = olive_skin;
+            st.hair = [184.0, 180.0, 172.0];
+            st.iris = [78.0, 62.0, 44.0];
+            st.coat = [30.0, 42.0, 66.0];
+            st.sash = Some([178.0, 46.0, 50.0]);
+            st.head_w = 0.44;
+            st.jaw_w = 0.92;
+            st.age = 0.72;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 37;
+        }
+        "ИТА" | "ITA" => {
+            // Виктор Эммануил III
+            st.facial = FacialHair::DroopingMustache;
+            st.skin = [218.0, 176.0, 140.0];
+            st.hair = [58.0, 44.0, 34.0];
+            st.iris = [76.0, 66.0, 50.0];
+            st.coat = [62.0, 76.0, 86.0];
+            st.sash = Some([46.0, 132.0, 68.0]);
+            st.sash2 = Some([232.0, 232.0, 224.0]);
+            st.sash3 = Some([182.0, 44.0, 40.0]);
+            st.receding = 0.25;
+            st.head_w = 0.39;
+            st.jaw_w = 0.80;
+            st.age = 0.38;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 41;
+        }
+        "США" | "USA" => {
+            // Уильям Говард Тафт
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::Walrus;
+            st.skin = [232.0, 190.0, 158.0];
+            st.hair = [122.0, 102.0, 84.0];
+            st.iris = [86.0, 112.0, 128.0];
+            st.coat = [26.0, 28.0, 34.0];
+            st.sash = None;
+            st.receding = 0.22;
+            st.head_w = 0.46;
+            st.jaw_w = 0.94;
+            st.age = 0.55;
+            st.part_x = 0.0;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 43;
+        }
+        "ЯПО" | "JAP" => {
+            // Император Мэйдзи
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = east_asian;
+            st.hair = [38.0, 36.0, 36.0];
+            st.iris = [44.0, 34.0, 26.0];
+            st.coat = [26.0, 34.0, 52.0];
+            st.sash = Some([188.0, 46.0, 42.0]);
+            st.sash2 = Some([232.0, 228.0, 218.0]);
+            st.receding = 0.08;
+            st.head_w = 0.425;
+            st.jaw_w = 0.88;
+            st.age = 0.58;
+            st.brow_thick = 1.25;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 47;
+        }
+        "ЦИН" | "КИТ" | "CHI" => {
+            // Принц-регент Цзайфэн (Империя Цин)
+            st.outfit = LeaderOutfit::QingRobe;
+            st.headgear = LeaderHeadgear::QingQueue;
+            st.facial = FacialHair::ThinMustache;
+            st.skin = [228.0, 192.0, 152.0];
+            st.hair = [26.0, 24.0, 24.0];
+            st.iris = [40.0, 30.0, 24.0];
+            st.coat = [28.0, 40.0, 74.0];
+            st.collar_trim = [214.0, 174.0, 68.0];
+            st.sash = None;
+            st.head_w = 0.385;
+            st.jaw_w = 0.74;
+            st.age = 0.05;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 53;
+        }
+        "ИСП" | "SPA" => {
+            // Альфонсо XIII
+            st.facial = FacialHair::ThinMustache;
+            st.skin = [224.0, 182.0, 148.0];
+            st.hair = [62.0, 42.0, 28.0];
+            st.iris = [80.0, 58.0, 40.0];
+            st.coat = [28.0, 42.0, 68.0];
+            st.collar_trim = [194.0, 46.0, 44.0];
+            st.sash = Some([86.0, 146.0, 206.0]);
+            st.sash2 = Some([232.0, 232.0, 226.0]);
+            st.head_w = 0.375;
+            st.jaw_w = 0.74;
+            st.age = 0.08;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 59;
+        }
+        "ПОР" | "POR" => {
+            // Мануэл II
+            st.facial = FacialHair::ThinMustache;
+            st.skin = [228.0, 188.0, 156.0];
+            st.hair = [66.0, 48.0, 34.0];
+            st.iris = [72.0, 52.0, 36.0];
+            st.coat = navy;
+            st.sash = Some([174.0, 44.0, 44.0]);
+            st.sash2 = Some([216.0, 180.0, 74.0]);
+            st.head_w = 0.385;
+            st.jaw_w = 0.78;
+            st.age = 0.0;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 61;
+        }
+        "БЕЛ" | "BEL" => {
+            // Альберт I
+            st.facial = FacialHair::None;
+            st.skin = [228.0, 188.0, 154.0];
+            st.hair = [126.0, 96.0, 64.0];
+            st.iris = [92.0, 122.0, 140.0];
+            st.coat = [28.0, 40.0, 64.0];
+            st.sash = Some([176.0, 42.0, 44.0]);
+            st.head_w = 0.39;
+            st.jaw_w = 0.79;
+            st.age = 0.16;
+            st.aiguillette = true;
+            st.medal_stars = 1;
+            st.seed = 67;
+        }
+        "НИД" | "HOL" => {
+            // Королева Вильгельмина
+            st.outfit = LeaderOutfit::RoyalGown;
+            st.facial = FacialHair::None;
+            st.female = true;
+            st.skin = [234.0, 198.0, 172.0];
+            st.hair = [104.0, 70.0, 44.0];
+            st.iris = [94.0, 122.0, 134.0];
+            st.coat = [232.0, 224.0, 206.0];
+            st.sash = Some([222.0, 126.0, 38.0]);
+            st.sash2 = Some([48.0, 92.0, 168.0]);
+            st.head_w = 0.38;
+            st.jaw_w = 0.72;
+            st.age = 0.10;
+            st.brow_thick = 0.72;
+            st.ribbons = false;
+            st.medal_stars = 1;
+            st.seed = 71;
+        }
+        "ШВЕ" | "SWE" => {
+            // Густав V
+            st.facial = FacialHair::ClassicMustache;
+            st.glasses = true;
+            st.skin = [224.0, 188.0, 156.0];
+            st.hair = [94.0, 88.0, 80.0];
+            st.iris = [90.0, 114.0, 128.0];
+            st.coat = navy;
+            st.sash = Some([138.0, 182.0, 214.0]);
+            st.head_w = 0.375;
+            st.jaw_w = 0.76;
+            st.age = 0.48;
+            st.part_x = 0.12;
+            st.aiguillette = true;
+            st.medal_stars = 1;
+            st.seed = 73;
+        }
+        "НОР" => {
+            // Хокон VII
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = [226.0, 188.0, 156.0];
+            st.hair = [110.0, 86.0, 62.0];
+            st.iris = [92.0, 122.0, 140.0];
+            st.coat = [26.0, 38.0, 60.0];
+            st.sash = Some([178.0, 48.0, 52.0]);
+            st.sash2 = Some([228.0, 228.0, 224.0]);
+            st.head_w = 0.38;
+            st.jaw_w = 0.76;
+            st.age = 0.28;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 79;
+        }
+        "ДАН" => {
+            // Фредерик VIII
+            st.facial = FacialHair::Walrus;
+            st.skin = [224.0, 184.0, 152.0];
+            st.hair = [196.0, 192.0, 184.0];
+            st.iris = [92.0, 118.0, 134.0];
+            st.coat = [26.0, 38.0, 62.0];
+            st.sash = Some([224.0, 226.0, 228.0]);
+            st.sash2 = Some([64.0, 116.0, 178.0]);
+            st.receding = 0.65;
+            st.age = 0.78;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 83;
+        }
+        "СЕР" | "SER" => {
+            // Пётр I Карагеоргиевич
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [192.0, 190.0, 184.0];
+            st.iris = [86.0, 74.0, 58.0];
+            st.coat = [68.0, 76.0, 60.0];
+            st.collar_trim = [184.0, 52.0, 48.0];
+            st.sash = None;
+            st.receding = 0.50;
+            st.age = 0.74;
+            st.medal_stars = 1;
+            st.seed = 89;
+        }
+        "БЛГ" | "BUL" => {
+            // Фердинанд I
+            st.facial = FacialHair::MustacheGoatee;
+            st.skin = [224.0, 184.0, 150.0];
+            st.hair = [126.0, 102.0, 78.0];
+            st.iris = [88.0, 112.0, 128.0];
+            st.coat = [34.0, 62.0, 46.0];
+            st.collar_trim = [178.0, 46.0, 44.0];
+            st.sash = Some([178.0, 46.0, 46.0]);
+            st.receding = 0.48;
+            st.age = 0.52;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 97;
+        }
+        "РУМ" | "ROM" => {
+            // Кароль I
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = [222.0, 182.0, 148.0];
+            st.hair = [212.0, 210.0, 204.0];
+            st.iris = [84.0, 102.0, 114.0];
+            st.coat = navy;
+            st.sash = Some([48.0, 96.0, 166.0]);
+            st.receding = 0.30;
+            st.age = 0.78;
+            st.aiguillette = true;
+            st.medal_stars = 1;
+            st.seed = 101;
+        }
+        "ГРЕ" | "GRE" => {
+            // Георг I
+            st.facial = FacialHair::Walrus;
+            st.skin = [222.0, 182.0, 148.0];
+            st.hair = [182.0, 178.0, 170.0];
+            st.iris = [88.0, 114.0, 132.0];
+            st.coat = navy;
+            st.sash = Some([108.0, 162.0, 212.0]);
+            st.receding = 0.62;
+            st.age = 0.70;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 103;
+        }
+        "ЧРН" => {
+            // Никола I (Черногория)
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [208.0, 204.0, 198.0];
+            st.iris = [76.0, 62.0, 48.0];
+            st.coat = [148.0, 38.0, 40.0];
+            st.collar_trim = gold;
+            st.sash = Some([228.0, 226.0, 218.0]);
+            st.receding = 0.14;
+            st.age = 0.74;
+            st.brow_thick = 1.3;
+            st.medal_stars = 2;
+            st.seed = 107;
+        }
+        "ПЕР" => {
+            // Али Реза-хан Азад аль-Мольк (Персия)
+            st.headgear = LeaderHeadgear::KarakulCap;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = tanned_skin;
+            st.hair = [212.0, 208.0, 200.0];
+            st.iris = [62.0, 46.0, 32.0];
+            st.coat = [28.0, 40.0, 66.0];
+            st.sash = Some([172.0, 46.0, 52.0]);
+            st.age = 0.78;
+            st.medal_stars = 2;
+            st.seed = 109;
+        }
+        "АФГ" => {
+            // Эмир Хабибулла-хан
+            st.headgear = LeaderHeadgear::KarakulCap;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = tanned_skin;
+            st.hair = [34.0, 28.0, 26.0];
+            st.iris = [58.0, 42.0, 28.0];
+            st.coat = [36.0, 48.0, 52.0];
+            st.sash = None;
+            st.age = 0.30;
+            st.brow_thick = 1.25;
+            st.aiguillette = true;
+            st.medal_stars = 1;
+            st.seed = 113;
+        }
+        "ЭФИ" => {
+            // Император Менелик II
+            st.outfit = LeaderOutfit::AbyssinianCloak;
+            st.headgear = LeaderHeadgear::Headwrap;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = dark_skin;
+            st.hair = [152.0, 148.0, 140.0];
+            st.iris = [42.0, 28.0, 18.0];
+            st.coat = [34.0, 28.0, 54.0];
+            st.collar_trim = gold;
+            st.sash = None;
+            st.age = 0.72;
+            st.ribbons = false;
+            st.medal_stars = 1;
+            st.seed = 127;
+        }
+        "СИА" => {
+            // Король Чулалонгкорн (Рама V)
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = [208.0, 166.0, 126.0];
+            st.hair = [58.0, 56.0, 54.0];
+            st.iris = [46.0, 34.0, 24.0];
+            st.coat = [224.0, 222.0, 214.0];
+            st.collar_trim = [32.0, 42.0, 68.0];
+            st.sash = Some([228.0, 184.0, 52.0]);
+            st.age = 0.56;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 131;
+        }
+        "ОМА" => {
+            // Султан Фейсал бин Турки
+            st.outfit = LeaderOutfit::OmaniBisht;
+            st.headgear = LeaderHeadgear::MassarTurban;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = [194.0, 148.0, 108.0];
+            st.hair = [34.0, 28.0, 24.0];
+            st.iris = [48.0, 34.0, 22.0];
+            st.coat = [26.0, 26.0, 30.0];
+            st.collar_trim = gold;
+            st.sash = None;
+            st.age = 0.36;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 137;
+        }
+        "НЕП" => {
+            // Король Притхви Бир Бикрам Шах
+            st.headgear = LeaderHeadgear::NepaliCrown;
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = [198.0, 154.0, 114.0];
+            st.hair = [32.0, 26.0, 24.0];
+            st.iris = [44.0, 30.0, 20.0];
+            st.coat = [30.0, 74.0, 56.0];
+            st.sash = None;
+            st.age = 0.20;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 139;
+        }
+        "МЕК" | "MEX" => {
+            // Порфирио Диас
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [216.0, 214.0, 208.0];
+            st.iris = [56.0, 42.0, 28.0];
+            st.coat = navy;
+            st.sash = Some([44.0, 128.0, 68.0]);
+            st.sash2 = Some([232.0, 232.0, 224.0]);
+            st.sash3 = Some([186.0, 44.0, 42.0]);
+            st.age = 0.80;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 149;
+        }
+        "БРА" | "BRA" => {
+            // Нилу Песанья
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = afro_brz;
+            st.hair = [34.0, 28.0, 26.0];
+            st.iris = [46.0, 32.0, 22.0];
+            st.coat = black_coat;
+            st.sash = Some([42.0, 134.0, 68.0]);
+            st.sash2 = Some([230.0, 192.0, 56.0]);
+            st.receding = 0.04;
+            st.age = 0.24;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 151;
+        }
+        "АРГ" | "ARG" => {
+            // Хосе Фигероа Алькорта
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = olive_skin;
+            st.hair = [52.0, 42.0, 34.0];
+            st.iris = [62.0, 46.0, 34.0];
+            st.coat = black_coat;
+            st.sash = Some([112.0, 174.0, 224.0]);
+            st.sash2 = Some([238.0, 238.0, 234.0]);
+            st.receding = 0.24;
+            st.age = 0.42;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 157;
+        }
+        "КОЛ" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [96.0, 88.0, 82.0];
+            st.iris = [60.0, 44.0, 32.0];
+            st.coat = black_coat;
+            st.sash = Some([228.0, 192.0, 56.0]);
+            st.sash2 = Some([46.0, 88.0, 166.0]);
+            st.sash3 = Some([184.0, 44.0, 42.0]);
+            st.age = 0.56;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 163;
+        }
+        "ВЕН" => {
+            st.facial = FacialHair::Walrus;
+            st.skin = tanned_skin;
+            st.hair = [48.0, 44.0, 42.0];
+            st.iris = [52.0, 38.0, 28.0];
+            st.coat = [62.0, 56.0, 44.0];
+            st.sash = Some([228.0, 192.0, 56.0]);
+            st.sash2 = Some([46.0, 88.0, 166.0]);
+            st.sash3 = Some([184.0, 44.0, 42.0]);
+            st.age = 0.48;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 167;
+        }
+        "ПРУ" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = olive_skin;
+            st.hair = [58.0, 52.0, 48.0];
+            st.iris = [58.0, 44.0, 32.0];
+            st.coat = black_coat;
+            st.sash = Some([188.0, 44.0, 44.0]);
+            st.sash2 = Some([236.0, 234.0, 228.0]);
+            st.age = 0.40;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 173;
+        }
+        "ЧИЛ" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [152.0, 148.0, 142.0];
+            st.iris = [64.0, 48.0, 34.0];
+            st.coat = black_coat;
+            st.sash = Some([186.0, 44.0, 44.0]);
+            st.sash2 = Some([236.0, 236.0, 232.0]);
+            st.sash3 = Some([48.0, 88.0, 166.0]);
+            st.age = 0.62;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 179;
+        }
+        "БОЛ" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [174.0, 170.0, 162.0];
+            st.iris = [58.0, 44.0, 32.0];
+            st.coat = black_coat;
+            st.sash = Some([188.0, 46.0, 42.0]);
+            st.sash2 = Some([230.0, 194.0, 56.0]);
+            st.sash3 = Some([46.0, 132.0, 68.0]);
+            st.age = 0.64;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 181;
+        }
+        "ЭКВ" => {
+            st.facial = FacialHair::MustacheGoatee;
+            st.skin = olive_skin;
+            st.hair = [212.0, 210.0, 204.0];
+            st.iris = [58.0, 44.0, 30.0];
+            st.coat = navy;
+            st.sash = Some([228.0, 192.0, 56.0]);
+            st.sash2 = Some([46.0, 88.0, 166.0]);
+            st.sash3 = Some([184.0, 44.0, 42.0]);
+            st.age = 0.72;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 191;
+        }
+        "ПАР" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = olive_skin;
+            st.hair = [76.0, 68.0, 62.0];
+            st.iris = [62.0, 46.0, 32.0];
+            st.coat = black_coat;
+            st.sash = Some([188.0, 48.0, 46.0]);
+            st.sash2 = Some([234.0, 234.0, 228.0]);
+            st.sash3 = Some([48.0, 88.0, 168.0]);
+            st.age = 0.44;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 193;
+        }
+        "УРУ" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::DroopingMustache;
+            st.skin = white_skin;
+            st.hair = [72.0, 56.0, 42.0];
+            st.iris = [68.0, 54.0, 38.0];
+            st.coat = black_coat;
+            st.sash = Some([112.0, 174.0, 222.0]);
+            st.sash2 = Some([238.0, 238.0, 232.0]);
+            st.age = 0.36;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 197;
+        }
+        "КУБ" | "CUB" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [78.0, 72.0, 68.0];
+            st.iris = [60.0, 44.0, 30.0];
+            st.coat = black_coat;
+            st.sash = Some([44.0, 88.0, 166.0]);
+            st.sash2 = Some([232.0, 232.0, 226.0]);
+            st.sash3 = Some([186.0, 46.0, 44.0]);
+            st.head_w = 0.43;
+            st.age = 0.48;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 199;
+        }
+        "ЛИБ" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = dark_skin;
+            st.hair = [62.0, 58.0, 56.0];
+            st.iris = [40.0, 28.0, 20.0];
+            st.coat = black_coat;
+            st.sash = None;
+            st.lapel_pin = Some([186.0, 48.0, 52.0]);
+            st.age = 0.50;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 211;
+        }
+        "ГВА" | "GUA" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = olive_skin;
+            st.hair = [48.0, 42.0, 38.0];
+            st.iris = [56.0, 40.0, 28.0];
+            st.coat = black_coat;
+            st.sash = Some([108.0, 174.0, 224.0]);
+            st.sash2 = Some([236.0, 236.0, 232.0]);
+            st.age = 0.46;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 223;
+        }
+        "САЛ" | "SAL" => {
+            st.facial = FacialHair::Walrus;
+            st.skin = olive_skin;
+            st.hair = [174.0, 170.0, 162.0];
+            st.iris = [56.0, 42.0, 30.0];
+            st.coat = navy;
+            st.sash = Some([48.0, 96.0, 178.0]);
+            st.sash2 = Some([234.0, 234.0, 230.0]);
+            st.age = 0.62;
+            st.aiguillette = true;
+            st.medal_stars = 1;
+            st.seed = 227;
+        }
+        "ГОН" | "HON" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::MustacheGoatee;
+            st.skin = olive_skin;
+            st.hair = [92.0, 86.0, 80.0];
+            st.iris = [56.0, 42.0, 30.0];
+            st.coat = black_coat;
+            st.sash = Some([48.0, 108.0, 188.0]);
+            st.sash2 = Some([236.0, 236.0, 232.0]);
+            st.age = 0.52;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 229;
+        }
+        "НИК" | "NIC" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = olive_skin;
+            st.hair = [48.0, 40.0, 34.0];
+            st.iris = [54.0, 38.0, 26.0];
+            st.coat = black_coat;
+            st.sash = Some([52.0, 112.0, 188.0]);
+            st.sash2 = Some([236.0, 236.0, 232.0]);
+            st.age = 0.36;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 233;
+        }
+        "КОС" | "COS" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = olive_skin;
+            st.hair = [92.0, 86.0, 80.0];
+            st.iris = [62.0, 48.0, 34.0];
+            st.coat = black_coat;
+            st.sash = Some([44.0, 86.0, 168.0]);
+            st.sash2 = Some([234.0, 234.0, 230.0]);
+            st.sash3 = Some([186.0, 46.0, 44.0]);
+            st.age = 0.50;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 239;
+        }
+        "ПАН" | "PAN" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.skin = [174.0, 128.0, 94.0];
+            st.hair = [44.0, 40.0, 38.0];
+            st.iris = [48.0, 34.0, 24.0];
+            st.coat = black_coat;
+            st.sash = Some([48.0, 96.0, 174.0]);
+            st.sash2 = Some([236.0, 236.0, 232.0]);
+            st.sash3 = Some([188.0, 48.0, 46.0]);
+            st.age = 0.38;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 241;
+        }
+        "ГАИ" | "HAI" => {
+            st.facial = FacialHair::MustacheGoatee;
+            st.skin = [124.0, 82.0, 56.0];
+            st.hair = [212.0, 210.0, 206.0];
+            st.iris = [38.0, 26.0, 18.0];
+            st.coat = navy;
+            st.sash = Some([44.0, 82.0, 166.0]);
+            st.sash2 = Some([188.0, 44.0, 46.0]);
+            st.age = 0.72;
+            st.aiguillette = true;
+            st.medal_stars = 2;
+            st.seed = 251;
+        }
+        "ДОМ" | "DOM" => {
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::Walrus;
+            st.skin = [194.0, 148.0, 112.0];
+            st.hair = [42.0, 38.0, 34.0];
+            st.iris = [52.0, 36.0, 24.0];
+            st.coat = black_coat;
+            st.sash = Some([186.0, 46.0, 46.0]);
+            st.sash2 = Some([236.0, 236.0, 232.0]);
+            st.sash3 = Some([44.0, 86.0, 166.0]);
+            st.age = 0.44;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 257;
+        }
+        _ => {}
     }
 
-    // Шея и тень под подбородком
-    let skin = Color::from_rgba(226, 188, 152, 255);
-    let skin_shade = Color::from_rgba(188, 146, 114, 255);
-    let skin_hi = Color::from_rgba(242, 210, 178, 255);
-    draw_rectangle(cx - w * 0.095, y + h * 0.51, w * 0.19, h * 0.11, skin_shade);
-    draw_rectangle(cx - w * 0.08, y + h * 0.53, w * 0.16, h * 0.06, skin);
+    st
+}
 
-    // Уши
-    draw_circle(cx - w * 0.205, y + h * 0.39, w * 0.042, skin_shade);
-    draw_circle(cx + w * 0.205, y + h * 0.39, w * 0.042, skin_shade);
+#[inline]
+fn ps_smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let d = e1 - e0;
+    if d.abs() < 1e-6 {
+        return if x < e0 { 0.0 } else { 1.0 };
+    }
+    let t = ((x - e0) / d).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
-    // Скульптурная голова (овал + подбородок + светотень лба)
-    draw_circle(cx, y + h * 0.36, w * 0.205, skin);
-    draw_rectangle(cx - w * 0.185, y + h * 0.36, w * 0.37, h * 0.11, skin);
-    draw_circle(cx, y + h * 0.46, w * 0.155, skin);
-    // Светотень на правой щеке и блик на лбу
-    draw_circle(cx - w * 0.04, y + h * 0.28, w * 0.10, Color::from_rgba(255, 232, 206, 48));
-    draw_rectangle(cx + w * 0.08, y + h * 0.32, w * 0.10, h * 0.16, Color::from_rgba(148, 106, 76, 40));
+#[inline]
+fn ps_mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let tc = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * tc,
+        a[1] + (b[1] - a[1]) * tc,
+        a[2] + (b[2] - a[2]) * tc,
+    ]
+}
 
-    // Волосы и цвет растительности по типажу лидера 1910
-    let hair = if is_elder {
-        Color::from_rgba(218, 216, 208, 255) // Седые бакенбарды Франца Иосифа
-    } else if is_kaiser {
-        Color::from_rgba(104, 82, 58, 255)
-    } else if is_asian || is_ottoman {
-        Color::from_rgba(38, 34, 32, 255)
+#[inline]
+fn ps_mul3(a: [f32; 3], m: f32) -> [f32; 3] {
+    [
+        (a[0] * m).clamp(0.0, 255.0),
+        (a[1] * m).clamp(0.0, 255.0),
+        (a[2] * m).clamp(0.0, 255.0),
+    ]
+}
+
+#[inline]
+fn ps_hash(x: i32, y: i32, seed: i32) -> f32 {
+    let mut n = (x.wrapping_mul(374_761_393))
+        ^ (y.wrapping_mul(668_265_263))
+        ^ (seed.wrapping_mul(1_442_695_041));
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    ((n ^ (n >> 16)) & 0xFF) as f32 / 255.0
+}
+
+#[inline]
+fn ps_noise(x: f32, y: f32, seed: i32) -> f32 {
+    let ix = x.floor() as i32;
+    let iy = y.floor() as i32;
+    let fx = x - ix as f32;
+    let fy = y - iy as f32;
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+    let a = ps_hash(ix, iy, seed);
+    let b = ps_hash(ix + 1, iy, seed);
+    let c = ps_hash(ix, iy + 1, seed);
+    let d = ps_hash(ix + 1, iy + 1, seed);
+    let ab = a + (b - a) * ux;
+    let cd = c + (d - c) * ux;
+    ab + (cd - ab) * uy
+}
+
+#[inline]
+fn head_hw(gy: f32, head_w: f32, jaw_w: f32) -> f32 {
+    let t = gy + 0.22;
+    if t < 0.0 {
+        let r = (-t / 0.54).clamp(0.0, 1.0);
+        head_w * (1.0 - r * r * 0.96).max(0.0).sqrt() * 0.98
     } else {
-        Color::from_rgba(78, 56, 40, 255)
+        let r = (t / 0.49).clamp(0.0, 1.0);
+        let taper = 1.0 - (1.0 - jaw_w) * r.powf(1.7);
+        head_w * taper * (1.0 - r.powf(2.35)).max(0.0).sqrt()
+    }
+}
+
+fn render_leader_portrait_texture(tag: &str, country_col: [u8; 3]) -> Texture2D {
+    let st = leader_style_for(tag, country_col);
+    let mut img = Image::gen_image_color(PORT_W as u16, PORT_H as u16, Color::from_rgba(18, 20, 24, 255));
+    let bg_tint = [
+        country_col[0] as f32 * 0.14 + 34.0,
+        country_col[1] as f32 * 0.14 + 34.0,
+        country_col[2] as f32 * 0.14 + 30.0,
+    ];
+    let gold = [220.0, 182.0, 76.0];
+    let hy = -0.20_f32;
+    let hair_dark = ps_mul3(st.hair, 0.72);
+    let skin_shade_base = ps_mul3(st.skin, 0.70);
+
+    for py in 0..PORT_H {
+        let ny = (py as f32 + 0.5) / PORT_H as f32 * 2.0 - 1.0;
+        let gy = ny * PORT_ASPECT;
+        for px in 0..PORT_W {
+            let nx = (px as f32 + 0.5) / PORT_W as f32 * 2.0 - 1.0;
+            let gx = nx;
+
+            // 1. Студийный фон с драпировкой, тёплым ореолом Рембрандта и фактурой холста
+            let fold = 0.5 + 0.5 * (gx * 7.0 + ps_noise(gx * 2.8, gy * 1.4, st.seed) * 0.85).sin();
+            let canvas = (ps_noise(px as f32 * 0.36, py as f32 * 0.24, st.seed + 5) - 0.5) * 0.08
+                + (ps_noise(px as f32 * 1.15, py as f32 * 1.15, st.seed + 13) - 0.5) * 0.04;
+            let glow = (-((gx + 0.08) * (gx + 0.08) / 0.65 + (gy + 0.30) * (gy + 0.30) / 0.88)).exp();
+            let rad = (gx * 0.92).hypot(gy * 0.82);
+            let vig = 1.0 - 0.48 * ps_smoothstep(0.50, 1.42, rad);
+            let mut col = ps_mul3(bg_tint, (0.72 + 0.26 * fold + 0.85 * glow + canvas) * vig);
+
+            // 2. Задние волосы (высокая причёска Вильгельмины / коса Цзайфэна)
+            if st.female {
+                let d_updo = ((gx / 0.49).powi(2) + ((gy + 0.40) / 0.45).powi(2)).sqrt();
+                let a_up = 1.0 - ps_smoothstep(0.88, 1.04, d_updo);
+                if a_up > 0.0 {
+                    let sn = ps_noise(gx * 18.0, gy * 14.0, st.seed + 3);
+                    col = ps_mix3(col, ps_mul3(st.hair, 0.62 + 0.34 * sn), a_up);
+                }
+                let d_bun = ((gx / 0.24).powi(2) + ((gy + 0.80) / 0.16).powi(2)).sqrt();
+                let a_bun = 1.0 - ps_smoothstep(0.80, 1.06, d_bun);
+                if a_bun > 0.0 {
+                    col = ps_mix3(col, ps_mul3(st.hair, 0.78 - gx * 0.25), a_bun);
+                }
+            } else if st.headgear == LeaderHeadgear::QingQueue {
+                let qx = gx - (0.31 + (gy - 0.10) * 0.05);
+                if (-0.05..=0.65).contains(&gy) && qx.abs() < 0.09 {
+                    let wave = 0.72 + 0.28 * (gy * 34.0).sin();
+                    let a_q = 1.0 - ps_smoothstep(0.045, 0.075, qx.abs());
+                    col = ps_mix3(col, ps_mul3(st.hair, wave), a_q * 0.92);
+                }
+            }
+
+            // 3. Плечи, торс, мундиры, рубашки, эполеты и награды
+            let sh_top = 0.46 + 0.34 * gx.abs().powf(1.72);
+            let a_torso = ps_smoothstep(sh_top - 0.025, sh_top + 0.025, gy)
+                * (1.0 - ps_smoothstep(0.98, 1.06, gx.abs() - (gy - 0.55) * 0.35));
+            if a_torso > 0.0 {
+                let fabric_n = (ps_noise(px as f32 * 0.48, py as f32 * 0.48, st.seed + 17) - 0.5) * 0.07;
+                let tl = (0.76 + 0.30 * (0.32 - gx * 0.58) - 0.22 * ps_smoothstep(0.55, 1.15, gx.abs()) + fabric_n)
+                    .clamp(0.45, 1.18);
+                let mut tc = ps_mul3(st.coat, tl);
+
+                match st.outfit {
+                    LeaderOutfit::Military => {
+                        if gx.abs() < 0.024 && gy > 0.56 {
+                            tc = ps_mul3(tc, 0.68);
+                        }
+                        for by in [0.68_f32, 0.86, 1.04] {
+                            let bd = gx.hypot(gy - by);
+                            if bd < 0.048 {
+                                let bl = 0.82 + 0.42 * (0.018 - gx) / 0.048;
+                                tc = ps_mix3(tc, ps_mul3(gold, bl), 1.0 - ps_smoothstep(0.032, 0.046, bd));
+                            }
+                        }
+                        for side in [-1.0_f32, 1.0] {
+                            let sh_y = 0.46 + 0.34 * 0.72_f32.powf(1.72) + 0.035;
+                            let dx = gx - side * 0.70;
+                            let dy = gy - (sh_y + side * dx * 0.30);
+                            let ed = ((dx / 0.24).powi(2) + (dy / 0.088).powi(2)).sqrt();
+                            let a_ep = 1.0 - ps_smoothstep(0.84, 1.06, ed);
+                            if a_ep > 0.0 {
+                                let fringe = 0.82 + 0.22 * (dx * 58.0).sin();
+                                let el = fringe * (1.06 - side * 0.14 - dy * 2.0);
+                                tc = ps_mix3(tc, ps_mul3(gold, el), a_ep);
+                            }
+                        }
+                        if st.aiguillette && gx < -0.10 && gx > -0.66 && gy > 0.58 && gy < 1.06 {
+                            let loop_d = ((gx + 0.36) * 2.1).hypot((gy - 0.78) * 1.45) - 0.38;
+                            let a_ag = 1.0 - ps_smoothstep(0.016, 0.034, loop_d.abs());
+                            let braid = 0.85 + 0.20 * ((gx + gy) * 70.0).sin();
+                            tc = ps_mix3(tc, ps_mul3(gold, braid), a_ag * 0.88);
+                        }
+                        if st.ribbons && (0.20..=0.58).contains(&gx) && (0.72..=0.81).contains(&gy) {
+                            let rcols = [
+                                [186.0, 48.0, 44.0],
+                                [234.0, 232.0, 224.0],
+                                [48.0, 92.0, 168.0],
+                                [214.0, 174.0, 58.0],
+                            ];
+                            let idx = (((gx - 0.20) * 32.0).floor() as i32).rem_euclid(4) as usize;
+                            let bar_m = if gy < 0.745 { 1.08 } else if gy > 0.785 { 0.80 } else { 0.96 };
+                            tc = ps_mix3(tc, ps_mul3(rcols[idx], bar_m), 0.94);
+                        }
+                        for mi in 0..st.medal_stars.min(2) {
+                            let mx = if mi == 0 { 0.30 } else { 0.52 };
+                            let my = if mi == 0 { 0.94 } else { 0.98 };
+                            let md = (gx - mx).hypot(gy - my);
+                            let mang = (gy - my).atan2(gx - mx);
+                            let star_r = 0.072 + 0.022 * (mang * 8.0).cos();
+                            let a_st = 1.0 - ps_smoothstep(star_r - 0.012, star_r + 0.010, md);
+                            if a_st > 0.0 {
+                                tc = ps_mix3(tc, [224.0, 228.0, 234.0], a_st * 0.94);
+                                let a_mid = 1.0 - ps_smoothstep(0.026, 0.036, md);
+                                let mid_c = if mi == 0 { [186.0, 46.0, 44.0] } else { gold };
+                                tc = ps_mix3(tc, mid_c, a_mid);
+                            }
+                        }
+                    }
+                    LeaderOutfit::Republican => {
+                        let v_w = (1.0 - ps_smoothstep(0.46, 1.02, gy)) * 0.26 + 0.02;
+                        if gy > 0.44 && gx.abs() < v_w + 0.08 {
+                            let lap_a = (1.0 - ps_smoothstep(v_w + 0.055, v_w + 0.085, gx.abs()))
+                                * ps_smoothstep(v_w - 0.015, v_w + 0.015, gx.abs());
+                            tc = ps_mix3(tc, ps_mul3([56.0, 58.0, 66.0], 0.92 - gx * 0.3), lap_a * 0.65);
+                            let sh_a = 1.0 - ps_smoothstep(v_w - 0.016, v_w + 0.008, gx.abs());
+                            if sh_a > 0.0 {
+                                let mut wc = ps_mul3([232.0, 230.0, 224.0], 0.94 - gx.abs() * 0.6);
+                                let tie_w = 0.044 + 0.018 * ps_smoothstep(0.54, 0.88, gy);
+                                let tie_a = (1.0 - ps_smoothstep(tie_w - 0.010, tie_w + 0.010, gx.abs()))
+                                    * ps_smoothstep(0.50, 0.56, gy);
+                                wc = ps_mix3(wc, [28.0, 26.0, 32.0], tie_a);
+                                let pin_d = gx.hypot(gy - 0.68);
+                                wc = ps_mix3(wc, [238.0, 232.0, 214.0], 1.0 - ps_smoothstep(0.010, 0.020, pin_d));
+                                tc = ps_mix3(tc, wc, sh_a);
+                            }
+                        }
+                        if let Some(pin) = st.lapel_pin {
+                            let pd = ((gx - 0.40) / 0.052).hypot((gy - 0.80) / 0.020);
+                            tc = ps_mix3(tc, pin, (1.0 - ps_smoothstep(0.70, 1.05, pd)) * 0.92);
+                        }
+                    }
+                    LeaderOutfit::QingRobe => {
+                        let med_d = gx.hypot(gy - 0.96);
+                        let a_med = 1.0 - ps_smoothstep(0.28, 0.31, med_d);
+                        if a_med > 0.0 {
+                            let pat = 0.5 + 0.5 * (med_d * 42.0).sin() * ((gy - 0.96).atan2(gx) * 8.0).cos();
+                            tc = ps_mix3(tc, ps_mix3([148.0, 42.0, 36.0], gold, 0.35 + 0.65 * pat), a_med * 0.88);
+                        }
+                        let bead_d = ((gx / 0.44).powi(2) + ((gy - 0.52) / 0.66).powi(2)).sqrt() - 1.0;
+                        if bead_d.abs() < 0.06 && gy > 0.48 {
+                            let ang = (gy - 0.52).atan2(gx);
+                            let bead = 0.5 + 0.5 * (ang * 26.0).sin();
+                            let a_b = (1.0 - ps_smoothstep(0.018, 0.042, bead_d.abs())) * bead;
+                            tc = ps_mix3(tc, [238.0, 234.0, 224.0], a_b * 0.95);
+                        }
+                    }
+                    LeaderOutfit::RoyalGown => {
+                        if gy > 0.44 && gy < 0.72 && gx.abs() < 0.42 {
+                            let lace = 0.88 + 0.14 * (gx * 52.0).sin() * (gy * 44.0).cos();
+                            tc = ps_mix3(tc, ps_mul3([242.0, 238.0, 228.0], lace), 0.72 * (1.0 - ps_smoothstep(0.58, 0.72, gy)));
+                        }
+                        for pr in [0.46_f32, 0.56] {
+                            let pd = ((gx / 0.32).powi(2) + ((gy - 0.42) / pr).powi(2)).sqrt() - 1.0;
+                            if pd.abs() < 0.055 && gy > 0.46 {
+                                let bead = (0.5 + 0.5 * (gx * 62.0).sin()).clamp(0.0, 1.0);
+                                let a_p = (1.0 - ps_smoothstep(0.015, 0.040, pd.abs())) * (0.55 + 0.45 * bead);
+                                tc = ps_mix3(tc, [248.0, 244.0, 236.0], a_p);
+                            }
+                        }
+                        let md = (gx - 0.32).hypot(gy - 0.90);
+                        let star_r = 0.080 + 0.025 * ((gy - 0.90).atan2(gx - 0.32) * 8.0).cos();
+                        tc = ps_mix3(tc, [232.0, 234.0, 240.0], 1.0 - ps_smoothstep(star_r - 0.012, star_r + 0.010, md));
+                    }
+                    LeaderOutfit::AbyssinianCloak => {
+                        let v_sh = (1.0 - ps_smoothstep(0.46, 1.15, gy)) * 0.24 + 0.06;
+                        if gy > 0.46 {
+                            let a_w = 1.0 - ps_smoothstep(v_sh - 0.02, v_sh + 0.02, gx.abs());
+                            tc = ps_mix3(tc, ps_mul3([232.0, 224.0, 206.0], 0.92 - gx * 0.25), a_w);
+                            let brd = 1.0 - ps_smoothstep(0.015, 0.050, (gx.abs() - v_sh - 0.05).abs());
+                            let fil = 0.72 + 0.32 * (gy * 44.0).sin();
+                            tc = ps_mix3(tc, ps_mul3(gold, fil), brd * 0.92);
+                        }
+                    }
+                    LeaderOutfit::OmaniBisht => {
+                        let v_sh = 0.26 + 0.08 * (gy - 0.48);
+                        if gy > 0.46 {
+                            let a_w = 1.0 - ps_smoothstep(v_sh - 0.02, v_sh + 0.02, gx.abs());
+                            tc = ps_mix3(tc, ps_mul3([236.0, 232.0, 222.0], 0.94 - gx * 0.22), a_w);
+                            let brd = 1.0 - ps_smoothstep(0.012, 0.048, (gx.abs() - v_sh - 0.03).abs());
+                            tc = ps_mix3(tc, ps_mul3(gold, 0.92 - gx * 0.20), brd * 0.95);
+                        }
+                    }
+                }
+
+                // Диагональная лента поверх мундира / рубашки / пиджака
+                if let Some(s1) = st.sash {
+                    let sd = gx * 0.74 - (gy - 0.80) * 0.66;
+                    let half_w = if st.sash3.is_some() { 0.135 } else if st.sash2.is_some() { 0.125 } else { 0.115 };
+                    let a_s = (1.0 - ps_smoothstep(half_w - 0.012, half_w + 0.012, sd.abs()))
+                        * ps_smoothstep(0.48, 0.56, gy);
+                    if a_s > 0.0 {
+                        let silk = 0.86 + 0.18 * (sd * 48.0).sin() - gx * 0.22;
+                        let s_col = if let (Some(s2), Some(s3)) = (st.sash2, st.sash3) {
+                            let u = (sd + half_w) / (2.0 * half_w);
+                            if u < 0.333 { s1 } else if u < 0.666 { s2 } else { s3 }
+                        } else if let Some(s2) = st.sash2 {
+                            let u = (sd + half_w) / (2.0 * half_w);
+                            if (0.34..0.66).contains(&u) { s2 } else { s1 }
+                        } else {
+                            s1
+                        };
+                        tc = ps_mix3(tc, ps_mul3(s_col, silk), a_s);
+                        let rim_a = 1.0 - ps_smoothstep(0.008, 0.018, (sd.abs() - half_w + 0.008).abs());
+                        tc = ps_mix3(tc, ps_mul3(gold, 0.82), rim_a * ps_smoothstep(0.50, 0.56, gy) * 0.45);
+                    }
+                }
+                col = ps_mix3(col, tc, a_torso);
+            }
+
+            // 4. Шея и высокий стоячий воротник
+            let neck_w = 0.175 + 0.065 * ps_smoothstep(0.24, 0.56, gy);
+            if (0.16..=0.60).contains(&gy) {
+                let a_n = 1.0 - ps_smoothstep(neck_w - 0.02, neck_w + 0.02, gx.abs());
+                if a_n > 0.0 {
+                    let nl = 0.68 + 0.30 * (0.35 - gx * 1.45);
+                    let chin_ao = 0.50 + 0.50 * ps_smoothstep(0.24, 0.44, gy);
+                    col = ps_mix3(col, ps_mul3(st.skin, nl * chin_ao), a_n);
+                }
+            }
+            if matches!(st.outfit, LeaderOutfit::Military | LeaderOutfit::QingRobe) && (0.38..=0.58).contains(&gy) {
+                let cw = 0.22 + 0.055 * ps_smoothstep(0.38, 0.58, gy);
+                let cy_top = 0.405 + 0.04 * (gx * gx) * 6.0;
+                let a_c = (1.0 - ps_smoothstep(cw - 0.016, cw + 0.016, gx.abs()))
+                    * ps_smoothstep(cy_top - 0.016, cy_top + 0.016, gy);
+                if a_c > 0.0 {
+                    let mut cc = ps_mul3(st.coat, 0.86 - gx * 0.26);
+                    if (gy - cy_top).abs() < 0.028 || (gy - 0.56).abs() < 0.022 {
+                        cc = ps_mul3(st.collar_trim, 0.94 - gx * 0.22);
+                    } else if gx.abs() > 0.07 && (gy - 0.48).abs() < 0.022 {
+                        let oak = 0.6 + 0.4 * (gx * 54.0).sin();
+                        cc = ps_mix3(cc, ps_mul3(gold, oak), 0.72);
+                    }
+                    col = ps_mix3(col, cc, a_c);
+                }
+            }
+
+            // 5. Уши (за контуром скулы)
+            for side in [-1.0_f32, 1.0] {
+                let ear_cx = head_hw(-0.14, st.head_w, st.jaw_w) * 0.98 * side;
+                let ex = (gx - ear_cx) / 0.072;
+                let ey = (gy + 0.14) / 0.142;
+                let de = ex.hypot(ey);
+                let a_ear = 1.0 - ps_smoothstep(0.82, 1.06, de);
+                if a_ear > 0.0 {
+                    let inner = 1.0 - ps_smoothstep(0.24, 0.68, (ex + side * 0.18).hypot(ey));
+                    let el = 0.78 - 0.12 * side - 0.26 * inner;
+                    col = ps_mix3(col, ps_mul3(st.skin, el), a_ear);
+                }
+            }
+
+            // 6. Голова: скульптурный овал + светотень Рембрандта + черты лица
+            let hw = head_hw(gy, st.head_w, st.jaw_w);
+            let d_head = if (-0.76..=0.28).contains(&gy) { gx.abs() - hw } else { 1.0 };
+            let a_head = 1.0 - ps_smoothstep(-0.022, 0.020, d_head);
+            if a_head > 0.0 {
+                let nx_s = (gx / hw.max(0.05)).clamp(-1.0, 1.0);
+                let ny_s = ((gy - hy) / 0.50).clamp(-1.0, 1.0);
+                let nz_s = (1.0 - 0.68 * nx_s * nx_s - 0.52 * ny_s * ny_s).max(0.02).sqrt();
+                let ndotl = (-0.42 * nx_s - 0.34 * ny_s + 0.84 * nz_s).clamp(0.14, 1.16);
+                let lit = 0.56 + 0.50 * ndotl;
+                let mut sc = ps_mul3(st.skin, lit);
+
+                let ch_d = (gx + 0.185).hypot(gy + 0.04).min((gx - 0.185).hypot(gy + 0.04));
+                let blush = (-ch_d * ch_d / 0.026).exp() * if st.female { 0.22 } else { 0.13 };
+                sc = ps_mix3(sc, [218.0, 122.0, 108.0], blush);
+
+                let fh_d = ((gx + 0.07) / 0.19).hypot((gy + 0.44) / 0.12);
+                sc = ps_mix3(sc, ps_mul3(st.skin, 1.14), (-fh_d * fh_d * 2.2).exp() * 0.34);
+
+                for side in [-1.0_f32, 1.0] {
+                    let sd = ((gx - side * 0.165) / 0.118).hypot((gy + 0.20) / 0.078);
+                    sc = ps_mul3(sc, 1.0 - 0.18 * (-sd * sd * 1.6).exp());
+                }
+                if st.age > 0.38 {
+                    let wr_s = (st.age - 0.38) * 0.30;
+                    for wy in [-0.46_f32, -0.41] {
+                        let wd = (gy - (wy + 0.06 * gx * gx)).abs();
+                        if gx.abs() < 0.22 {
+                            sc = ps_mul3(sc, 1.0 - wr_s * (1.0 - ps_smoothstep(0.004, 0.014, wd)));
+                        }
+                    }
+                    for side in [-1.0_f32, 1.0] {
+                        let f_x = side * (0.08 + (gy + 0.02) * 0.55);
+                        if (-0.02..=0.14).contains(&gy) {
+                            let fd = (gx - f_x).abs();
+                            sc = ps_mul3(sc, 1.0 - wr_s * 0.85 * (1.0 - ps_smoothstep(0.006, 0.022, fd)));
+                        }
+                    }
+                }
+                sc = ps_mul3(sc, 0.97 + 0.05 * ps_noise(px as f32 * 0.65, py as f32 * 0.65, st.seed + 2));
+                let jaw_ao = ps_smoothstep(0.08, 0.28, gy) * (0.18 + 0.18 * ps_smoothstep(-0.1, 0.4, gx));
+                sc = ps_mul3(sc, 1.0 - jaw_ao * 0.52);
+
+                // Нос (спинка, тень справа, кончик и ноздри)
+                let nose_w = 0.044 + 0.036 * ps_smoothstep(-0.20, -0.02, gy);
+                if (-0.23..=0.00).contains(&gy) {
+                    let nr = (-((gx + 0.016) / (nose_w * 0.62)).powi(2)).exp()
+                        * (-((gy + 0.11) / 0.11).powi(2)).exp();
+                    let nsh = (-((gx - 0.042) / (nose_w * 0.82)).powi(2)).exp()
+                        * (-((gy + 0.09) / 0.11).powi(2)).exp();
+                    sc = ps_mix3(sc, ps_mul3(st.skin, 1.15), nr * 0.44);
+                    sc = ps_mul3(sc, 1.0 - nsh * 0.25);
+                }
+                let un_d = (gx / 0.072).hypot((gy + 0.010) / 0.028);
+                sc = ps_mul3(sc, 1.0 - 0.30 * (-un_d * un_d * 2.0).exp());
+                for side in [-1.0_f32, 1.0] {
+                    let nd = ((gx - side * 0.042) / 0.020).hypot((gy + 0.022) / 0.014);
+                    sc = ps_mix3(sc, ps_mul3(st.skin, 0.34), (1.0 - ps_smoothstep(0.50, 1.05, nd)) * 0.78);
+                }
+
+                // Миндалевидные глаза (склера, радужка, зрачок, блик, веки)
+                for side in [-1.0_f32, 1.0] {
+                    let ex = gx - side * 0.162;
+                    let ey = gy + 0.202;
+                    let almond = ex.abs() / 0.086;
+                    if almond < 1.15 {
+                        let lid_h = 0.036 * (1.0 - almond.min(1.0).powi(2)).max(0.0).sqrt();
+                        if lid_h > 0.002 && ey.abs() < lid_h + 0.024 {
+                            let a_scl = (1.0 - ps_smoothstep(lid_h * 0.76, lid_h * 1.06, ey.abs()))
+                                * (1.0 - ps_smoothstep(0.84, 1.05, almond));
+                            let mut eye_c = [234.0, 228.0, 220.0];
+                            let di = (ex / 0.033).hypot(ey / 0.033);
+                            eye_c = ps_mix3(eye_c, st.iris, 1.0 - ps_smoothstep(0.76, 1.05, di));
+                            eye_c = ps_mix3(eye_c, [20.0, 20.0, 24.0], 1.0 - ps_smoothstep(0.32, 0.48, di));
+                            let gl = ((ex + 0.012) / 0.010).hypot((ey + 0.012) / 0.010);
+                            eye_c = ps_mix3(eye_c, [255.0, 252.0, 242.0], 1.0 - ps_smoothstep(0.45, 1.1, gl));
+                            sc = ps_mix3(sc, eye_c, a_scl);
+                            let ul_d = (ey + lid_h * 0.90).abs();
+                            let a_ul = (1.0 - ps_smoothstep(0.005, 0.016, ul_d))
+                                * (1.0 - ps_smoothstep(0.82, 1.08, almond));
+                            sc = ps_mix3(sc, [42.0, 30.0, 24.0], a_ul * 0.86);
+                        }
+                    }
+                }
+
+                // Изогнутые брови
+                for side in [-1.0_f32, 1.0] {
+                    let bx = (gx - side * 0.162) * side;
+                    if (-0.095..=0.098).contains(&bx) {
+                        let arc_y = -0.285 + 0.020 * (bx * 9.5).powi(2) + 0.010 * bx;
+                        let bt = 0.021 * st.brow_thick * (1.0 - 0.35 * (bx * 10.0).abs());
+                        let a_br = (1.0 - ps_smoothstep(bt * 0.42, bt * 1.18, (gy - arc_y).abs()))
+                            * (0.66 + 0.34 * ps_noise(gx * 42.0, gy * 30.0, st.seed + 21));
+                        sc = ps_mix3(sc, hair_dark, a_br * 0.88);
+                    }
+                }
+
+                // Губы (лук Купидона + тень нижней губы + линия смыкания)
+                let mx_r = gx.abs() / 0.112;
+                if mx_r < 1.1 && (0.02..=0.16).contains(&gy) {
+                    let up_y = 0.080 - 0.011 * (gx * 26.0).cos() + 0.018 * mx_r * mx_r;
+                    let lo_y = 0.092 + 0.032 * (1.0 - mx_r.min(1.0).powi(2));
+                    let a_up = (1.0 - ps_smoothstep(0.011, 0.024, (gy - up_y).abs()))
+                        * (1.0 - ps_smoothstep(0.75, 1.02, mx_r));
+                    let a_lo = (1.0 - ps_smoothstep(0.014, 0.028, (gy - lo_y).abs()))
+                        * (1.0 - ps_smoothstep(0.72, 1.00, mx_r));
+                    let lip_u = if st.female { [164.0, 92.0, 88.0] } else { [146.0, 88.0, 82.0] };
+                    let lip_l = if st.female { [196.0, 118.0, 112.0] } else { [178.0, 112.0, 104.0] };
+                    sc = ps_mix3(sc, lip_u, a_up * 0.66);
+                    sc = ps_mix3(sc, lip_l, a_lo * 0.64);
+                    let pt_d = (gy - (0.090 + 0.010 * mx_r * mx_r)).abs();
+                    let a_pt = (1.0 - ps_smoothstep(0.004, 0.012, pt_d))
+                        * (1.0 - ps_smoothstep(0.78, 1.02, mx_r));
+                    sc = ps_mix3(sc, [72.0, 38.0, 36.0], a_pt * 0.80);
+                }
+
+                // Растительность на лице с направлением волосков (без прямоугольников)
+                if st.facial != FacialHair::None {
+                    let sn = ps_noise(gx * 34.0, gy * 19.0, st.seed + 33);
+                    let st_c = ps_mul3(st.hair, 0.72 + 0.44 * sn);
+                    match st.facial {
+                        FacialHair::RoyalBeard => {
+                            if gy >= -0.02 {
+                                let jaw_e = ps_smoothstep(0.00, 0.14, gy)
+                                    * (1.0 - ps_smoothstep(hw * 0.70, hw * 1.05, gx.abs() - 0.04));
+                                sc = ps_mix3(sc, st_c, jaw_e * (0.78 + 0.22 * sn));
+                            }
+                        }
+                        FacialHair::MuttonChops => {
+                            for side in [-1.0_f32, 1.0] {
+                                let mc_d = ((gx - side * 0.282) / 0.148).hypot((gy - 0.055) / 0.185);
+                                let a_mc = (1.0 - ps_smoothstep(0.55, 1.08, mc_d)) * (0.72 + 0.28 * sn);
+                                sc = ps_mix3(sc, st_c, a_mc * 0.94);
+                            }
+                        }
+                        FacialHair::MustacheGoatee => {
+                            let gd = (gx / 0.115).hypot((gy - 0.195) / 0.095);
+                            let a_g = (1.0 - ps_smoothstep(0.50, 1.04, gd)) * (0.72 + 0.28 * sn);
+                            sc = ps_mix3(sc, st_c, a_g * 0.90);
+                        }
+                        _ => {}
+                    }
+                    let mx_n = gx.abs();
+                    let (my_c, mt_t, lim) = match st.facial {
+                        FacialHair::ThinMustache => (0.042 + 0.020 * (mx_n / 0.18).powf(1.4), 0.024, 0.16),
+                        FacialHair::HandlebarUp => (
+                            0.042 + 0.024 * ((mx_n / 0.20).min(1.0) * std::f32::consts::PI).sin()
+                                - 0.095 * (((mx_n - 0.12).max(0.0)) / 0.14).powf(1.5),
+                            0.042 * (1.0 - 0.62 * (mx_n / 0.28).clamp(0.0, 1.0)),
+                            0.27,
+                        ),
+                        FacialHair::DroopingMustache => (0.040 + 0.068 * (mx_n / 0.22).powf(1.7), 0.046, 0.23),
+                        FacialHair::Walrus | FacialHair::RoyalBeard | FacialHair::MuttonChops => {
+                            (0.036 + 0.048 * (mx_n / 0.22).powf(1.6), 0.052, 0.24)
+                        }
+                        _ => (0.040 + 0.032 * (mx_n / 0.20).powf(1.5), 0.040, 0.21),
+                    };
+                    if mx_n < lim + 0.025 {
+                        let a_m = (1.0 - ps_smoothstep(mt_t * 0.42, mt_t * 1.24, (gy - my_c).abs()))
+                            * (1.0 - ps_smoothstep(lim - 0.05, lim, mx_n))
+                            * (0.76 + 0.24 * sn);
+                        sc = ps_mix3(sc, st_c, a_m * 0.94);
+                    }
+                }
+
+                // Пенсне (Густав V)
+                if st.glasses {
+                    for side in [-1.0_f32, 1.0] {
+                        let gl_d = ((gx - side * 0.162) / 0.105).hypot((gy + 0.202) / 0.072);
+                        let a_rim = 1.0 - ps_smoothstep(0.04, 0.14, (gl_d - 1.0).abs());
+                        sc = ps_mix3(sc, [188.0, 168.0, 108.0], a_rim * 0.85);
+                    }
+                    if gx.abs() < 0.06 && (gy + 0.21).abs() < 0.015 {
+                        sc = ps_mix3(sc, [188.0, 168.0, 108.0], 0.88);
+                    }
+                }
+
+                col = ps_mix3(col, sc, a_head);
+            }
+
+            // 7. Естественные волосы по контуру черепа ИЛИ исторический головной убор
+            match st.headgear {
+                LeaderHeadgear::None => {
+                    let h_env_hw = st.head_w * if st.female { 1.22 } else { 1.11 };
+                    let h_top_y = if st.female { -0.84 } else { -0.80 };
+                    if gy <= -0.10 {
+                        let r_y = ((-0.20 - gy) / (-(h_top_y + 0.20))).clamp(0.0, 1.0);
+                        let mut outer_hw = h_env_hw * (1.0 - r_y.powf(2.2)).max(0.0).sqrt();
+                        if gy > -0.26 {
+                            let mix_t = ps_smoothstep(-0.26, -0.10, gy);
+                            outer_hw += (st.head_w * 1.01 - outer_hw) * mix_t;
+                        }
+                        let part_notch = 0.036 * (-((gx - st.part_x) / 0.058).powi(2)).exp();
+                        let mut hl_y = -0.45 - st.receding * 0.14 + 0.50 * gx * gx + part_notch;
+                        if gx.abs() > 0.29 {
+                            let t_s = ps_smoothstep(0.29, 0.40, gx.abs());
+                            hl_y += (-0.16 - hl_y) * t_s;
+                        }
+                        let a_out = 1.0 - ps_smoothstep(outer_hw - 0.025, outer_hw + 0.016, gx.abs());
+                        let mut a_in = 1.0 - ps_smoothstep(hl_y - 0.048, hl_y + 0.022, gy);
+                        if st.receding > 0.50 && gx.abs() < 0.29 && gy < -0.46 {
+                            a_in *= ps_smoothstep(0.16, 0.31, gx.abs());
+                        }
+                        let a_h = a_out * a_in;
+                        if a_h > 0.004 {
+                            let ang = (gy + 0.20).atan2(gx);
+                            let strand = 0.5 + 0.5 * (ang * 32.0 + ps_noise(gx * 18.0, gy * 18.0, st.seed + 41) * 3.2).sin();
+                            let rim = 0.24 * (-((gy - h_top_y - 0.08) / 0.18).powi(2)).exp() * (1.0 - gx.max(0.0));
+                            let hl_l = 0.72 + 0.30 * (0.36 - gx * 0.78) + 0.22 * strand + rim;
+                            col = ps_mix3(col, ps_mul3(st.hair, hl_l), a_h * 0.97);
+                        }
+                    }
+                }
+                LeaderHeadgear::Fez => {
+                    if (-0.98..=-0.43).contains(&gy) {
+                        let t = (gy + 0.98) / 0.55;
+                        let fw = 0.30 + 0.08 * t;
+                        let rim_y = -0.45 + 0.036 * gx * gx * 5.0;
+                        let a_f = (1.0 - ps_smoothstep(fw - 0.020, fw + 0.020, gx.abs()))
+                            * (1.0 - ps_smoothstep(rim_y - 0.014, rim_y + 0.014, gy));
+                        if a_f > 0.0 {
+                            let fl = 0.68 + 0.44 * (0.35 - gx * 1.15);
+                            col = ps_mix3(col, ps_mul3([160.0, 32.0, 36.0], fl), a_f);
+                        }
+                    }
+                    if (0.28..=0.44).contains(&gx) && (-0.94..=-0.44).contains(&gy) {
+                        let tx = 0.31 + (gy + 0.94) * 0.20;
+                        col = ps_mix3(col, [22.0, 22.0, 26.0], 1.0 - ps_smoothstep(0.028, 0.052, (gx - tx).abs()));
+                    }
+                }
+                LeaderHeadgear::KarakulCap => {
+                    if (-1.00..=-0.44).contains(&gy) {
+                        let t = (gy + 1.00) / 0.56;
+                        let fw = 0.34 + 0.07 * t;
+                        let rim_y = -0.46 + 0.03 * gx * gx * 4.5;
+                        let a_f = (1.0 - ps_smoothstep(fw - 0.025, fw + 0.025, gx.abs()))
+                            * (1.0 - ps_smoothstep(rim_y - 0.015, rim_y + 0.015, gy));
+                        if a_f > 0.0 {
+                            let curl = ps_noise(px as f32 * 0.55, py as f32 * 0.55, st.seed + 55);
+                            let fl = (0.65 + 0.55 * curl) * (0.95 - gx * 0.32);
+                            col = ps_mix3(col, ps_mul3([34.0, 32.0, 32.0], fl), a_f);
+                            let bd = (gx / 0.068).hypot((gy + 0.72) / 0.095);
+                            if bd < 1.1 {
+                                col = ps_mix3(col, gold, 1.0 - ps_smoothstep(0.75, 1.05, bd));
+                                col = ps_mix3(col, [32.0, 148.0, 88.0], 1.0 - ps_smoothstep(0.35, 0.55, bd));
+                            }
+                        }
+                    }
+                }
+                LeaderHeadgear::Headwrap => {
+                    if (-0.88..=-0.38).contains(&gy) {
+                        let r_y = ((-0.46 - gy) / 0.42).clamp(-1.0, 1.0);
+                        let hw_w = 0.46 * (1.0 - r_y * r_y * 0.45).max(0.0).sqrt();
+                        let rim_y = -0.42 + 0.045 * gx * gx * 4.0;
+                        let a_h = (1.0 - ps_smoothstep(hw_w - 0.025, hw_w + 0.020, gx.abs()))
+                            * (1.0 - ps_smoothstep(rim_y - 0.015, rim_y + 0.015, gy));
+                        if a_h > 0.0 {
+                            let fold_w = 0.86 + 0.16 * (gy * 36.0 + gx * 8.0).sin();
+                            col = ps_mix3(col, ps_mul3([232.0, 226.0, 214.0], fold_w * (0.98 - gx * 0.25)), a_h);
+                        }
+                    }
+                }
+                LeaderHeadgear::MassarTurban => {
+                    if (-0.98..=-0.38).contains(&gy) {
+                        let d_t = (gx / 0.50).hypot((gy + 0.64) / 0.30);
+                        let rim_y = -0.42 + 0.05 * gx * gx * 4.0;
+                        let a_t = (1.0 - ps_smoothstep(0.88, 1.04, d_t))
+                            * (1.0 - ps_smoothstep(rim_y - 0.015, rim_y + 0.015, gy));
+                        if a_t > 0.0 {
+                            let stripe = ((gy * 22.0 + gx * 12.0).sin() + 1.0) * 0.5;
+                            let base_t = if stripe > 0.66 {
+                                gold
+                            } else if stripe > 0.33 {
+                                [62.0, 96.0, 146.0]
+                            } else {
+                                [230.0, 226.0, 214.0]
+                            };
+                            col = ps_mix3(col, ps_mul3(base_t, 0.94 - gx * 0.26), a_t);
+                        }
+                    }
+                }
+                LeaderHeadgear::NepaliCrown => {
+                    if gy < -0.58 && gx > -0.10 && gx < 0.62 {
+                        let pl_d = ((gx - 0.22) / 0.32).hypot((gy + 0.96) / 0.24);
+                        let a_pl = 1.0 - ps_smoothstep(0.65, 1.08, pl_d);
+                        col = ps_mix3(col, ps_mul3([236.0, 232.0, 218.0], 0.92 + 0.12 * (gx * 34.0).sin()), a_pl * 0.92);
+                    }
+                    if (-0.86..=-0.42).contains(&gy) {
+                        let d_cr = (gx / 0.42).hypot((gy + 0.54) / 0.26);
+                        let rim_y = -0.44 + 0.03 * gx * gx * 4.5;
+                        let a_cr = (1.0 - ps_smoothstep(0.86, 1.05, d_cr))
+                            * (1.0 - ps_smoothstep(rim_y - 0.015, rim_y + 0.015, gy));
+                        if a_cr > 0.0 {
+                            let gem = 0.5 + 0.5 * (gx * 44.0).cos() * (gy * 32.0).sin();
+                            let c_cr = ps_mix3([226.0, 222.0, 210.0], [34.0, 142.0, 92.0], (gem - 0.62).max(0.0) * 2.4);
+                            col = ps_mix3(col, ps_mul3(c_cr, 0.96 - gx * 0.22), a_cr);
+                        }
+                    }
+                }
+                LeaderHeadgear::QingQueue => {
+                    if (-0.78..=-0.38).contains(&gy) && gx.abs() < 0.42 {
+                        let stubble = 0.86 + 0.08 * ps_noise(px as f32 * 1.1, py as f32 * 1.1, st.seed + 61);
+                        let a_sh = (1.0 - ps_smoothstep(-0.56, -0.42, gy))
+                            * (1.0 - ps_smoothstep(head_hw(gy, st.head_w, st.jaw_w) - 0.03, head_hw(gy, st.head_w, st.jaw_w) + 0.01, gx.abs()));
+                        col = ps_mix3(col, ps_mul3(skin_shade_base, stubble * 1.15), a_sh * 0.42);
+                    }
+                    if gy <= -0.52 && gx.abs() < 0.44 {
+                        let back_d = ((gx / 0.44).powi(2) + ((gy + 0.62) / 0.24).powi(2)).sqrt();
+                        let a_bk = (1.0 - ps_smoothstep(0.84, 1.04, back_d)) * (1.0 - ps_smoothstep(-0.68, -0.54, gy));
+                        col = ps_mix3(col, ps_mul3(st.hair, 0.82), a_bk * 0.92);
+                    }
+                }
+            }
+
+            let edge_v = (1.0 - 0.24 * ps_smoothstep(0.82, 1.24, nx.abs().max(ny.abs()))).clamp(0.65, 1.0);
+            img.set_pixel(
+                px as u32,
+                py as u32,
+                Color::from_rgba(
+                    (col[0] * edge_v).clamp(0.0, 255.0) as u8,
+                    (col[1] * edge_v).clamp(0.0, 255.0) as u8,
+                    (col[2] * edge_v).clamp(0.0, 255.0) as u8,
+                    255,
+                ),
+            );
+        }
+    }
+
+    let tex = Texture2D::from_image(&img);
+    tex.set_filter(FilterMode::Linear);
+    tex
+}
+
+struct PortraitStore {
+    cache: HashMap<&'static str, Texture2D>,
+}
+
+impl PortraitStore {
+    fn new() -> Self {
+        Self {
+            cache: HashMap::new(),
+        }
+    }
+
+    fn get_or_render(&mut self, tag: &'static str, country_col: [u8; 3]) -> &Texture2D {
+        self.cache
+            .entry(tag)
+            .or_insert_with(|| render_leader_portrait_texture(tag, country_col))
+    }
+}
+
+fn draw_leader_portrait(
+    portraits: &mut PortraitStore,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    country_col: [u8; 3],
+    tag: &'static str,
+) {
+    let tex = portraits.get_or_render(tag, country_col);
+    draw_rectangle(x, y, w, h, Color::from_rgba(18, 20, 24, 255));
+    let ix = x + 2.0;
+    let iy = y + 2.0;
+    let iw = (w - 4.0).max(1.0);
+    let ih = (h - 4.0).max(1.0);
+    let tw = tex.width().max(1.0);
+    let th = tex.height().max(1.0);
+    let target_ratio = iw / ih;
+    let tex_ratio = tw / th;
+    let src = if tex_ratio > target_ratio {
+        let sw = th * target_ratio;
+        Rect::new((tw - sw) * 0.5, 0.0, sw, th)
+    } else {
+        let sh = tw / target_ratio;
+        Rect::new(0.0, ((th - sh) * 0.14).max(0.0), tw, sh)
     };
-    let hair_dark = Color::from_rgba(
-        (hair.r * 255.0 * 0.72) as u8,
-        (hair.g * 255.0 * 0.72) as u8,
-        (hair.b * 255.0 * 0.72) as u8,
-        255,
+    draw_texture_ex(
+        tex,
+        ix,
+        iy,
+        WHITE,
+        DrawTextureParams {
+            dest_size: Some(vec2(iw, ih)),
+            source: Some(src),
+            ..Default::default()
+        },
     );
-
-    if is_ottoman {
-        // Красная османская феска
-        draw_rectangle(cx - w * 0.18, y + h * 0.12, w * 0.36, h * 0.15, Color::from_rgba(168, 36, 40, 255));
-        draw_line(cx + w * 0.14, y + h * 0.13, cx + w * 0.20, y + h * 0.27, 2.0, Color::from_rgba(24, 24, 28, 255));
-    } else {
-        // Причёска с боковым пробором
-        draw_circle(cx, y + h * 0.25, w * 0.215, hair);
-        draw_rectangle(cx - w * 0.215, y + h * 0.22, w * 0.43, h * 0.08, hair);
-        draw_line(cx - w * 0.06, y + h * 0.18, cx + w * 0.14, y + h * 0.24, 1.3, hair_dark);
-        // Виски
-        draw_rectangle(cx - w * 0.21, y + h * 0.27, w * 0.045, h * 0.11, hair_dark);
-        draw_rectangle(cx + w * 0.165, y + h * 0.27, w * 0.045, h * 0.11, hair_dark);
-    }
-
-    // Брови
-    draw_line(cx - w * 0.13, y + h * 0.335, cx - w * 0.035, y + h * 0.342, (w * 0.024).max(1.2), hair_dark);
-    draw_line(cx + w * 0.035, y + h * 0.342, cx + w * 0.13, y + h * 0.335, (w * 0.024).max(1.2), hair_dark);
-
-    // Глаза (белок + тёмная радужка)
-    for ex in [cx - w * 0.08, cx + w * 0.08] {
-        draw_rectangle(ex - w * 0.036, y + h * 0.362, w * 0.072, h * 0.026, Color::from_rgba(238, 236, 230, 255));
-        draw_circle(ex, y + h * 0.375, (w * 0.022).max(1.2), Color::from_rgba(32, 38, 44, 255));
-    }
-
-    // Нос (тень + блик)
-    draw_line(cx + w * 0.008, y + h * 0.355, cx + w * 0.018, y + h * 0.432, 1.4, skin_shade);
-    draw_line(cx - w * 0.006, y + h * 0.358, cx - w * 0.004, y + h * 0.425, 1.0, skin_hi);
-    draw_line(cx - w * 0.028, y + h * 0.434, cx + w * 0.028, y + h * 0.434, 1.2, skin_shade);
-
-    // Губы / рот
-    draw_line(cx - w * 0.06, y + h * 0.478, cx + w * 0.06, y + h * 0.478, 1.3, Color::from_rgba(148, 92, 82, 230));
-
-    // Характерная растительность эпохи 1910 года
-    if is_elder {
-        // Пышные бакенбарды и усы Франца Иосифа
-        draw_circle(cx - w * 0.145, y + h * 0.46, w * 0.075, hair);
-        draw_circle(cx + w * 0.145, y + h * 0.46, w * 0.075, hair);
-        draw_rectangle(cx - w * 0.13, y + h * 0.445, w * 0.26, h * 0.036, hair);
-        draw_line(cx - w * 0.12, y + h * 0.458, cx - w * 0.17, y + h * 0.488, 2.2, hair_dark);
-        draw_line(cx + w * 0.12, y + h * 0.458, cx + w * 0.17, y + h * 0.488, 2.2, hair_dark);
-    } else if is_kaiser {
-        // Лихо закрученные вверх усы Вильгельма II
-        draw_rectangle(cx - w * 0.09, y + h * 0.446, w * 0.18, h * 0.026, hair);
-        draw_line(cx - w * 0.07, y + h * 0.456, cx - w * 0.15, y + h * 0.415, 2.0, hair_dark);
-        draw_line(cx + w * 0.07, y + h * 0.456, cx + w * 0.15, y + h * 0.415, 2.0, hair_dark);
-    } else if is_tsar_king {
-        // Усы и аккуратная бородка (Николай II / Георг V)
-        draw_rectangle(cx - w * 0.10, y + h * 0.446, w * 0.20, h * 0.028, hair);
-        draw_triangle(
-            vec2(cx - w * 0.10, y + h * 0.48),
-            vec2(cx + w * 0.10, y + h * 0.48),
-            vec2(cx, y + h * 0.565),
-            hair,
-        );
-    } else if is_ottoman {
-        draw_rectangle(cx - w * 0.10, y + h * 0.446, w * 0.20, h * 0.032, hair);
-        draw_rectangle(cx - w * 0.08, y + h * 0.485, w * 0.16, h * 0.06, hair_dark);
-    } else {
-        // Классические усы 1910 года
-        draw_rectangle(cx - w * 0.095, y + h * 0.446, w * 0.19, h * 0.026, hair);
-    }
-
-    // Двойная бронзовая рамка HoI4
+    // Двойная бронзовая рамка HoI4 в экранном разрешении
     draw_rectangle_lines(x, y, w, h, 2.0, Color::from_rgba(168, 140, 78, 245));
     draw_rectangle_lines(x + 2.5, y + 2.5, w - 5.0, h - 5.0, 1.0, Color::from_rgba(52, 46, 36, 220));
 }
@@ -2211,6 +3614,10 @@ impl GameState {
             border_flags_buf,
             shown_enemy_buf,
             owner_div_buf,
+            portraits: PortraitStore::new(),
+            last_use_prov: false,
+            last_show_bld: false,
+            last_show_unit: false,
         }
     }
 
@@ -2616,9 +4023,11 @@ impl GameState {
             4 => 40.0,
             _ => 96.0,
         };
-        self.hour_accum += dt * hours_per_sec;
+        let dt_safe = dt.min(0.05);
+        self.hour_accum = (self.hour_accum + dt_safe * hours_per_sec).min(4.0);
+        let max_steps = if self.pinch_ids.is_some() || self.is_panning { 1 } else { 3 };
         let mut steps = 0;
-        while self.hour_accum >= 1.0 && steps < 12 {
+        while self.hour_accum >= 1.0 && steps < max_steps {
             self.hour_accum -= 1.0;
             let prev_month = self.sim.month;
             self.sim.tick_hour(self.player);
@@ -2852,7 +4261,14 @@ impl GameState {
         let cam3d = self.camera_3d();
         let (min_zoom, _) = self.zoom_bounds();
         let rel_z = (self.zoom / min_zoom.max(0.1)).max(1.0);
-        let use_prov = rel_z >= 1.35 || (self.started && self.active_tab == 1);
+        let use_prov = if self.started && self.active_tab == 1 {
+            true
+        } else if self.last_use_prov {
+            rel_z >= 1.25
+        } else {
+            rel_z >= 1.45
+        };
+        self.last_use_prov = use_prov;
 
         let vis_w = (screen_width() / self.zoom) * 0.88 + 32.0;
         let vis_h = (screen_height() / self.zoom) * 1.45 + 32.0;
@@ -2888,8 +4304,12 @@ impl GameState {
 
         // Относительные пороги LOD: на мире (rel_z ~ 1-2) 3D-декора нет, на ближнем и МАКС зуме — все здания!
         let show_landmarks = rel_z >= 2.60;
-        let bld_grow = ((rel_z - 3.00) / 1.20).clamp(0.0, 1.0);
-        let unit_grow = ((rel_z - 2.80) / 1.20).clamp(0.0, 1.0);
+        let bld_on = if self.last_show_bld { rel_z >= 2.95 } else { rel_z >= 3.25 };
+        self.last_show_bld = bld_on;
+        let unit_on = if self.last_show_unit { rel_z >= 2.65 } else { rel_z >= 2.95 };
+        self.last_show_unit = unit_on;
+        let bld_grow = if bld_on { ((rel_z - 2.95) / 1.25).clamp(0.05, 1.0) } else { 0.0 };
+        let unit_grow = if unit_on { ((rel_z - 2.65) / 1.25).clamp(0.05, 1.0) } else { 0.0 };
 
         self.bld_batch.mesh.vertices.clear();
         self.bld_batch.mesh.indices.clear();
@@ -3781,7 +5201,7 @@ impl GameState {
             draw_rectangle(cx, top_y, card_w, card_h, card_bg);
 
             let port_h = card_h * 0.62;
-            draw_leader_portrait(cx + 3.0 * s, top_y + 3.0 * s, card_w - 6.0 * s, port_h, c_col, c_tag);
+            draw_leader_portrait(&mut self.portraits, cx + 3.0 * s, top_y + 3.0 * s, card_w - 6.0 * s, port_h, c_col, c_tag);
 
             let flag_y = top_y + port_h + 6.0 * s;
             let flag_h = (card_h * 0.19).clamp(18.0 * s, 28.0 * s);
@@ -3935,7 +5355,7 @@ impl GameState {
 
         let mini_pw = (col_w * 0.30).clamp(50.0 * s, 72.0 * s);
         let mini_ph = (mini_pw * 1.18).min(bot_h - 32.0 * s);
-        draw_leader_portrait(c1_x + col_w - mini_pw - 6.0 * s, bot_y + 25.0 * s, mini_pw, mini_ph, c_col, c_tag);
+        draw_leader_portrait(&mut self.portraits, c1_x + col_w - mini_pw - 6.0 * s, bot_y + 25.0 * s, mini_pw, mini_ph, c_col, c_tag);
 
         let tx1 = c1_x + 7.0 * s;
         let mut ty1 = bot_y + 36.0 * s;
@@ -4171,7 +5591,7 @@ impl GameState {
         }
 
         draw_txt_centered(
-            "Iron Front v1.2.3 (1215)",
+            "Iron Front v1.2.5 (1215)",
             px + panel_w * 0.5,
             py + panel_h - 11.0 * s,
             10.5 * s,
@@ -6606,7 +8026,7 @@ impl GameState {
                 let port_y = dy + 36.0 * s;
                 let port_w = 108.0 * s;
                 let port_h = 126.0 * s;
-                draw_leader_portrait(port_x, port_y, port_w, port_h, c_col, c_tag);
+                draw_leader_portrait(&mut self.portraits, port_x, port_y, port_w, port_h, c_col, c_tag);
                 draw_rectangle(port_x + 2.0 * s, port_y + port_h - 19.0 * s, port_w - 4.0 * s, 17.0 * s, Color::from_rgba(12, 15, 14, 238));
                 draw_txt_centered(&short_name(leader_name, 15), port_x + port_w * 0.5, port_y + port_h - 6.5 * s, 9.8 * s, WHITE, font);
 
@@ -6636,12 +8056,12 @@ impl GameState {
                     .map(|ia| format!("Альянс: {}", short_name(&self.sim.alliances[ia].name, 24)))
                     .unwrap_or_else(|| format!("Нац. дух: «{}»", short_name(spirit_title, 24)));
                 draw_txt(&my_al_str, fx0 + 8.0 * s, sy0 + 33.0 * s, 10.6 * s, Color::from_rgba(245, 205, 115, 255), font);
-                // 3 мини-капсулы ПВ | Стаб | Поддержка войны
-                draw_hoi4_pill(fx0 + 6.0 * s, sy0 + 39.5 * s, 72.0 * s, 19.5 * s, 0, &format!("{:.0}", c_pp), WHITE, s, font);
-                draw_hoi4_pill(fx0 + 82.0 * s, sy0 + 39.5 * s, 72.0 * s, 19.5 * s, 1, &format!("{:.0}%", c_stab), Color::from_rgba(165, 220, 255, 255), s, font);
-                draw_hoi4_pill(fx0 + 158.0 * s, sy0 + 39.5 * s, 72.0 * s, 19.5 * s, 2, &format!("{:.0}%", c_ws), Color::from_rgba(248, 200, 112, 255), s, font);
-                draw_txt(&format!("Д:{}", my_divs), fx0 + 236.0 * s, sy0 + 53.0 * s, 10.0 * s, Color::from_rgba(208, 220, 198, 240), font);
-                draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 266.0 * s, sy0 + 53.0 * s, 9.6 * s, GOLD, font);
+                // 3 мини-капсулы ПВ | Стаб | Поддержка войны + свободное место под Д/Ф
+                draw_hoi4_pill(fx0 + 6.0 * s, sy0 + 39.5 * s, 58.0 * s, 19.5 * s, 0, &format!("{:.0}", c_pp), WHITE, s, font);
+                draw_hoi4_pill(fx0 + 68.0 * s, sy0 + 39.5 * s, 60.0 * s, 19.5 * s, 1, &format!("{:.0}%", c_stab), Color::from_rgba(165, 220, 255, 255), s, font);
+                draw_hoi4_pill(fx0 + 132.0 * s, sy0 + 39.5 * s, 60.0 * s, 19.5 * s, 2, &format!("{:.0}%", c_ws), Color::from_rgba(248, 200, 112, 255), s, font);
+                draw_txt(&format!("Д:{}", my_divs), fx0 + 198.0 * s, sy0 + 53.0 * s, 9.6 * s, Color::from_rgba(208, 220, 198, 240), font);
+                draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 231.0 * s, sy0 + 53.0 * s, 9.4 * s, GOLD, font);
 
                 // Кнопка оккупированных территорий
                 let occ_lbl = format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt);
@@ -6787,7 +8207,7 @@ impl GameState {
                     let port_y = dy + 32.0 * s;
                     let port_w = 102.0 * s;
                     let port_h = 118.0 * s;
-                    draw_leader_portrait(port_x, port_y, port_w, port_h, t_col, t_tag);
+                    draw_leader_portrait(&mut self.portraits, port_x, port_y, port_w, port_h, t_col, t_tag);
                     draw_rectangle(port_x, port_y + port_h - 17.0 * s, port_w, 17.0 * s, Color::from_rgba(12, 15, 20, 232));
                     draw_txt(&short_name(leader_name, 14), port_x + 4.0 * s, port_y + port_h - 4.5 * s, 10.0 * s, WHITE, font);
 
@@ -8752,9 +10172,10 @@ async fn main() {
         game.handle_input(dt);
         game.update_simulation(dt);
 
-        // Перерисовка карты (загрузка двух текстур 2880x1440 на GPU) не чаще раза в 0,5 с: при быстрой войне захваты идут пачками
+        let active_gesture = game.pinch_ids.is_some() || game.is_panning;
+        // Перерисовка карты (загрузка двух текстур 2880x1440 на GPU) не чаще раза в 0,5 с и не во время жеста зума
         if game.show_alliances_drawer != game.last_alliances_mode
-            || (game.sim.map_dirty && frame_start - last_map_refresh >= 0.5)
+            || (!active_gesture && game.sim.map_dirty && frame_start - last_map_refresh >= 0.5)
         {
             last_map_refresh = frame_start;
             game.atlas.refresh_mode(
@@ -8767,7 +10188,9 @@ async fn main() {
             game.sim.map_dirty = false;
             game.last_alliances_mode = game.show_alliances_drawer;
         }
-        game.sync_daynight();
+        if !active_gesture {
+            game.sync_daynight();
+        }
         if game.started {
             game.sync_build_overlay();
         }
