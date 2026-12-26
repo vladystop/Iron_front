@@ -75,451 +75,465 @@ pub fn countries_1910() -> Vec<CountryDef> {
         CountryDef { tag: "ПАН", name: "Панама", color: [198, 112, 128], manpower: 38.0, treasury: 55.0 }, // 46
         CountryDef { tag: "ГАИ", name: "Гаити", color: [168, 92, 146], manpower: 55.0, treasury: 52.0 }, // 47
         CountryDef { tag: "ДОМ", name: "Доминиканская Республика", color: [218, 152, 74], manpower: 50.0, treasury: 55.0 }, // 48
+        CountryDef { tag: "ИНД", name: "Британская Индия", color: [186, 98, 72], manpower: 1200.0, treasury: 240.0 }, // 49
+        CountryDef { tag: "КАН", name: "Доминион Канада", color: [184, 82, 86], manpower: 210.0, treasury: 200.0 }, // 50
+        CountryDef { tag: "АВС", name: "Австралийский Союз", color: [172, 114, 108], manpower: 145.0, treasury: 155.0 }, // 51
+        CountryDef { tag: "ЮАС", name: "Южно-Африканский Союз", color: [178, 128, 92], manpower: 120.0, treasury: 130.0 }, // 52
+        CountryDef { tag: "НЗЛ", name: "Новая Зеландия", color: [158, 96, 106], manpower: 65.0, treasury: 95.0 }, // 53
+        CountryDef { tag: "ЕГИ", name: "Египетский хедиват", color: [208, 162, 112], manpower: 160.0, treasury: 110.0 }, // 54
+        CountryDef { tag: "ФИН", name: "Великое княжество Финляндское", color: [114, 158, 124], manpower: 85.0, treasury: 105.0 }, // 55
+        CountryDef { tag: "БУХ", name: "Бухарский эмират", color: [96, 152, 108], manpower: 70.0, treasury: 65.0 }, // 56
+        CountryDef { tag: "ХИВ", name: "Хивинское ханство", color: [118, 166, 106], manpower: 45.0, treasury: 55.0 }, // 57
+        CountryDef { tag: "ИНК", name: "Французский Индокитай", color: [92, 136, 184], manpower: 190.0, treasury: 100.0 }, // 58
+        CountryDef { tag: "ОИД", name: "Голландская Ост-Индия", color: [208, 152, 88], manpower: 260.0, treasury: 145.0 }, // 59
+        CountryDef { tag: "КОР", name: "Корейская империя", color: [188, 122, 116], manpower: 180.0, treasury: 90.0 }, // 60
+        CountryDef { tag: "ФИЛ", name: "Филиппины", color: [112, 158, 198], manpower: 135.0, treasury: 95.0 }, // 61
+        CountryDef { tag: "КОН", name: "Бельгийское Конго", color: [174, 156, 108], manpower: 140.0, treasury: 95.0 }, // 62
     ]
 }
 
 pub fn provinces_1910() -> Vec<ProvinceDef> {
     vec![
-        ProvinceDef { name: "Южная Аляска и Анкоридж", owner: 7, lon: -148.00, lat: 61.50, region: 0, factories: 1, terrain: 2 }, // 0
-        ProvinceDef { name: "Северная Аляска и Ном", owner: 7, lon: -158.00, lat: 66.50, region: 0, factories: 1, terrain: 2 }, // 1
-        ProvinceDef { name: "Юкон", owner: 4, lon: -135.00, lat: 63.00, region: 0, factories: 1, terrain: 2 }, // 2
-        ProvinceDef { name: "Северо-Западные территории", owner: 4, lon: -120.00, lat: 63.50, region: 0, factories: 1, terrain: 1 }, // 3
-        ProvinceDef { name: "Британская Колумбия", owner: 4, lon: -123.00, lat: 54.00, region: 0, factories: 2, terrain: 2 }, // 4
-        ProvinceDef { name: "Альберта", owner: 4, lon: -114.50, lat: 54.00, region: 0, factories: 2, terrain: 0 }, // 5
-        ProvinceDef { name: "Саскачеван", owner: 4, lon: -106.00, lat: 53.50, region: 0, factories: 2, terrain: 0 }, // 6
-        ProvinceDef { name: "Манитоба", owner: 4, lon: -97.50, lat: 54.00, region: 0, factories: 2, terrain: 0 }, // 7
-        ProvinceDef { name: "Северное Онтарио", owner: 4, lon: -86.50, lat: 50.50, region: 0, factories: 2, terrain: 1 }, // 8
-        ProvinceDef { name: "Южное Онтарио и Торонто", owner: 4, lon: -79.50, lat: 44.80, region: 0, factories: 4, terrain: 0 }, // 9
-        ProvinceDef { name: "Западный Квебек и Монреаль", owner: 4, lon: -74.00, lat: 48.20, region: 0, factories: 4, terrain: 1 }, // 10
-        ProvinceDef { name: "Восточный Квебек", owner: 4, lon: -68.00, lat: 51.50, region: 0, factories: 2, terrain: 1 }, // 11
-        ProvinceDef { name: "Лабрадор", owner: 4, lon: -61.50, lat: 54.50, region: 0, factories: 1, terrain: 1 }, // 12
-        ProvinceDef { name: "Кейп-Бретон и Акадия", owner: 4, lon: -61.00, lat: 47.50, region: 0, factories: 2, terrain: 1 }, // 13
-        ProvinceDef { name: "Вашингтон", owner: 7, lon: -120.50, lat: 47.20, region: 0, factories: 3, terrain: 2 }, // 14
-        ProvinceDef { name: "Орегон", owner: 7, lon: -120.50, lat: 43.80, region: 0, factories: 2, terrain: 2 }, // 15
-        ProvinceDef { name: "Северная Калифорния", owner: 7, lon: -121.00, lat: 38.50, region: 0, factories: 4, terrain: 2 }, // 16
-        ProvinceDef { name: "Южная Калифорния", owner: 7, lon: -117.50, lat: 34.20, region: 0, factories: 4, terrain: 0 }, // 17
-        ProvinceDef { name: "Невада", owner: 7, lon: -116.50, lat: 39.50, region: 0, factories: 2, terrain: 3 }, // 18
-        ProvinceDef { name: "Айдахо", owner: 7, lon: -114.50, lat: 44.50, region: 0, factories: 2, terrain: 2 }, // 19
-        ProvinceDef { name: "Монтана", owner: 7, lon: -109.50, lat: 47.00, region: 0, factories: 2, terrain: 2 }, // 20
-        ProvinceDef { name: "Вайоминг", owner: 7, lon: -107.50, lat: 43.00, region: 0, factories: 2, terrain: 2 }, // 21
-        ProvinceDef { name: "Юта", owner: 7, lon: -111.50, lat: 39.20, region: 0, factories: 2, terrain: 3 }, // 22
-        ProvinceDef { name: "Аризона", owner: 7, lon: -111.50, lat: 34.20, region: 0, factories: 2, terrain: 3 }, // 23
-        ProvinceDef { name: "Нью-Мексико", owner: 7, lon: -106.00, lat: 34.50, region: 0, factories: 2, terrain: 3 }, // 24
-        ProvinceDef { name: "Колорадо", owner: 7, lon: -105.50, lat: 39.00, region: 0, factories: 3, terrain: 2 }, // 25
-        ProvinceDef { name: "Северная Дакота", owner: 7, lon: -100.20, lat: 47.20, region: 0, factories: 2, terrain: 0 }, // 26
-        ProvinceDef { name: "Южная Дакота", owner: 7, lon: -100.20, lat: 44.20, region: 0, factories: 2, terrain: 0 }, // 27
-        ProvinceDef { name: "Небраска", owner: 7, lon: -99.50, lat: 41.40, region: 0, factories: 2, terrain: 0 }, // 28
+        ProvinceDef { name: "Южная Аляска и Анкоридж", owner: 7, lon: -148.00, lat: 61.50, region: 0, factories: 0, terrain: 2 }, // 0
+        ProvinceDef { name: "Северная Аляска и Ном", owner: 7, lon: -158.00, lat: 66.50, region: 0, factories: 0, terrain: 2 }, // 1
+        ProvinceDef { name: "Юкон", owner: 50, lon: -135.00, lat: 63.00, region: 0, factories: 0, terrain: 2 }, // 2
+        ProvinceDef { name: "Северо-Западные территории", owner: 50, lon: -120.00, lat: 63.50, region: 0, factories: 0, terrain: 1 }, // 3
+        ProvinceDef { name: "Британская Колумбия", owner: 50, lon: -123.00, lat: 54.00, region: 0, factories: 2, terrain: 2 }, // 4
+        ProvinceDef { name: "Альберта", owner: 50, lon: -114.50, lat: 54.00, region: 0, factories: 2, terrain: 0 }, // 5
+        ProvinceDef { name: "Саскачеван", owner: 50, lon: -106.00, lat: 53.50, region: 0, factories: 0, terrain: 0 }, // 6
+        ProvinceDef { name: "Манитоба", owner: 50, lon: -97.50, lat: 54.00, region: 0, factories: 1, terrain: 0 }, // 7
+        ProvinceDef { name: "Северное Онтарио", owner: 50, lon: -86.50, lat: 50.50, region: 0, factories: 0, terrain: 1 }, // 8
+        ProvinceDef { name: "Южное Онтарио и Торонто", owner: 50, lon: -79.50, lat: 44.80, region: 0, factories: 5, terrain: 0 }, // 9
+        ProvinceDef { name: "Западный Квебек и Монреаль", owner: 50, lon: -74.00, lat: 48.20, region: 0, factories: 4, terrain: 1 }, // 10
+        ProvinceDef { name: "Восточный Квебек", owner: 50, lon: -68.00, lat: 51.50, region: 0, factories: 1, terrain: 1 }, // 11
+        ProvinceDef { name: "Лабрадор", owner: 50, lon: -61.50, lat: 54.50, region: 0, factories: 0, terrain: 1 }, // 12
+        ProvinceDef { name: "Кейп-Бретон и Акадия", owner: 50, lon: -61.00, lat: 47.50, region: 0, factories: 1, terrain: 1 }, // 13
+        ProvinceDef { name: "Вашингтон", owner: 7, lon: -120.50, lat: 47.20, region: 0, factories: 4, terrain: 2 }, // 14
+        ProvinceDef { name: "Орегон", owner: 7, lon: -120.50, lat: 43.80, region: 0, factories: 1, terrain: 2 }, // 15
+        ProvinceDef { name: "Северная Калифорния", owner: 7, lon: -121.00, lat: 38.50, region: 0, factories: 5, terrain: 2 }, // 16
+        ProvinceDef { name: "Южная Калифорния", owner: 7, lon: -117.50, lat: 34.20, region: 0, factories: 5, terrain: 0 }, // 17
+        ProvinceDef { name: "Невада", owner: 7, lon: -116.50, lat: 39.50, region: 0, factories: 1, terrain: 3 }, // 18
+        ProvinceDef { name: "Айдахо", owner: 7, lon: -114.50, lat: 44.50, region: 0, factories: 1, terrain: 2 }, // 19
+        ProvinceDef { name: "Монтана", owner: 7, lon: -109.50, lat: 47.00, region: 0, factories: 1, terrain: 2 }, // 20
+        ProvinceDef { name: "Вайоминг", owner: 7, lon: -107.50, lat: 43.00, region: 0, factories: 1, terrain: 2 }, // 21
+        ProvinceDef { name: "Юта", owner: 7, lon: -111.50, lat: 39.20, region: 0, factories: 1, terrain: 3 }, // 22
+        ProvinceDef { name: "Аризона", owner: 7, lon: -111.50, lat: 34.20, region: 0, factories: 1, terrain: 3 }, // 23
+        ProvinceDef { name: "Нью-Мексико", owner: 7, lon: -106.00, lat: 34.50, region: 0, factories: 1, terrain: 3 }, // 24
+        ProvinceDef { name: "Колорадо", owner: 7, lon: -105.50, lat: 39.00, region: 0, factories: 2, terrain: 2 }, // 25
+        ProvinceDef { name: "Северная Дакота", owner: 7, lon: -100.20, lat: 47.20, region: 0, factories: 1, terrain: 0 }, // 26
+        ProvinceDef { name: "Южная Дакота", owner: 7, lon: -100.20, lat: 44.20, region: 0, factories: 1, terrain: 0 }, // 27
+        ProvinceDef { name: "Небраска", owner: 7, lon: -99.50, lat: 41.40, region: 0, factories: 1, terrain: 0 }, // 28
         ProvinceDef { name: "Канзас", owner: 7, lon: -98.00, lat: 38.40, region: 0, factories: 2, terrain: 0 }, // 29
-        ProvinceDef { name: "Оклахома", owner: 7, lon: -97.50, lat: 35.40, region: 0, factories: 2, terrain: 0 }, // 30
-        ProvinceDef { name: "Западный Техас и Эль-Пасо", owner: 7, lon: -102.50, lat: 31.50, region: 0, factories: 2, terrain: 3 }, // 31
+        ProvinceDef { name: "Оклахома", owner: 7, lon: -97.50, lat: 35.40, region: 0, factories: 1, terrain: 0 }, // 30
+        ProvinceDef { name: "Западный Техас и Эль-Пасо", owner: 7, lon: -102.50, lat: 31.50, region: 0, factories: 1, terrain: 3 }, // 31
         ProvinceDef { name: "Северный Техас и Даллас", owner: 7, lon: -97.50, lat: 32.50, region: 0, factories: 3, terrain: 0 }, // 32
-        ProvinceDef { name: "Южный Техас и Хьюстон", owner: 7, lon: -97.80, lat: 29.00, region: 0, factories: 4, terrain: 0 }, // 33
-        ProvinceDef { name: "Миннесота", owner: 7, lon: -94.20, lat: 46.00, region: 0, factories: 3, terrain: 1 }, // 34
-        ProvinceDef { name: "Айова", owner: 7, lon: -93.50, lat: 41.80, region: 0, factories: 3, terrain: 0 }, // 35
-        ProvinceDef { name: "Миссури", owner: 7, lon: -92.50, lat: 38.20, region: 0, factories: 4, terrain: 0 }, // 36
-        ProvinceDef { name: "Арканзас", owner: 7, lon: -92.40, lat: 34.60, region: 0, factories: 2, terrain: 1 }, // 37
-        ProvinceDef { name: "Луизиана и Новый Орлеан", owner: 7, lon: -91.80, lat: 30.80, region: 0, factories: 3, terrain: 1 }, // 38
-        ProvinceDef { name: "Висконсин", owner: 7, lon: -89.50, lat: 44.50, region: 0, factories: 3, terrain: 1 }, // 39
-        ProvinceDef { name: "Иллинойс и Чикаго", owner: 7, lon: -89.00, lat: 40.20, region: 0, factories: 6, terrain: 0 }, // 40
-        ProvinceDef { name: "Мичиган", owner: 7, lon: -84.80, lat: 43.50, region: 0, factories: 4, terrain: 1 }, // 41
+        ProvinceDef { name: "Южный Техас и Хьюстон", owner: 7, lon: -97.80, lat: 29.00, region: 0, factories: 5, terrain: 0 }, // 33
+        ProvinceDef { name: "Миннесота", owner: 7, lon: -94.20, lat: 46.00, region: 0, factories: 2, terrain: 1 }, // 34
+        ProvinceDef { name: "Айова", owner: 7, lon: -93.50, lat: 41.80, region: 0, factories: 2, terrain: 0 }, // 35
+        ProvinceDef { name: "Миссури", owner: 7, lon: -92.50, lat: 38.20, region: 0, factories: 5, terrain: 0 }, // 36
+        ProvinceDef { name: "Арканзас", owner: 7, lon: -92.40, lat: 34.60, region: 0, factories: 1, terrain: 1 }, // 37
+        ProvinceDef { name: "Луизиана и Новый Орлеан", owner: 7, lon: -91.80, lat: 30.80, region: 0, factories: 4, terrain: 1 }, // 38
+        ProvinceDef { name: "Висконсин", owner: 7, lon: -89.50, lat: 44.50, region: 0, factories: 5, terrain: 1 }, // 39
+        ProvinceDef { name: "Иллинойс и Чикаго", owner: 7, lon: -89.00, lat: 40.20, region: 0, factories: 9, terrain: 0 }, // 40
+        ProvinceDef { name: "Мичиган", owner: 7, lon: -84.80, lat: 43.50, region: 0, factories: 6, terrain: 1 }, // 41
         ProvinceDef { name: "Индиана", owner: 7, lon: -86.00, lat: 39.80, region: 0, factories: 4, terrain: 0 }, // 42
-        ProvinceDef { name: "Огайо", owner: 7, lon: -82.60, lat: 40.40, region: 0, factories: 5, terrain: 0 }, // 43
-        ProvinceDef { name: "Кентукки", owner: 7, lon: -85.00, lat: 37.60, region: 0, factories: 3, terrain: 1 }, // 44
-        ProvinceDef { name: "Теннесси", owner: 7, lon: -86.00, lat: 35.60, region: 0, factories: 3, terrain: 1 }, // 45
-        ProvinceDef { name: "Миссисипи", owner: 7, lon: -89.50, lat: 32.60, region: 0, factories: 2, terrain: 1 }, // 46
-        ProvinceDef { name: "Алабама", owner: 7, lon: -86.80, lat: 32.60, region: 0, factories: 3, terrain: 1 }, // 47
+        ProvinceDef { name: "Огайо", owner: 7, lon: -82.60, lat: 40.40, region: 0, factories: 8, terrain: 0 }, // 43
+        ProvinceDef { name: "Кентукки", owner: 7, lon: -85.00, lat: 37.60, region: 0, factories: 2, terrain: 1 }, // 44
+        ProvinceDef { name: "Теннесси", owner: 7, lon: -86.00, lat: 35.60, region: 0, factories: 2, terrain: 1 }, // 45
+        ProvinceDef { name: "Миссисипи", owner: 7, lon: -89.50, lat: 32.60, region: 0, factories: 1, terrain: 1 }, // 46
+        ProvinceDef { name: "Алабама", owner: 7, lon: -86.80, lat: 32.60, region: 0, factories: 4, terrain: 1 }, // 47
         ProvinceDef { name: "Флорида", owner: 7, lon: -81.60, lat: 28.20, region: 0, factories: 2, terrain: 4 }, // 48
-        ProvinceDef { name: "Джорджия", owner: 7, lon: -83.40, lat: 32.60, region: 0, factories: 3, terrain: 1 }, // 49
-        ProvinceDef { name: "Северная и Южная Каролина", owner: 7, lon: -80.20, lat: 34.80, region: 0, factories: 4, terrain: 1 }, // 50
+        ProvinceDef { name: "Джорджия", owner: 7, lon: -83.40, lat: 32.60, region: 0, factories: 4, terrain: 1 }, // 49
+        ProvinceDef { name: "Северная и Южная Каролина", owner: 7, lon: -80.20, lat: 34.80, region: 0, factories: 3, terrain: 1 }, // 50
         ProvinceDef { name: "Вирджиния и Мэриленд", owner: 7, lon: -78.20, lat: 37.80, region: 0, factories: 4, terrain: 1 }, // 51
-        ProvinceDef { name: "Пенсильвания", owner: 7, lon: -77.60, lat: 40.80, region: 0, factories: 6, terrain: 1 }, // 52
-        ProvinceDef { name: "Нью-Йорк и Нью-Джерси", owner: 7, lon: -75.20, lat: 42.40, region: 0, factories: 8, terrain: 0 }, // 53
-        ProvinceDef { name: "Новая Англия и Бостон", owner: 7, lon: -71.40, lat: 42.60, region: 0, factories: 5, terrain: 1 }, // 54
-        ProvinceDef { name: "Мэн", owner: 7, lon: -69.20, lat: 45.20, region: 0, factories: 2, terrain: 1 }, // 55
+        ProvinceDef { name: "Пенсильвания", owner: 7, lon: -77.60, lat: 40.80, region: 0, factories: 11, terrain: 1 }, // 52
+        ProvinceDef { name: "Нью-Йорк и Нью-Джерси", owner: 7, lon: -75.20, lat: 42.40, region: 0, factories: 13, terrain: 0 }, // 53
+        ProvinceDef { name: "Новая Англия и Бостон", owner: 7, lon: -71.40, lat: 42.60, region: 0, factories: 8, terrain: 1 }, // 54
+        ProvinceDef { name: "Мэн", owner: 7, lon: -69.20, lat: 45.20, region: 0, factories: 1, terrain: 1 }, // 55
         ProvinceDef { name: "Нижняя Калифорния", owner: 18, lon: -113.50, lat: 28.00, region: 0, factories: 1, terrain: 3 }, // 56
-        ProvinceDef { name: "Сонора", owner: 18, lon: -110.20, lat: 29.00, region: 0, factories: 2, terrain: 3 }, // 57
-        ProvinceDef { name: "Чиуауа", owner: 18, lon: -106.00, lat: 28.20, region: 0, factories: 2, terrain: 3 }, // 58
-        ProvinceDef { name: "Коауила и Нуэво-Леон", owner: 18, lon: -101.20, lat: 26.50, region: 0, factories: 2, terrain: 3 }, // 59
-        ProvinceDef { name: "Синалоа и Дуранго", owner: 18, lon: -105.50, lat: 24.20, region: 0, factories: 2, terrain: 2 }, // 60
-        ProvinceDef { name: "Тамаулипас", owner: 18, lon: -98.50, lat: 23.50, region: 0, factories: 2, terrain: 0 }, // 61
-        ProvinceDef { name: "Халиско и Гвадалахара", owner: 18, lon: -102.50, lat: 20.50, region: 0, factories: 2, terrain: 2 }, // 62
-        ProvinceDef { name: "Центральная Мексика и Мехико", owner: 18, lon: -98.80, lat: 19.50, region: 0, factories: 4, terrain: 2 }, // 63
-        ProvinceDef { name: "Веракрус и Оахака", owner: 18, lon: -95.50, lat: 17.50, region: 0, factories: 2, terrain: 4 }, // 64
-        ProvinceDef { name: "Юкатан и Чьяпас", owner: 18, lon: -90.00, lat: 19.20, region: 0, factories: 2, terrain: 4 }, // 65
+        ProvinceDef { name: "Сонора", owner: 18, lon: -110.20, lat: 29.00, region: 0, factories: 1, terrain: 3 }, // 57
+        ProvinceDef { name: "Чиуауа", owner: 18, lon: -106.00, lat: 28.20, region: 0, factories: 1, terrain: 3 }, // 58
+        ProvinceDef { name: "Коауила и Нуэво-Леон", owner: 18, lon: -101.20, lat: 26.50, region: 0, factories: 1, terrain: 3 }, // 59
+        ProvinceDef { name: "Синалоа и Дуранго", owner: 18, lon: -105.50, lat: 24.20, region: 0, factories: 1, terrain: 2 }, // 60
+        ProvinceDef { name: "Тамаулипас", owner: 18, lon: -98.50, lat: 23.50, region: 0, factories: 1, terrain: 0 }, // 61
+        ProvinceDef { name: "Халиско и Гвадалахара", owner: 18, lon: -102.50, lat: 20.50, region: 0, factories: 1, terrain: 2 }, // 62
+        ProvinceDef { name: "Центральная Мексика и Мехико", owner: 18, lon: -98.80, lat: 19.50, region: 0, factories: 3, terrain: 2 }, // 63
+        ProvinceDef { name: "Веракрус и Оахака", owner: 18, lon: -95.50, lat: 17.50, region: 0, factories: 1, terrain: 4 }, // 64
+        ProvinceDef { name: "Юкатан и Чьяпас", owner: 18, lon: -90.00, lat: 19.20, region: 0, factories: 1, terrain: 4 }, // 65
         ProvinceDef { name: "Гватемала", owner: 34, lon: -90.40, lat: 15.30, region: 0, factories: 2, terrain: 4 }, // 66
         ProvinceDef { name: "Западный Гондурас", owner: 43, lon: -87.40, lat: 14.70, region: 0, factories: 1, terrain: 4 }, // 67
         ProvinceDef { name: "Коста-Рика", owner: 45, lon: -84.23, lat: 9.97, region: 0, factories: 1, terrain: 4 }, // 68
-        ProvinceDef { name: "Панамский канал", owner: 7, lon: -79.74, lat: 9.10, region: 0, factories: 2, terrain: 4 }, // 69
-        ProvinceDef { name: "Западная Куба", owner: 31, lon: -81.80, lat: 22.20, region: 0, factories: 2, terrain: 0 }, // 70
+        ProvinceDef { name: "Панамский канал", owner: 7, lon: -79.74, lat: 9.10, region: 0, factories: 0, terrain: 4 }, // 69
+        ProvinceDef { name: "Западная Куба", owner: 31, lon: -81.80, lat: 22.20, region: 0, factories: 3, terrain: 0 }, // 70
         ProvinceDef { name: "Восточная Куба", owner: 31, lon: -76.50, lat: 20.40, region: 0, factories: 1, terrain: 2 }, // 71
         ProvinceDef { name: "Гаити и Порт-о-Пренс", owner: 47, lon: -72.74, lat: 18.92, region: 0, factories: 1, terrain: 2 }, // 72
-        ProvinceDef { name: "Картахена и Карибский берег", owner: 21, lon: -74.50, lat: 9.50, region: 1, factories: 2, terrain: 4 }, // 73
-        ProvinceDef { name: "Антиокия и Медельин", owner: 21, lon: -75.50, lat: 6.20, region: 1, factories: 2, terrain: 2 }, // 74
-        ProvinceDef { name: "Богота и Кундинамарка", owner: 21, lon: -73.20, lat: 4.80, region: 1, factories: 3, terrain: 2 }, // 75
+        ProvinceDef { name: "Картахена и Карибский берег", owner: 21, lon: -74.50, lat: 9.50, region: 1, factories: 1, terrain: 4 }, // 73
+        ProvinceDef { name: "Антиокия и Медельин", owner: 21, lon: -75.50, lat: 6.20, region: 1, factories: 1, terrain: 2 }, // 74
+        ProvinceDef { name: "Богота и Кундинамарка", owner: 21, lon: -73.20, lat: 4.80, region: 1, factories: 1, terrain: 2 }, // 75
         ProvinceDef { name: "Колумбийские Льянос", owner: 21, lon: -70.20, lat: 4.50, region: 1, factories: 1, terrain: 0 }, // 76
         ProvinceDef { name: "Каука и Пасто", owner: 21, lon: -76.50, lat: 2.20, region: 1, factories: 1, terrain: 2 }, // 77
-        ProvinceDef { name: "Колумбийская Амазония", owner: 21, lon: -72.50, lat: 0.20, region: 1, factories: 1, terrain: 4 }, // 78
-        ProvinceDef { name: "Маракайбо и Сулия", owner: 24, lon: -70.50, lat: 9.50, region: 1, factories: 2, terrain: 0 }, // 79
-        ProvinceDef { name: "Каракас и Миранда", owner: 24, lon: -66.20, lat: 9.50, region: 1, factories: 3, terrain: 2 }, // 80
+        ProvinceDef { name: "Колумбийская Амазония", owner: 21, lon: -72.50, lat: 0.20, region: 1, factories: 0, terrain: 4 }, // 78
+        ProvinceDef { name: "Маракайбо и Сулия", owner: 24, lon: -70.50, lat: 9.50, region: 1, factories: 1, terrain: 0 }, // 79
+        ProvinceDef { name: "Каракас и Миранда", owner: 24, lon: -66.20, lat: 9.50, region: 1, factories: 2, terrain: 2 }, // 80
         ProvinceDef { name: "Венесуэльские Льянос", owner: 24, lon: -67.50, lat: 6.80, region: 1, factories: 1, terrain: 0 }, // 81
-        ProvinceDef { name: "Боливар и Ориноко", owner: 24, lon: -62.80, lat: 6.00, region: 1, factories: 1, terrain: 4 }, // 82
-        ProvinceDef { name: "Британская Гвиана", owner: 4, lon: -59.20, lat: 5.00, region: 1, factories: 1, terrain: 4 }, // 83
-        ProvinceDef { name: "Суринам", owner: 13, lon: -55.80, lat: 4.50, region: 1, factories: 1, terrain: 4 }, // 84
-        ProvinceDef { name: "Французская Гвиана", owner: 3, lon: -52.80, lat: 4.00, region: 1, factories: 1, terrain: 4 }, // 85
-        ProvinceDef { name: "Кито и Сьерра", owner: 28, lon: -77.80, lat: -0.60, region: 1, factories: 2, terrain: 2 }, // 86
-        ProvinceDef { name: "Гуаякиль и Коста", owner: 28, lon: -79.80, lat: -2.20, region: 1, factories: 2, terrain: 4 }, // 87
+        ProvinceDef { name: "Боливар и Ориноко", owner: 24, lon: -62.80, lat: 6.00, region: 1, factories: 0, terrain: 4 }, // 82
+        ProvinceDef { name: "Британская Гвиана", owner: 4, lon: -59.20, lat: 5.00, region: 1, factories: 0, terrain: 4 }, // 83
+        ProvinceDef { name: "Суринам", owner: 13, lon: -55.80, lat: 4.50, region: 1, factories: 0, terrain: 4 }, // 84
+        ProvinceDef { name: "Французская Гвиана", owner: 3, lon: -52.80, lat: 4.00, region: 1, factories: 0, terrain: 4 }, // 85
+        ProvinceDef { name: "Кито и Сьерра", owner: 28, lon: -77.80, lat: -0.60, region: 1, factories: 1, terrain: 2 }, // 86
+        ProvinceDef { name: "Гуаякиль и Коста", owner: 28, lon: -79.80, lat: -2.20, region: 1, factories: 1, terrain: 4 }, // 87
         ProvinceDef { name: "Эквадорский Орьенте", owner: 28, lon: -76.20, lat: -2.20, region: 1, factories: 1, terrain: 4 }, // 88
         ProvinceDef { name: "Лорето и Икитос", owner: 25, lon: -74.50, lat: -4.80, region: 1, factories: 1, terrain: 4 }, // 89
-        ProvinceDef { name: "Трухильо и Кахамарка", owner: 25, lon: -78.20, lat: -7.20, region: 1, factories: 2, terrain: 2 }, // 90
-        ProvinceDef { name: "Лима и Центральное Перу", owner: 25, lon: -75.50, lat: -11.50, region: 1, factories: 3, terrain: 2 }, // 91
-        ProvinceDef { name: "Куско и Апуримак", owner: 25, lon: -71.80, lat: -13.50, region: 1, factories: 2, terrain: 2 }, // 92
-        ProvinceDef { name: "Арекипа и Южное Перу", owner: 25, lon: -72.20, lat: -16.20, region: 1, factories: 2, terrain: 2 }, // 93
-        ProvinceDef { name: "Ла-Пас и Бени", owner: 27, lon: -67.20, lat: -14.20, region: 1, factories: 2, terrain: 2 }, // 94
-        ProvinceDef { name: "Кочабамба и Оруро", owner: 27, lon: -66.50, lat: -18.00, region: 1, factories: 2, terrain: 2 }, // 95
-        ProvinceDef { name: "Санта-Крус", owner: 27, lon: -61.50, lat: -17.50, region: 1, factories: 2, terrain: 1 }, // 96
+        ProvinceDef { name: "Трухильо и Кахамарка", owner: 25, lon: -78.20, lat: -7.20, region: 1, factories: 1, terrain: 2 }, // 90
+        ProvinceDef { name: "Лима и Центральное Перу", owner: 25, lon: -75.50, lat: -11.50, region: 1, factories: 1, terrain: 2 }, // 91
+        ProvinceDef { name: "Куско и Апуримак", owner: 25, lon: -71.80, lat: -13.50, region: 1, factories: 1, terrain: 2 }, // 92
+        ProvinceDef { name: "Арекипа и Южное Перу", owner: 25, lon: -72.20, lat: -16.20, region: 1, factories: 1, terrain: 2 }, // 93
+        ProvinceDef { name: "Ла-Пас и Бени", owner: 27, lon: -67.20, lat: -14.20, region: 1, factories: 1, terrain: 2 }, // 94
+        ProvinceDef { name: "Кочабамба и Оруро", owner: 27, lon: -66.50, lat: -18.00, region: 1, factories: 1, terrain: 2 }, // 95
+        ProvinceDef { name: "Санта-Крус", owner: 27, lon: -61.50, lat: -17.50, region: 1, factories: 1, terrain: 1 }, // 96
         ProvinceDef { name: "Потоси и Тариха", owner: 27, lon: -64.50, lat: -21.00, region: 1, factories: 1, terrain: 2 }, // 97
         ProvinceDef { name: "Тарапака и Арика", owner: 26, lon: -69.80, lat: -19.80, region: 1, factories: 2, terrain: 3 }, // 98
-        ProvinceDef { name: "Антофагаста и Атакама", owner: 26, lon: -70.00, lat: -25.50, region: 1, factories: 2, terrain: 3 }, // 99
-        ProvinceDef { name: "Сантьяго и Вальпараисо", owner: 26, lon: -71.00, lat: -33.00, region: 1, factories: 3, terrain: 2 }, // 100
-        ProvinceDef { name: "Консепсьон и Вальдивия", owner: 26, lon: -72.20, lat: -38.50, region: 1, factories: 2, terrain: 2 }, // 101
+        ProvinceDef { name: "Антофагаста и Атакама", owner: 26, lon: -70.00, lat: -25.50, region: 1, factories: 1, terrain: 3 }, // 99
+        ProvinceDef { name: "Сантьяго и Вальпараисо", owner: 26, lon: -71.00, lat: -33.00, region: 1, factories: 2, terrain: 2 }, // 100
+        ProvinceDef { name: "Консепсьон и Вальдивия", owner: 26, lon: -72.20, lat: -38.50, region: 1, factories: 1, terrain: 2 }, // 101
         ProvinceDef { name: "Патагонское Чили", owner: 26, lon: -73.00, lat: -45.50, region: 1, factories: 1, terrain: 2 }, // 102
         ProvinceDef { name: "Асунсьон и Восточный Парагвай", owner: 29, lon: -56.50, lat: -25.20, region: 1, factories: 2, terrain: 1 }, // 103
         ProvinceDef { name: "Парагвайский Чако", owner: 29, lon: -59.50, lat: -22.20, region: 1, factories: 1, terrain: 1 }, // 104
-        ProvinceDef { name: "Монтевидео и Уругвай", owner: 30, lon: -55.80, lat: -33.00, region: 1, factories: 2, terrain: 0 }, // 105
-        ProvinceDef { name: "Жужуй и Сальта", owner: 20, lon: -65.50, lat: -24.50, region: 1, factories: 2, terrain: 2 }, // 106
-        ProvinceDef { name: "Тукуман и Сантьяго", owner: 20, lon: -63.50, lat: -27.50, region: 1, factories: 2, terrain: 0 }, // 107
-        ProvinceDef { name: "Кордова", owner: 20, lon: -64.00, lat: -31.50, region: 1, factories: 3, terrain: 0 }, // 108
-        ProvinceDef { name: "Междуречье и Санта-Фе", owner: 20, lon: -59.50, lat: -30.50, region: 1, factories: 3, terrain: 0 }, // 109
-        ProvinceDef { name: "Мендоса и Куйо", owner: 20, lon: -67.80, lat: -33.50, region: 1, factories: 2, terrain: 2 }, // 110
-        ProvinceDef { name: "Буэнос-Айрес", owner: 20, lon: -59.80, lat: -36.50, region: 1, factories: 5, terrain: 0 }, // 111
-        ProvinceDef { name: "Ла-Пампа", owner: 20, lon: -64.50, lat: -37.20, region: 1, factories: 2, terrain: 0 }, // 112
+        ProvinceDef { name: "Монтевидео и Уругвай", owner: 30, lon: -55.80, lat: -33.00, region: 1, factories: 3, terrain: 0 }, // 105
+        ProvinceDef { name: "Жужуй и Сальта", owner: 20, lon: -65.50, lat: -24.50, region: 1, factories: 1, terrain: 2 }, // 106
+        ProvinceDef { name: "Тукуман и Сантьяго", owner: 20, lon: -63.50, lat: -27.50, region: 1, factories: 1, terrain: 0 }, // 107
+        ProvinceDef { name: "Кордова", owner: 20, lon: -64.00, lat: -31.50, region: 1, factories: 2, terrain: 0 }, // 108
+        ProvinceDef { name: "Междуречье и Санта-Фе", owner: 20, lon: -59.50, lat: -30.50, region: 1, factories: 1, terrain: 0 }, // 109
+        ProvinceDef { name: "Мендоса и Куйо", owner: 20, lon: -67.80, lat: -33.50, region: 1, factories: 1, terrain: 2 }, // 110
+        ProvinceDef { name: "Буэнос-Айрес", owner: 20, lon: -59.80, lat: -36.50, region: 1, factories: 2, terrain: 0 }, // 111
+        ProvinceDef { name: "Ла-Пампа", owner: 20, lon: -64.50, lat: -37.20, region: 1, factories: 1, terrain: 0 }, // 112
         ProvinceDef { name: "Неукен и Рио-Негро", owner: 20, lon: -66.50, lat: -40.50, region: 1, factories: 1, terrain: 0 }, // 113
         ProvinceDef { name: "Чубут", owner: 20, lon: -67.50, lat: -44.50, region: 1, factories: 1, terrain: 0 }, // 114
         ProvinceDef { name: "Санта-Крус и Огненная Земля", owner: 20, lon: -69.50, lat: -50.20, region: 1, factories: 1, terrain: 2 }, // 115
-        ProvinceDef { name: "Амазонас и Манаус", owner: 19, lon: -64.00, lat: -3.50, region: 1, factories: 2, terrain: 4 }, // 116
-        ProvinceDef { name: "Риу-Бранку и Сев. Амазония", owner: 19, lon: -60.50, lat: 0.50, region: 1, factories: 1, terrain: 4 }, // 117
-        ProvinceDef { name: "Акри и Рондония", owner: 19, lon: -64.50, lat: -9.80, region: 1, factories: 1, terrain: 4 }, // 118
-        ProvinceDef { name: "Пара и Белен", owner: 19, lon: -51.50, lat: -4.50, region: 1, factories: 2, terrain: 4 }, // 119
-        ProvinceDef { name: "Мараньян и Пиауи", owner: 19, lon: -44.00, lat: -6.50, region: 1, factories: 2, terrain: 1 }, // 120
-        ProvinceDef { name: "Сеара и Риу-Гранди-ду-Норти", owner: 19, lon: -38.50, lat: -5.50, region: 1, factories: 2, terrain: 1 }, // 121
-        ProvinceDef { name: "Пернамбуку и Алагоас", owner: 19, lon: -37.50, lat: -9.00, region: 1, factories: 2, terrain: 1 }, // 122
-        ProvinceDef { name: "Баия и Салвадор", owner: 19, lon: -41.50, lat: -13.20, region: 1, factories: 3, terrain: 1 }, // 123
-        ProvinceDef { name: "Мату-Гросу", owner: 19, lon: -55.50, lat: -14.50, region: 1, factories: 1, terrain: 1 }, // 124
-        ProvinceDef { name: "Гояс и Токантинс", owner: 19, lon: -48.50, lat: -13.50, region: 1, factories: 2, terrain: 1 }, // 125
-        ProvinceDef { name: "Минас-Жерайс", owner: 19, lon: -44.50, lat: -19.00, region: 1, factories: 3, terrain: 1 }, // 126
-        ProvinceDef { name: "Рио-де-Жанейро и Сан-Паулу", owner: 19, lon: -46.50, lat: -23.00, region: 1, factories: 5, terrain: 1 }, // 127
-        ProvinceDef { name: "Парана", owner: 19, lon: -51.50, lat: -25.00, region: 1, factories: 2, terrain: 0 }, // 128
-        ProvinceDef { name: "Санта-Катарина и Риу-Гранди", owner: 19, lon: -52.50, lat: -29.00, region: 1, factories: 3, terrain: 0 }, // 129
-        ProvinceDef { name: "Южная Англия и Лондон", owner: 4, lon: -0.60, lat: 51.30, region: 3, factories: 7, terrain: 0 }, // 130
-        ProvinceDef { name: "Уэссекс и Корнуолл", owner: 4, lon: -3.40, lat: 50.90, region: 3, factories: 3, terrain: 0 }, // 131
-        ProvinceDef { name: "Уэльс", owner: 4, lon: -3.80, lat: 52.40, region: 3, factories: 3, terrain: 2 }, // 132
-        ProvinceDef { name: "Мидлендс и Йоркшир", owner: 4, lon: -1.60, lat: 53.60, region: 3, factories: 6, terrain: 0 }, // 133
-        ProvinceDef { name: "Шотландия и Эдинбург", owner: 4, lon: -3.80, lat: 56.60, region: 3, factories: 4, terrain: 2 }, // 134
-        ProvinceDef { name: "Ольстер и Белфаст", owner: 4, lon: -6.80, lat: 54.60, region: 3, factories: 3, terrain: 0 }, // 135
-        ProvinceDef { name: "Южная Ирландия и Дублин", owner: 4, lon: -8.20, lat: 52.60, region: 3, factories: 2, terrain: 0 }, // 136
-        ProvinceDef { name: "Северная Португалия и Порту", owner: 11, lon: -8.00, lat: 41.20, region: 2, factories: 2, terrain: 2 }, // 137
-        ProvinceDef { name: "Южная Португалия и Лиссабон", owner: 11, lon: -8.30, lat: 38.20, region: 2, factories: 2, terrain: 0 }, // 138
+        ProvinceDef { name: "Амазонас и Манаус", owner: 19, lon: -64.00, lat: -3.50, region: 1, factories: 1, terrain: 4 }, // 116
+        ProvinceDef { name: "Риу-Бранку и Сев. Амазония", owner: 19, lon: -60.50, lat: 0.50, region: 1, factories: 0, terrain: 4 }, // 117
+        ProvinceDef { name: "Акри и Рондония", owner: 19, lon: -64.50, lat: -9.80, region: 1, factories: 0, terrain: 4 }, // 118
+        ProvinceDef { name: "Пара и Белен", owner: 19, lon: -51.50, lat: -4.50, region: 1, factories: 1, terrain: 4 }, // 119
+        ProvinceDef { name: "Мараньян и Пиауи", owner: 19, lon: -44.00, lat: -6.50, region: 1, factories: 1, terrain: 1 }, // 120
+        ProvinceDef { name: "Сеара и Риу-Гранди-ду-Норти", owner: 19, lon: -38.50, lat: -5.50, region: 1, factories: 1, terrain: 1 }, // 121
+        ProvinceDef { name: "Пернамбуку и Алагоас", owner: 19, lon: -37.50, lat: -9.00, region: 1, factories: 1, terrain: 1 }, // 122
+        ProvinceDef { name: "Баия и Салвадор", owner: 19, lon: -41.50, lat: -13.20, region: 1, factories: 1, terrain: 1 }, // 123
+        ProvinceDef { name: "Мату-Гросу", owner: 19, lon: -55.50, lat: -14.50, region: 1, factories: 0, terrain: 1 }, // 124
+        ProvinceDef { name: "Гояс и Токантинс", owner: 19, lon: -48.50, lat: -13.50, region: 1, factories: 1, terrain: 1 }, // 125
+        ProvinceDef { name: "Минас-Жерайс", owner: 19, lon: -44.50, lat: -19.00, region: 1, factories: 1, terrain: 1 }, // 126
+        ProvinceDef { name: "Рио-де-Жанейро и Сан-Паулу", owner: 19, lon: -46.50, lat: -23.00, region: 1, factories: 1, terrain: 1 }, // 127
+        ProvinceDef { name: "Парана", owner: 19, lon: -51.50, lat: -25.00, region: 1, factories: 1, terrain: 0 }, // 128
+        ProvinceDef { name: "Санта-Катарина и Риу-Гранди", owner: 19, lon: -52.50, lat: -29.00, region: 1, factories: 1, terrain: 0 }, // 129
+        ProvinceDef { name: "Южная Англия и Лондон", owner: 4, lon: -0.60, lat: 51.30, region: 3, factories: 14, terrain: 0 }, // 130
+        ProvinceDef { name: "Уэссекс и Корнуолл", owner: 4, lon: -3.40, lat: 50.90, region: 3, factories: 5, terrain: 0 }, // 131
+        ProvinceDef { name: "Уэльс", owner: 4, lon: -3.80, lat: 52.40, region: 3, factories: 7, terrain: 2 }, // 132
+        ProvinceDef { name: "Мидлендс и Йоркшир", owner: 4, lon: -1.60, lat: 53.60, region: 3, factories: 10, terrain: 0 }, // 133
+        ProvinceDef { name: "Шотландия и Эдинбург", owner: 4, lon: -3.80, lat: 56.60, region: 3, factories: 6, terrain: 2 }, // 134
+        ProvinceDef { name: "Ольстер и Белфаст", owner: 4, lon: -6.80, lat: 54.60, region: 3, factories: 5, terrain: 0 }, // 135
+        ProvinceDef { name: "Южная Ирландия и Дублин", owner: 4, lon: -8.20, lat: 52.60, region: 3, factories: 3, terrain: 0 }, // 136
+        ProvinceDef { name: "Северная Португалия и Порту", owner: 11, lon: -8.00, lat: 41.20, region: 2, factories: 1, terrain: 2 }, // 137
+        ProvinceDef { name: "Южная Португалия и Лиссабон", owner: 11, lon: -8.30, lat: 38.20, region: 2, factories: 1, terrain: 0 }, // 138
         ProvinceDef { name: "Галисия и Леон", owner: 10, lon: -6.50, lat: 42.30, region: 2, factories: 2, terrain: 2 }, // 139
-        ProvinceDef { name: "Кастилия и Мадрид", owner: 10, lon: -3.80, lat: 40.40, region: 2, factories: 4, terrain: 2 }, // 140
+        ProvinceDef { name: "Кастилия и Мадрид", owner: 10, lon: -3.80, lat: 40.40, region: 2, factories: 3, terrain: 2 }, // 140
         ProvinceDef { name: "Страна Басков и Наварра", owner: 10, lon: -2.00, lat: 42.60, region: 2, factories: 3, terrain: 2 }, // 141
-        ProvinceDef { name: "Каталония и Арагон", owner: 10, lon: 0.50, lat: 41.50, region: 2, factories: 4, terrain: 2 }, // 142
+        ProvinceDef { name: "Каталония и Арагон", owner: 10, lon: 0.50, lat: 41.50, region: 2, factories: 3, terrain: 2 }, // 142
         ProvinceDef { name: "Валенсия и Мурсия", owner: 10, lon: -1.00, lat: 38.80, region: 2, factories: 2, terrain: 0 }, // 143
-        ProvinceDef { name: "Андалусия и Севилья", owner: 10, lon: -4.80, lat: 37.40, region: 2, factories: 3, terrain: 0 }, // 144
+        ProvinceDef { name: "Андалусия и Севилья", owner: 10, lon: -4.80, lat: 37.40, region: 2, factories: 2, terrain: 0 }, // 144
         ProvinceDef { name: "Бретань", owner: 3, lon: -3.00, lat: 48.00, region: 2, factories: 2, terrain: 0 }, // 145
-        ProvinceDef { name: "Нормандия", owner: 3, lon: -0.40, lat: 49.10, region: 2, factories: 3, terrain: 0 }, // 146
-        ProvinceDef { name: "Пикардия и Лилль", owner: 3, lon: 2.60, lat: 50.10, region: 2, factories: 5, terrain: 0 }, // 147
-        ProvinceDef { name: "Париж и Иль-де-Франс", owner: 3, lon: 2.30, lat: 48.60, region: 2, factories: 6, terrain: 0 }, // 148
-        ProvinceDef { name: "Шампань и Арденны", owner: 3, lon: 4.40, lat: 49.10, region: 2, factories: 4, terrain: 0 }, // 149
-        ProvinceDef { name: "Лотарингия и Верден", owner: 3, lon: 6.00, lat: 48.40, region: 2, factories: 5, terrain: 1 }, // 150
+        ProvinceDef { name: "Нормандия", owner: 3, lon: -0.40, lat: 49.10, region: 2, factories: 4, terrain: 0 }, // 146
+        ProvinceDef { name: "Пикардия и Лилль", owner: 3, lon: 2.60, lat: 50.10, region: 2, factories: 8, terrain: 0 }, // 147
+        ProvinceDef { name: "Париж и Иль-де-Франс", owner: 3, lon: 2.30, lat: 48.60, region: 2, factories: 11, terrain: 0 }, // 148
+        ProvinceDef { name: "Шампань и Арденны", owner: 3, lon: 4.40, lat: 49.10, region: 2, factories: 5, terrain: 0 }, // 149
+        ProvinceDef { name: "Лотарингия и Верден", owner: 3, lon: 6.00, lat: 48.40, region: 2, factories: 7, terrain: 1 }, // 150
         ProvinceDef { name: "Луара и Пуату", owner: 3, lon: -0.50, lat: 46.80, region: 2, factories: 3, terrain: 0 }, // 151
-        ProvinceDef { name: "Бургундия и Франш-Конте", owner: 3, lon: 5.00, lat: 46.80, region: 2, factories: 4, terrain: 1 }, // 152
-        ProvinceDef { name: "Аквитания и Бордо", owner: 3, lon: -0.40, lat: 44.40, region: 2, factories: 3, terrain: 0 }, // 153
+        ProvinceDef { name: "Бургундия и Франш-Конте", owner: 3, lon: 5.00, lat: 46.80, region: 2, factories: 5, terrain: 1 }, // 152
+        ProvinceDef { name: "Аквитания и Бордо", owner: 3, lon: -0.40, lat: 44.40, region: 2, factories: 4, terrain: 0 }, // 153
         ProvinceDef { name: "Овернь и Лангедок", owner: 3, lon: 2.60, lat: 44.20, region: 2, factories: 3, terrain: 2 }, // 154
-        ProvinceDef { name: "Лион и Прованс", owner: 3, lon: 5.60, lat: 44.30, region: 2, factories: 4, terrain: 2 }, // 155
-        ProvinceDef { name: "Фландрия и Брюссель", owner: 12, lon: 3.60, lat: 50.90, region: 2, factories: 4, terrain: 0 }, // 156
-        ProvinceDef { name: "Валлония и Льеж", owner: 12, lon: 5.20, lat: 50.10, region: 2, factories: 4, terrain: 1 }, // 157
-        ProvinceDef { name: "Голландия и Амстердам", owner: 13, lon: 4.60, lat: 52.00, region: 2, factories: 4, terrain: 0 }, // 158
-        ProvinceDef { name: "Фрисландия и Гелдерланд", owner: 13, lon: 6.10, lat: 52.70, region: 2, factories: 3, terrain: 0 }, // 159
-        ProvinceDef { name: "Ютландия и Копенгаген", owner: 35, lon: 9.50, lat: 56.20, region: 2, factories: 3, terrain: 0 }, // 160
-        ProvinceDef { name: "Рейнланд и Кёльн", owner: 1, lon: 6.80, lat: 50.60, region: 2, factories: 7, terrain: 1 }, // 161
-        ProvinceDef { name: "Вестфалия и Рур", owner: 1, lon: 7.80, lat: 51.80, region: 2, factories: 7, terrain: 0 }, // 162
-        ProvinceDef { name: "Эльзас-Лотарингия", owner: 1, lon: 7.30, lat: 48.50, region: 2, factories: 5, terrain: 1 }, // 163
-        ProvinceDef { name: "Гессен и Франкония", owner: 1, lon: 9.40, lat: 50.20, region: 2, factories: 5, terrain: 1 }, // 164
-        ProvinceDef { name: "Баден и Вюртемберг", owner: 1, lon: 9.00, lat: 48.50, region: 2, factories: 5, terrain: 1 }, // 165
-        ProvinceDef { name: "Бавария и Мюнхен", owner: 1, lon: 11.60, lat: 48.60, region: 2, factories: 6, terrain: 1 }, // 166
-        ProvinceDef { name: "Ганновер и Шлезвиг", owner: 1, lon: 9.60, lat: 53.60, region: 2, factories: 5, terrain: 0 }, // 167
-        ProvinceDef { name: "Тюрингия и Магдебург", owner: 1, lon: 11.40, lat: 51.70, region: 2, factories: 5, terrain: 0 }, // 168
-        ProvinceDef { name: "Саксония и Дрезден", owner: 1, lon: 13.40, lat: 51.00, region: 2, factories: 6, terrain: 1 }, // 169
-        ProvinceDef { name: "Берлин и Бранденбург", owner: 1, lon: 13.40, lat: 52.60, region: 2, factories: 7, terrain: 0 }, // 170
+        ProvinceDef { name: "Лион и Прованс", owner: 3, lon: 5.60, lat: 44.30, region: 2, factories: 6, terrain: 2 }, // 155
+        ProvinceDef { name: "Фландрия и Брюссель", owner: 12, lon: 3.60, lat: 50.90, region: 2, factories: 9, terrain: 0 }, // 156
+        ProvinceDef { name: "Валлония и Льеж", owner: 12, lon: 5.20, lat: 50.10, region: 2, factories: 8, terrain: 1 }, // 157
+        ProvinceDef { name: "Голландия и Амстердам", owner: 13, lon: 4.60, lat: 52.00, region: 2, factories: 7, terrain: 0 }, // 158
+        ProvinceDef { name: "Фрисландия и Гелдерланд", owner: 13, lon: 6.10, lat: 52.70, region: 2, factories: 5, terrain: 0 }, // 159
+        ProvinceDef { name: "Ютландия и Копенгаген", owner: 35, lon: 9.50, lat: 56.20, region: 2, factories: 4, terrain: 0 }, // 160
+        ProvinceDef { name: "Рейнланд и Кёльн", owner: 1, lon: 6.80, lat: 50.60, region: 2, factories: 12, terrain: 1 }, // 161
+        ProvinceDef { name: "Вестфалия и Рур", owner: 1, lon: 7.80, lat: 51.80, region: 2, factories: 13, terrain: 0 }, // 162
+        ProvinceDef { name: "Эльзас-Лотарингия", owner: 1, lon: 7.30, lat: 48.50, region: 2, factories: 8, terrain: 1 }, // 163
+        ProvinceDef { name: "Гессен и Франкония", owner: 1, lon: 9.40, lat: 50.20, region: 2, factories: 7, terrain: 1 }, // 164
+        ProvinceDef { name: "Баден и Вюртемберг", owner: 1, lon: 9.00, lat: 48.50, region: 2, factories: 7, terrain: 1 }, // 165
+        ProvinceDef { name: "Бавария и Мюнхен", owner: 1, lon: 11.60, lat: 48.60, region: 2, factories: 9, terrain: 1 }, // 166
+        ProvinceDef { name: "Ганновер и Шлезвиг", owner: 1, lon: 9.60, lat: 53.60, region: 2, factories: 7, terrain: 0 }, // 167
+        ProvinceDef { name: "Тюрингия и Магдебург", owner: 1, lon: 11.40, lat: 51.70, region: 2, factories: 6, terrain: 0 }, // 168
+        ProvinceDef { name: "Саксония и Дрезден", owner: 1, lon: 13.40, lat: 51.00, region: 2, factories: 10, terrain: 1 }, // 169
+        ProvinceDef { name: "Берлин и Бранденбург", owner: 1, lon: 13.40, lat: 52.60, region: 2, factories: 11, terrain: 0 }, // 170
         ProvinceDef { name: "Померания и Штеттин", owner: 1, lon: 15.20, lat: 53.80, region: 2, factories: 4, terrain: 0 }, // 171
-        ProvinceDef { name: "Силезия и Бреслау", owner: 1, lon: 17.00, lat: 51.10, region: 2, factories: 6, terrain: 0 }, // 172
-        ProvinceDef { name: "Позен и Западная Пруссия", owner: 1, lon: 17.60, lat: 53.00, region: 2, factories: 4, terrain: 0 }, // 173
+        ProvinceDef { name: "Силезия и Бреслау", owner: 1, lon: 17.00, lat: 51.10, region: 2, factories: 9, terrain: 0 }, // 172
+        ProvinceDef { name: "Позен и Западная Пруссия", owner: 1, lon: 17.60, lat: 53.00, region: 2, factories: 3, terrain: 0 }, // 173
         ProvinceDef { name: "Восточная Пруссия", owner: 1, lon: 20.80, lat: 54.40, region: 2, factories: 4, terrain: 1 }, // 174
-        ProvinceDef { name: "Пьемонт и Турин", owner: 6, lon: 7.80, lat: 45.00, region: 2, factories: 4, terrain: 2 }, // 175
-        ProvinceDef { name: "Ломбардия и Милан", owner: 6, lon: 9.60, lat: 45.50, region: 2, factories: 6, terrain: 2 }, // 176
+        ProvinceDef { name: "Пьемонт и Турин", owner: 6, lon: 7.80, lat: 45.00, region: 2, factories: 6, terrain: 2 }, // 175
+        ProvinceDef { name: "Ломбардия и Милан", owner: 6, lon: 9.60, lat: 45.50, region: 2, factories: 7, terrain: 2 }, // 176
         ProvinceDef { name: "Венеция и Венето", owner: 6, lon: 11.80, lat: 45.50, region: 2, factories: 4, terrain: 0 }, // 177
         ProvinceDef { name: "Эмилия и Тоскана", owner: 6, lon: 11.20, lat: 43.80, region: 2, factories: 4, terrain: 0 }, // 178
         ProvinceDef { name: "Лацио и Рим", owner: 6, lon: 12.80, lat: 42.00, region: 2, factories: 4, terrain: 2 }, // 179
-        ProvinceDef { name: "Кампания и Неаполь", owner: 6, lon: 14.60, lat: 40.80, region: 2, factories: 4, terrain: 2 }, // 180
-        ProvinceDef { name: "Апулия и Калабрия", owner: 6, lon: 16.60, lat: 40.30, region: 2, factories: 3, terrain: 2 }, // 181
-        ProvinceDef { name: "Сицилия и Палермо", owner: 6, lon: 13.80, lat: 37.60, region: 2, factories: 3, terrain: 2 }, // 182
-        ProvinceDef { name: "Богемия и Прага", owner: 2, lon: 14.20, lat: 50.00, region: 2, factories: 6, terrain: 2 }, // 183
+        ProvinceDef { name: "Кампания и Неаполь", owner: 6, lon: 14.60, lat: 40.80, region: 2, factories: 3, terrain: 2 }, // 180
+        ProvinceDef { name: "Апулия и Калабрия", owner: 6, lon: 16.60, lat: 40.30, region: 2, factories: 2, terrain: 2 }, // 181
+        ProvinceDef { name: "Сицилия и Палермо", owner: 6, lon: 13.80, lat: 37.60, region: 2, factories: 2, terrain: 2 }, // 182
+        ProvinceDef { name: "Богемия и Прага", owner: 2, lon: 14.20, lat: 50.00, region: 2, factories: 8, terrain: 2 }, // 183
         ProvinceDef { name: "Моравия и Брно", owner: 2, lon: 16.80, lat: 49.50, region: 2, factories: 5, terrain: 1 }, // 184
-        ProvinceDef { name: "Нижняя Австрия и Вена", owner: 2, lon: 15.80, lat: 48.10, region: 2, factories: 6, terrain: 0 }, // 185
-        ProvinceDef { name: "Тироль и Зальцбург", owner: 2, lon: 12.20, lat: 47.20, region: 2, factories: 3, terrain: 2 }, // 186
+        ProvinceDef { name: "Нижняя Австрия и Вена", owner: 2, lon: 15.80, lat: 48.10, region: 2, factories: 8, terrain: 0 }, // 185
+        ProvinceDef { name: "Тироль и Зальцбург", owner: 2, lon: 12.20, lat: 47.20, region: 2, factories: 2, terrain: 2 }, // 186
         ProvinceDef { name: "Штирия и Каринтия", owner: 2, lon: 14.80, lat: 46.80, region: 2, factories: 4, terrain: 2 }, // 187
-        ProvinceDef { name: "Хорватия и Истрия", owner: 2, lon: 15.60, lat: 45.30, region: 2, factories: 3, terrain: 2 }, // 188
-        ProvinceDef { name: "Босния и Герцеговина", owner: 2, lon: 17.80, lat: 44.10, region: 2, factories: 3, terrain: 2 }, // 189
-        ProvinceDef { name: "Западная Галиция и Краков", owner: 2, lon: 20.20, lat: 49.80, region: 2, factories: 4, terrain: 1 }, // 190
-        ProvinceDef { name: "Восточная Галиция и Львов", owner: 2, lon: 24.20, lat: 49.20, region: 2, factories: 4, terrain: 0 }, // 191
-        ProvinceDef { name: "Словакия и Прешбург", owner: 2, lon: 19.20, lat: 48.60, region: 2, factories: 3, terrain: 2 }, // 192
+        ProvinceDef { name: "Хорватия и Истрия", owner: 2, lon: 15.60, lat: 45.30, region: 2, factories: 2, terrain: 2 }, // 188
+        ProvinceDef { name: "Босния и Герцеговина", owner: 2, lon: 17.80, lat: 44.10, region: 2, factories: 0, terrain: 2 }, // 189
+        ProvinceDef { name: "Западная Галиция и Краков", owner: 2, lon: 20.20, lat: 49.80, region: 2, factories: 3, terrain: 1 }, // 190
+        ProvinceDef { name: "Восточная Галиция и Львов", owner: 2, lon: 24.20, lat: 49.20, region: 2, factories: 3, terrain: 0 }, // 191
+        ProvinceDef { name: "Словакия и Прешбург", owner: 2, lon: 19.20, lat: 48.60, region: 2, factories: 2, terrain: 2 }, // 192
         ProvinceDef { name: "Венгрия и Будапешт", owner: 2, lon: 19.20, lat: 47.00, region: 2, factories: 5, terrain: 0 }, // 193
-        ProvinceDef { name: "Банат и Воеводина", owner: 2, lon: 20.60, lat: 45.60, region: 2, factories: 3, terrain: 0 }, // 194
-        ProvinceDef { name: "Трансильвания", owner: 2, lon: 24.20, lat: 46.50, region: 2, factories: 4, terrain: 2 }, // 195
+        ProvinceDef { name: "Банат и Воеводина", owner: 2, lon: 20.60, lat: 45.60, region: 2, factories: 0, terrain: 0 }, // 194
+        ProvinceDef { name: "Трансильвания", owner: 2, lon: 24.20, lat: 46.50, region: 2, factories: 2, terrain: 2 }, // 195
         ProvinceDef { name: "Южная Норвегия и Христиания", owner: 23, lon: 9.50, lat: 60.20, region: 2, factories: 2, terrain: 2 }, // 196
         ProvinceDef { name: "Западная Норвегия и Берген", owner: 23, lon: 6.80, lat: 61.50, region: 2, factories: 2, terrain: 2 }, // 197
         ProvinceDef { name: "Северная Норвегия", owner: 23, lon: 16.50, lat: 67.50, region: 2, factories: 1, terrain: 2 }, // 198
-        ProvinceDef { name: "Южная Швеция и Гётеборг", owner: 14, lon: 13.80, lat: 57.20, region: 2, factories: 3, terrain: 1 }, // 199
-        ProvinceDef { name: "Свеаланд и Стокгольм", owner: 14, lon: 16.50, lat: 60.20, region: 2, factories: 4, terrain: 1 }, // 200
-        ProvinceDef { name: "Норрланд", owner: 14, lon: 19.00, lat: 64.80, region: 2, factories: 2, terrain: 1 }, // 201
+        ProvinceDef { name: "Южная Швеция и Гётеборг", owner: 14, lon: 13.80, lat: 57.20, region: 2, factories: 4, terrain: 1 }, // 199
+        ProvinceDef { name: "Свеаланд и Стокгольм", owner: 14, lon: 16.50, lat: 60.20, region: 2, factories: 5, terrain: 1 }, // 200
+        ProvinceDef { name: "Норрланд", owner: 14, lon: 19.00, lat: 64.80, region: 2, factories: 3, terrain: 1 }, // 201
         ProvinceDef { name: "Белград и Шумадия", owner: 15, lon: 20.60, lat: 43.90, region: 2, factories: 3, terrain: 2 }, // 202
         ProvinceDef { name: "Южная Сербия и Ниш", owner: 15, lon: 21.70, lat: 42.90, region: 2, factories: 2, terrain: 2 }, // 203
         ProvinceDef { name: "Черногория и Цетине", owner: 38, lon: 19.20, lat: 42.70, region: 2, factories: 2, terrain: 2 }, // 204
         ProvinceDef { name: "Албания и Эпир", owner: 5, lon: 20.00, lat: 40.70, region: 2, factories: 2, terrain: 2 }, // 205
-        ProvinceDef { name: "Македония и Салоники", owner: 5, lon: 22.40, lat: 41.00, region: 2, factories: 3, terrain: 2 }, // 206
-        ProvinceDef { name: "Константинополь и Фракия", owner: 5, lon: 27.20, lat: 41.20, region: 2, factories: 4, terrain: 0 }, // 207
+        ProvinceDef { name: "Македония и Салоники", owner: 5, lon: 22.40, lat: 41.00, region: 2, factories: 2, terrain: 2 }, // 206
+        ProvinceDef { name: "Константинополь и Фракия", owner: 5, lon: 27.20, lat: 41.20, region: 2, factories: 3, terrain: 0 }, // 207
         ProvinceDef { name: "Фессалия и Лариса", owner: 39, lon: 22.00, lat: 39.40, region: 2, factories: 2, terrain: 2 }, // 208
-        ProvinceDef { name: "Аттика и Афины", owner: 39, lon: 22.90, lat: 38.40, region: 2, factories: 3, terrain: 2 }, // 209
+        ProvinceDef { name: "Аттика и Афины", owner: 39, lon: 22.90, lat: 38.40, region: 2, factories: 2, terrain: 2 }, // 209
         ProvinceDef { name: "Пелопоннес и Морея", owner: 39, lon: 22.00, lat: 37.40, region: 2, factories: 2, terrain: 2 }, // 210
         ProvinceDef { name: "Западная Болгария и София", owner: 40, lon: 23.60, lat: 42.60, region: 2, factories: 3, terrain: 2 }, // 211
-        ProvinceDef { name: "Восточная Болгария и Варна", owner: 40, lon: 26.60, lat: 42.90, region: 2, factories: 3, terrain: 0 }, // 212
+        ProvinceDef { name: "Восточная Болгария и Варна", owner: 40, lon: 26.60, lat: 42.90, region: 2, factories: 2, terrain: 0 }, // 212
         ProvinceDef { name: "Валахия и Бухарест", owner: 41, lon: 25.40, lat: 44.40, region: 2, factories: 3, terrain: 0 }, // 213
         ProvinceDef { name: "Молдова и Яссы", owner: 41, lon: 27.20, lat: 46.60, region: 2, factories: 2, terrain: 0 }, // 214
-        ProvinceDef { name: "Южная Финляндия и Гельсингфорс", owner: 0, lon: 25.20, lat: 61.20, region: 2, factories: 3, terrain: 1 }, // 215
-        ProvinceDef { name: "Северная Финляндия и Оулу", owner: 0, lon: 27.00, lat: 64.80, region: 2, factories: 2, terrain: 1 }, // 216
-        ProvinceDef { name: "Карелия и Мурманск", owner: 0, lon: 33.00, lat: 64.50, region: 2, factories: 2, terrain: 1 }, // 217
-        ProvinceDef { name: "Петроград и Ингерманландия", owner: 0, lon: 30.40, lat: 59.80, region: 2, factories: 7, terrain: 1 }, // 218
-        ProvinceDef { name: "Новгород и Псков", owner: 0, lon: 30.80, lat: 57.80, region: 2, factories: 3, terrain: 1 }, // 219
-        ProvinceDef { name: "Эстляндия и Лифляндия", owner: 0, lon: 25.20, lat: 58.20, region: 2, factories: 4, terrain: 0 }, // 220
-        ProvinceDef { name: "Курляндия и Ковно", owner: 0, lon: 23.40, lat: 55.80, region: 2, factories: 3, terrain: 0 }, // 221
-        ProvinceDef { name: "Варшава и Мазовия", owner: 0, lon: 21.00, lat: 52.40, region: 2, factories: 5, terrain: 0 }, // 222
-        ProvinceDef { name: "Лодзь и Калиш", owner: 0, lon: 19.20, lat: 51.50, region: 2, factories: 5, terrain: 0 }, // 223
-        ProvinceDef { name: "Вильно и Гродно", owner: 0, lon: 25.20, lat: 54.00, region: 2, factories: 3, terrain: 1 }, // 224
-        ProvinceDef { name: "Минск и Полесье", owner: 0, lon: 27.60, lat: 52.80, region: 2, factories: 3, terrain: 1 }, // 225
-        ProvinceDef { name: "Могилёв и Витебск", owner: 0, lon: 30.40, lat: 54.60, region: 2, factories: 3, terrain: 1 }, // 226
-        ProvinceDef { name: "Смоленск", owner: 0, lon: 32.60, lat: 55.00, region: 2, factories: 3, terrain: 1 }, // 227
-        ProvinceDef { name: "Тверь и Ярославль", owner: 0, lon: 36.80, lat: 57.60, region: 2, factories: 4, terrain: 1 }, // 228
-        ProvinceDef { name: "Архангельск и Двина", owner: 0, lon: 42.50, lat: 64.20, region: 2, factories: 2, terrain: 1 }, // 229
-        ProvinceDef { name: "Вологда и Коми", owner: 0, lon: 48.00, lat: 61.50, region: 2, factories: 2, terrain: 1 }, // 230
-        ProvinceDef { name: "Москва и Подмосковье", owner: 0, lon: 37.60, lat: 55.80, region: 2, factories: 8, terrain: 1 }, // 231
-        ProvinceDef { name: "Тула и Орёл", owner: 0, lon: 36.80, lat: 53.40, region: 2, factories: 4, terrain: 0 }, // 232
-        ProvinceDef { name: "Воронеж и Курск", owner: 0, lon: 38.50, lat: 51.20, region: 2, factories: 4, terrain: 0 }, // 233
-        ProvinceDef { name: "Нижний Новгород и Владимир", owner: 0, lon: 43.50, lat: 56.20, region: 2, factories: 5, terrain: 1 }, // 234
-        ProvinceDef { name: "Казань и Средняя Волга", owner: 0, lon: 49.00, lat: 55.60, region: 2, factories: 4, terrain: 1 }, // 235
-        ProvinceDef { name: "Вятка", owner: 0, lon: 50.50, lat: 58.50, region: 2, factories: 3, terrain: 1 }, // 236
-        ProvinceDef { name: "Пермь и Северный Урал", owner: 0, lon: 56.50, lat: 59.50, region: 2, factories: 5, terrain: 2 }, // 237
-        ProvinceDef { name: "Уфа и Южный Урал", owner: 0, lon: 56.50, lat: 54.50, region: 2, factories: 5, terrain: 2 }, // 238
-        ProvinceDef { name: "Самара и Оренбург", owner: 0, lon: 52.50, lat: 52.20, region: 2, factories: 3, terrain: 0 }, // 239
-        ProvinceDef { name: "Саратов и Пенза", owner: 0, lon: 45.50, lat: 52.20, region: 2, factories: 3, terrain: 0 }, // 240
-        ProvinceDef { name: "Царицын и Астрахань", owner: 0, lon: 46.00, lat: 48.20, region: 2, factories: 3, terrain: 0 }, // 241
-        ProvinceDef { name: "Волынь и Подолия", owner: 0, lon: 27.20, lat: 49.80, region: 2, factories: 3, terrain: 0 }, // 242
-        ProvinceDef { name: "Киев", owner: 0, lon: 30.60, lat: 50.20, region: 2, factories: 5, terrain: 0 }, // 243
-        ProvinceDef { name: "Чернигов и Полтава", owner: 0, lon: 33.40, lat: 50.60, region: 2, factories: 4, terrain: 0 }, // 244
-        ProvinceDef { name: "Харьков", owner: 0, lon: 36.20, lat: 49.80, region: 2, factories: 5, terrain: 0 }, // 245
-        ProvinceDef { name: "Екатеринослав и Донбасс", owner: 0, lon: 36.80, lat: 48.00, region: 2, factories: 6, terrain: 0 }, // 246
-        ProvinceDef { name: "Одесса и Херсон", owner: 0, lon: 31.20, lat: 47.00, region: 2, factories: 4, terrain: 0 }, // 247
-        ProvinceDef { name: "Крым и Таврия", owner: 0, lon: 34.20, lat: 45.60, region: 2, factories: 3, terrain: 0 }, // 248
-        ProvinceDef { name: "Область Войска Донского", owner: 0, lon: 40.80, lat: 48.20, region: 2, factories: 4, terrain: 0 }, // 249
-        ProvinceDef { name: "Кубань и Ставрополь", owner: 0, lon: 40.50, lat: 45.20, region: 2, factories: 3, terrain: 0 }, // 250
-        ProvinceDef { name: "Терская область и Дагестан", owner: 0, lon: 45.50, lat: 43.40, region: 2, factories: 2, terrain: 2 }, // 251
+        ProvinceDef { name: "Южная Финляндия и Гельсингфорс", owner: 55, lon: 25.20, lat: 61.20, region: 2, factories: 3, terrain: 1 }, // 215
+        ProvinceDef { name: "Северная Финляндия и Оулу", owner: 55, lon: 27.00, lat: 64.80, region: 2, factories: 2, terrain: 1 }, // 216
+        ProvinceDef { name: "Карелия и Мурманск", owner: 0, lon: 33.00, lat: 64.50, region: 2, factories: 0, terrain: 1 }, // 217
+        ProvinceDef { name: "Петроград и Ингерманландия", owner: 0, lon: 30.40, lat: 59.80, region: 2, factories: 8, terrain: 1 }, // 218
+        ProvinceDef { name: "Новгород и Псков", owner: 0, lon: 30.80, lat: 57.80, region: 2, factories: 0, terrain: 1 }, // 219
+        ProvinceDef { name: "Эстляндия и Лифляндия", owner: 0, lon: 25.20, lat: 58.20, region: 2, factories: 2, terrain: 0 }, // 220
+        ProvinceDef { name: "Курляндия и Ковно", owner: 0, lon: 23.40, lat: 55.80, region: 2, factories: 1, terrain: 0 }, // 221
+        ProvinceDef { name: "Варшава и Мазовия", owner: 0, lon: 21.00, lat: 52.40, region: 2, factories: 4, terrain: 0 }, // 222
+        ProvinceDef { name: "Лодзь и Калиш", owner: 0, lon: 19.20, lat: 51.50, region: 2, factories: 3, terrain: 0 }, // 223
+        ProvinceDef { name: "Вильно и Гродно", owner: 0, lon: 25.20, lat: 54.00, region: 2, factories: 1, terrain: 1 }, // 224
+        ProvinceDef { name: "Минск и Полесье", owner: 0, lon: 27.60, lat: 52.80, region: 2, factories: 0, terrain: 1 }, // 225
+        ProvinceDef { name: "Могилёв и Витебск", owner: 0, lon: 30.40, lat: 54.60, region: 2, factories: 0, terrain: 1 }, // 226
+        ProvinceDef { name: "Смоленск", owner: 0, lon: 32.60, lat: 55.00, region: 2, factories: 0, terrain: 1 }, // 227
+        ProvinceDef { name: "Тверь и Ярославль", owner: 0, lon: 36.80, lat: 57.60, region: 2, factories: 2, terrain: 1 }, // 228
+        ProvinceDef { name: "Архангельск и Двина", owner: 0, lon: 42.50, lat: 64.20, region: 2, factories: 0, terrain: 1 }, // 229
+        ProvinceDef { name: "Вологда и Коми", owner: 0, lon: 48.00, lat: 61.50, region: 2, factories: 0, terrain: 1 }, // 230
+        ProvinceDef { name: "Москва и Подмосковье", owner: 0, lon: 37.60, lat: 55.80, region: 2, factories: 9, terrain: 1 }, // 231
+        ProvinceDef { name: "Тула и Орёл", owner: 0, lon: 36.80, lat: 53.40, region: 2, factories: 2, terrain: 0 }, // 232
+        ProvinceDef { name: "Воронеж и Курск", owner: 0, lon: 38.50, lat: 51.20, region: 2, factories: 2, terrain: 0 }, // 233
+        ProvinceDef { name: "Нижний Новгород и Владимир", owner: 0, lon: 43.50, lat: 56.20, region: 2, factories: 3, terrain: 1 }, // 234
+        ProvinceDef { name: "Казань и Средняя Волга", owner: 0, lon: 49.00, lat: 55.60, region: 2, factories: 2, terrain: 1 }, // 235
+        ProvinceDef { name: "Вятка", owner: 0, lon: 50.50, lat: 58.50, region: 2, factories: 0, terrain: 1 }, // 236
+        ProvinceDef { name: "Пермь и Северный Урал", owner: 0, lon: 56.50, lat: 59.50, region: 2, factories: 3, terrain: 2 }, // 237
+        ProvinceDef { name: "Уфа и Южный Урал", owner: 0, lon: 56.50, lat: 54.50, region: 2, factories: 3, terrain: 2 }, // 238
+        ProvinceDef { name: "Самара и Оренбург", owner: 0, lon: 52.50, lat: 52.20, region: 2, factories: 1, terrain: 0 }, // 239
+        ProvinceDef { name: "Саратов и Пенза", owner: 0, lon: 45.50, lat: 52.20, region: 2, factories: 1, terrain: 0 }, // 240
+        ProvinceDef { name: "Царицын и Астрахань", owner: 0, lon: 46.00, lat: 48.20, region: 2, factories: 0, terrain: 0 }, // 241
+        ProvinceDef { name: "Волынь и Подолия", owner: 0, lon: 27.20, lat: 49.80, region: 2, factories: 0, terrain: 0 }, // 242
+        ProvinceDef { name: "Киев", owner: 0, lon: 30.60, lat: 50.20, region: 2, factories: 3, terrain: 0 }, // 243
+        ProvinceDef { name: "Чернигов и Полтава", owner: 0, lon: 33.40, lat: 50.60, region: 2, factories: 0, terrain: 0 }, // 244
+        ProvinceDef { name: "Харьков", owner: 0, lon: 36.20, lat: 49.80, region: 2, factories: 3, terrain: 0 }, // 245
+        ProvinceDef { name: "Екатеринослав и Донбасс", owner: 0, lon: 36.80, lat: 48.00, region: 2, factories: 5, terrain: 0 }, // 246
+        ProvinceDef { name: "Одесса и Херсон", owner: 0, lon: 31.20, lat: 47.00, region: 2, factories: 3, terrain: 0 }, // 247
+        ProvinceDef { name: "Крым и Таврия", owner: 0, lon: 34.20, lat: 45.60, region: 2, factories: 0, terrain: 0 }, // 248
+        ProvinceDef { name: "Область Войска Донского", owner: 0, lon: 40.80, lat: 48.20, region: 2, factories: 2, terrain: 0 }, // 249
+        ProvinceDef { name: "Кубань и Ставрополь", owner: 0, lon: 40.50, lat: 45.20, region: 2, factories: 0, terrain: 0 }, // 250
+        ProvinceDef { name: "Терская область и Дагестан", owner: 0, lon: 45.50, lat: 43.40, region: 2, factories: 0, terrain: 2 }, // 251
         ProvinceDef { name: "Риф и Сеута", owner: 10, lon: -4.40, lat: 35.25, region: 4, factories: 1, terrain: 2 }, // 252
-        ProvinceDef { name: "Фес и Центральное Марокко", owner: 3, lon: -5.50, lat: 32.50, region: 4, factories: 2, terrain: 2 }, // 253
-        ProvinceDef { name: "Марракеш и Атлас", owner: 3, lon: -8.20, lat: 30.50, region: 4, factories: 2, terrain: 2 }, // 254
-        ProvinceDef { name: "Западный Алжир и Оран", owner: 3, lon: 0.50, lat: 33.00, region: 4, factories: 2, terrain: 2 }, // 255
-        ProvinceDef { name: "Восточный Алжир и Константина", owner: 3, lon: 6.00, lat: 34.50, region: 4, factories: 2, terrain: 2 }, // 256
-        ProvinceDef { name: "Алжирская Сахара", owner: 3, lon: 3.50, lat: 26.50, region: 4, factories: 1, terrain: 3 }, // 257
-        ProvinceDef { name: "Тунис", owner: 3, lon: 9.50, lat: 34.50, region: 4, factories: 2, terrain: 0 }, // 258
-        ProvinceDef { name: "Триполитания", owner: 5, lon: 13.50, lat: 30.50, region: 4, factories: 1, terrain: 3 }, // 259
-        ProvinceDef { name: "Феццан", owner: 5, lon: 15.50, lat: 24.50, region: 4, factories: 1, terrain: 3 }, // 260
-        ProvinceDef { name: "Киренаика", owner: 5, lon: 21.50, lat: 29.00, region: 4, factories: 1, terrain: 3 }, // 261
-        ProvinceDef { name: "Нижний Египет и Каир", owner: 4, lon: 30.50, lat: 29.50, region: 4, factories: 3, terrain: 3 }, // 262
-        ProvinceDef { name: "Верхний Египет и Асуан", owner: 4, lon: 31.50, lat: 24.00, region: 4, factories: 2, terrain: 3 }, // 263
-        ProvinceDef { name: "Северный Судан и Хартум", owner: 4, lon: 32.00, lat: 17.50, region: 4, factories: 2, terrain: 3 }, // 264
-        ProvinceDef { name: "Дарфур и Кордофан", owner: 4, lon: 26.50, lat: 13.50, region: 4, factories: 1, terrain: 3 }, // 265
-        ProvinceDef { name: "Южный Судан", owner: 4, lon: 30.00, lat: 8.00, region: 4, factories: 1, terrain: 4 }, // 266
-        ProvinceDef { name: "Мавритания", owner: 3, lon: -12.50, lat: 19.50, region: 4, factories: 1, terrain: 3 }, // 267
-        ProvinceDef { name: "Сенегал и Дакар", owner: 3, lon: -14.50, lat: 14.20, region: 4, factories: 2, terrain: 0 }, // 268
-        ProvinceDef { name: "Французский Судан и Тимбукту", owner: 3, lon: -4.50, lat: 16.50, region: 4, factories: 2, terrain: 3 }, // 269
-        ProvinceDef { name: "Гвинея и Конакри", owner: 3, lon: -11.50, lat: 10.50, region: 4, factories: 1, terrain: 4 }, // 270
+        ProvinceDef { name: "Фес и Центральное Марокко", owner: 3, lon: -5.50, lat: 32.50, region: 4, factories: 0, terrain: 2 }, // 253
+        ProvinceDef { name: "Марракеш и Атлас", owner: 3, lon: -8.20, lat: 30.50, region: 4, factories: 0, terrain: 2 }, // 254
+        ProvinceDef { name: "Западный Алжир и Оран", owner: 3, lon: 0.50, lat: 33.00, region: 4, factories: 1, terrain: 2 }, // 255
+        ProvinceDef { name: "Восточный Алжир и Константина", owner: 3, lon: 6.00, lat: 34.50, region: 4, factories: 1, terrain: 2 }, // 256
+        ProvinceDef { name: "Алжирская Сахара", owner: 3, lon: 3.50, lat: 26.50, region: 4, factories: 0, terrain: 3 }, // 257
+        ProvinceDef { name: "Тунис", owner: 3, lon: 9.50, lat: 34.50, region: 4, factories: 0, terrain: 0 }, // 258
+        ProvinceDef { name: "Триполитания", owner: 5, lon: 13.50, lat: 30.50, region: 4, factories: 0, terrain: 3 }, // 259
+        ProvinceDef { name: "Феццан", owner: 5, lon: 15.50, lat: 24.50, region: 4, factories: 0, terrain: 3 }, // 260
+        ProvinceDef { name: "Киренаика", owner: 5, lon: 21.50, lat: 29.00, region: 4, factories: 0, terrain: 3 }, // 261
+        ProvinceDef { name: "Нижний Египет и Каир", owner: 54, lon: 30.50, lat: 29.50, region: 4, factories: 3, terrain: 3 }, // 262
+        ProvinceDef { name: "Верхний Египет и Асуан", owner: 54, lon: 31.50, lat: 24.00, region: 4, factories: 2, terrain: 3 }, // 263
+        ProvinceDef { name: "Северный Судан и Хартум", owner: 4, lon: 32.00, lat: 17.50, region: 4, factories: 0, terrain: 3 }, // 264
+        ProvinceDef { name: "Дарфур и Кордофан", owner: 4, lon: 26.50, lat: 13.50, region: 4, factories: 0, terrain: 3 }, // 265
+        ProvinceDef { name: "Южный Судан", owner: 4, lon: 30.00, lat: 8.00, region: 4, factories: 0, terrain: 4 }, // 266
+        ProvinceDef { name: "Мавритания", owner: 3, lon: -12.50, lat: 19.50, region: 4, factories: 0, terrain: 3 }, // 267
+        ProvinceDef { name: "Сенегал и Дакар", owner: 3, lon: -14.50, lat: 14.20, region: 4, factories: 0, terrain: 0 }, // 268
+        ProvinceDef { name: "Французский Судан и Тимбукту", owner: 3, lon: -4.50, lat: 16.50, region: 4, factories: 0, terrain: 3 }, // 269
+        ProvinceDef { name: "Гвинея и Конакри", owner: 3, lon: -11.50, lat: 10.50, region: 4, factories: 0, terrain: 4 }, // 270
         ProvinceDef { name: "Либерия", owner: 33, lon: -9.20, lat: 6.50, region: 4, factories: 2, terrain: 4 }, // 271
-        ProvinceDef { name: "Берег Слоновой Кости", owner: 3, lon: -5.20, lat: 7.50, region: 4, factories: 2, terrain: 4 }, // 272
-        ProvinceDef { name: "Верхняя Вольта", owner: 3, lon: -2.00, lat: 12.20, region: 4, factories: 1, terrain: 0 }, // 273
-        ProvinceDef { name: "Тоголенд", owner: 1, lon: 0.80, lat: 8.20, region: 4, factories: 1, terrain: 4 }, // 274
-        ProvinceDef { name: "Дагомея", owner: 3, lon: 2.20, lat: 9.50, region: 4, factories: 1, terrain: 4 }, // 275
-        ProvinceDef { name: "Нигер", owner: 3, lon: 8.50, lat: 18.50, region: 4, factories: 1, terrain: 3 }, // 276
-        ProvinceDef { name: "Чад", owner: 3, lon: 15.00, lat: 15.50, region: 4, factories: 1, terrain: 3 }, // 277
-        ProvinceDef { name: "Западная Нигерия и Лагос", owner: 4, lon: 5.20, lat: 6.20, region: 4, factories: 2, terrain: 4 }, // 278
-        ProvinceDef { name: "Северная Нигерия и Кано", owner: 4, lon: 7.80, lat: 11.40, region: 4, factories: 2, terrain: 0 }, // 279
-        ProvinceDef { name: "Северный Камерун", owner: 1, lon: 13.50, lat: 9.50, region: 4, factories: 1, terrain: 0 }, // 280
-        ProvinceDef { name: "Южный Камерун и Дуала", owner: 1, lon: 12.50, lat: 4.20, region: 4, factories: 2, terrain: 4 }, // 281
-        ProvinceDef { name: "Габон и Среднее Конго", owner: 3, lon: 13.00, lat: -1.50, region: 4, factories: 1, terrain: 4 }, // 282
-        ProvinceDef { name: "Убанги-Шари", owner: 3, lon: 16.00, lat: 6.50, region: 4, factories: 1, terrain: 4 }, // 283
-        ProvinceDef { name: "Итальянская Эритрея", owner: 6, lon: 39.20, lat: 15.20, region: 4, factories: 1, terrain: 2 }, // 284
-        ProvinceDef { name: "Тигре и Амхара", owner: 17, lon: 38.50, lat: 11.20, region: 4, factories: 2, terrain: 2 }, // 285
-        ProvinceDef { name: "Аддис-Абеба и Шоа", owner: 17, lon: 39.20, lat: 7.80, region: 4, factories: 3, terrain: 2 }, // 286
+        ProvinceDef { name: "Берег Слоновой Кости", owner: 3, lon: -5.20, lat: 7.50, region: 4, factories: 0, terrain: 4 }, // 272
+        ProvinceDef { name: "Верхняя Вольта", owner: 3, lon: -2.00, lat: 12.20, region: 4, factories: 0, terrain: 0 }, // 273
+        ProvinceDef { name: "Тоголенд", owner: 1, lon: 0.80, lat: 8.20, region: 4, factories: 0, terrain: 4 }, // 274
+        ProvinceDef { name: "Дагомея", owner: 3, lon: 2.20, lat: 9.50, region: 4, factories: 0, terrain: 4 }, // 275
+        ProvinceDef { name: "Нигер", owner: 3, lon: 8.50, lat: 18.50, region: 4, factories: 0, terrain: 3 }, // 276
+        ProvinceDef { name: "Чад", owner: 3, lon: 15.00, lat: 15.50, region: 4, factories: 0, terrain: 3 }, // 277
+        ProvinceDef { name: "Западная Нигерия и Лагос", owner: 4, lon: 5.20, lat: 6.20, region: 4, factories: 0, terrain: 4 }, // 278
+        ProvinceDef { name: "Северная Нигерия и Кано", owner: 4, lon: 7.80, lat: 11.40, region: 4, factories: 0, terrain: 0 }, // 279
+        ProvinceDef { name: "Северный Камерун", owner: 1, lon: 13.50, lat: 9.50, region: 4, factories: 0, terrain: 0 }, // 280
+        ProvinceDef { name: "Южный Камерун и Дуала", owner: 1, lon: 12.50, lat: 4.20, region: 4, factories: 0, terrain: 4 }, // 281
+        ProvinceDef { name: "Габон и Среднее Конго", owner: 3, lon: 13.00, lat: -1.50, region: 4, factories: 0, terrain: 4 }, // 282
+        ProvinceDef { name: "Убанги-Шари", owner: 3, lon: 16.00, lat: 6.50, region: 4, factories: 0, terrain: 4 }, // 283
+        ProvinceDef { name: "Итальянская Эритрея", owner: 6, lon: 39.20, lat: 15.20, region: 4, factories: 0, terrain: 2 }, // 284
+        ProvinceDef { name: "Тигре и Амхара", owner: 17, lon: 38.50, lat: 11.20, region: 4, factories: 1, terrain: 2 }, // 285
+        ProvinceDef { name: "Аддис-Абеба и Шоа", owner: 17, lon: 39.20, lat: 7.80, region: 4, factories: 2, terrain: 2 }, // 286
         ProvinceDef { name: "Огаден", owner: 17, lon: 44.20, lat: 7.20, region: 4, factories: 1, terrain: 3 }, // 287
-        ProvinceDef { name: "Итальянское Сомали", owner: 6, lon: 48.00, lat: 5.50, region: 4, factories: 1, terrain: 3 }, // 288
-        ProvinceDef { name: "Нижнее Конго и Леопольдвиль", owner: 12, lon: 17.50, lat: -4.50, region: 4, factories: 2, terrain: 4 }, // 289
-        ProvinceDef { name: "Экваториальное Конго", owner: 12, lon: 22.50, lat: 0.50, region: 4, factories: 1, terrain: 4 }, // 290
-        ProvinceDef { name: "Катанга и Киву", owner: 12, lon: 26.50, lat: -7.50, region: 4, factories: 2, terrain: 4 }, // 291
-        ProvinceDef { name: "Уганда", owner: 4, lon: 32.50, lat: 1.50, region: 4, factories: 1, terrain: 4 }, // 292
-        ProvinceDef { name: "Британская Восточная Африка", owner: 4, lon: 37.50, lat: 0.00, region: 4, factories: 2, terrain: 1 }, // 293
-        ProvinceDef { name: "Северная Герм. Вост. Африка", owner: 1, lon: 34.50, lat: -4.20, region: 4, factories: 2, terrain: 1 }, // 294
-        ProvinceDef { name: "Южная Герм. Вост. Африка", owner: 1, lon: 35.50, lat: -8.80, region: 4, factories: 1, terrain: 1 }, // 295
+        ProvinceDef { name: "Итальянское Сомали", owner: 6, lon: 48.00, lat: 5.50, region: 4, factories: 0, terrain: 3 }, // 288
+        ProvinceDef { name: "Нижнее Конго и Леопольдвиль", owner: 62, lon: 17.50, lat: -4.50, region: 4, factories: 2, terrain: 4 }, // 289
+        ProvinceDef { name: "Экваториальное Конго", owner: 62, lon: 22.50, lat: 0.50, region: 4, factories: 1, terrain: 4 }, // 290
+        ProvinceDef { name: "Катанга и Киву", owner: 62, lon: 26.50, lat: -7.50, region: 4, factories: 1, terrain: 4 }, // 291
+        ProvinceDef { name: "Уганда", owner: 4, lon: 32.50, lat: 1.50, region: 4, factories: 0, terrain: 4 }, // 292
+        ProvinceDef { name: "Британская Восточная Африка", owner: 4, lon: 37.50, lat: 0.00, region: 4, factories: 0, terrain: 1 }, // 293
+        ProvinceDef { name: "Северная Герм. Вост. Африка", owner: 1, lon: 34.50, lat: -4.20, region: 4, factories: 0, terrain: 1 }, // 294
+        ProvinceDef { name: "Южная Герм. Вост. Африка", owner: 1, lon: 35.50, lat: -8.80, region: 4, factories: 0, terrain: 1 }, // 295
         ProvinceDef { name: "Северная Ангола и Луанда", owner: 11, lon: 16.50, lat: -9.50, region: 4, factories: 1, terrain: 1 }, // 296
         ProvinceDef { name: "Южная Ангола", owner: 11, lon: 17.50, lat: -15.00, region: 4, factories: 1, terrain: 1 }, // 297
         ProvinceDef { name: "Северный Мозамбик", owner: 11, lon: 36.50, lat: -14.50, region: 4, factories: 1, terrain: 1 }, // 298
         ProvinceDef { name: "Южный Мозамбик", owner: 11, lon: 34.00, lat: -22.50, region: 4, factories: 1, terrain: 1 }, // 299
-        ProvinceDef { name: "Северная и Южная Родезия", owner: 4, lon: 28.50, lat: -16.50, region: 4, factories: 2, terrain: 1 }, // 300
-        ProvinceDef { name: "Герм. Юго-Зап. Африка", owner: 1, lon: 16.50, lat: -22.50, region: 4, factories: 1, terrain: 3 }, // 301
-        ProvinceDef { name: "Бечуаналенд", owner: 4, lon: 24.00, lat: -22.50, region: 4, factories: 1, terrain: 3 }, // 302
-        ProvinceDef { name: "Капская колония и Кейптаун", owner: 4, lon: 21.50, lat: -31.50, region: 4, factories: 3, terrain: 0 }, // 303
-        ProvinceDef { name: "Трансвааль и Наталь", owner: 4, lon: 28.50, lat: -27.00, region: 4, factories: 4, terrain: 0 }, // 304
-        ProvinceDef { name: "Северный Мадагаскар", owner: 3, lon: 47.80, lat: -16.50, region: 5, factories: 1, terrain: 4 }, // 305
-        ProvinceDef { name: "Южный Мадагаскар", owner: 3, lon: 45.80, lat: -22.00, region: 5, factories: 1, terrain: 4 }, // 306
-        ProvinceDef { name: "Западная Анатолия и Смирна", owner: 5, lon: 29.00, lat: 38.80, region: 6, factories: 3, terrain: 2 }, // 307
-        ProvinceDef { name: "Центральная Анатолия и Анкара", owner: 5, lon: 33.50, lat: 39.50, region: 6, factories: 3, terrain: 2 }, // 308
+        ProvinceDef { name: "Северная и Южная Родезия", owner: 4, lon: 28.50, lat: -16.50, region: 4, factories: 0, terrain: 1 }, // 300
+        ProvinceDef { name: "Герм. Юго-Зап. Африка", owner: 1, lon: 16.50, lat: -22.50, region: 4, factories: 0, terrain: 3 }, // 301
+        ProvinceDef { name: "Бечуаналенд", owner: 52, lon: 24.00, lat: -22.50, region: 4, factories: 0, terrain: 3 }, // 302
+        ProvinceDef { name: "Капская колония и Кейптаун", owner: 52, lon: 21.50, lat: -31.50, region: 4, factories: 4, terrain: 0 }, // 303
+        ProvinceDef { name: "Трансвааль и Наталь", owner: 52, lon: 28.50, lat: -27.00, region: 4, factories: 4, terrain: 0 }, // 304
+        ProvinceDef { name: "Северный Мадагаскар", owner: 3, lon: 47.80, lat: -16.50, region: 5, factories: 0, terrain: 4 }, // 305
+        ProvinceDef { name: "Южный Мадагаскар", owner: 3, lon: 45.80, lat: -22.00, region: 5, factories: 0, terrain: 4 }, // 306
+        ProvinceDef { name: "Западная Анатолия и Смирна", owner: 5, lon: 29.00, lat: 38.80, region: 6, factories: 2, terrain: 2 }, // 307
+        ProvinceDef { name: "Центральная Анатолия и Анкара", owner: 5, lon: 33.50, lat: 39.50, region: 6, factories: 2, terrain: 2 }, // 308
         ProvinceDef { name: "Понт и Трапезунд", owner: 5, lon: 38.50, lat: 40.50, region: 6, factories: 2, terrain: 2 }, // 309
         ProvinceDef { name: "Западная Армения и Эрзурум", owner: 5, lon: 41.50, lat: 39.00, region: 6, factories: 2, terrain: 2 }, // 310
         ProvinceDef { name: "Киликия и Адана", owner: 5, lon: 35.50, lat: 37.20, region: 6, factories: 2, terrain: 2 }, // 311
-        ProvinceDef { name: "Курдистан и Мосул", owner: 5, lon: 43.50, lat: 36.00, region: 6, factories: 2, terrain: 2 }, // 312
-        ProvinceDef { name: "Месопотамия и Багдад", owner: 5, lon: 44.50, lat: 33.00, region: 6, factories: 2, terrain: 3 }, // 313
-        ProvinceDef { name: "Басра и Кувейт", owner: 5, lon: 47.50, lat: 30.00, region: 6, factories: 2, terrain: 3 }, // 314
-        ProvinceDef { name: "Сирия и Дамаск", owner: 5, lon: 37.50, lat: 34.50, region: 6, factories: 2, terrain: 3 }, // 315
-        ProvinceDef { name: "Палестина и Иерусалим", owner: 5, lon: 35.50, lat: 31.50, region: 6, factories: 2, terrain: 3 }, // 316
-        ProvinceDef { name: "Хиджаз и Мекка", owner: 5, lon: 39.50, lat: 24.00, region: 6, factories: 1, terrain: 3 }, // 317
-        ProvinceDef { name: "Йемен и Асир", owner: 5, lon: 43.50, lat: 16.50, region: 6, factories: 1, terrain: 2 }, // 318
-        ProvinceDef { name: "Неджд и Хаса", owner: 5, lon: 48.50, lat: 23.50, region: 6, factories: 1, terrain: 3 }, // 319
+        ProvinceDef { name: "Курдистан и Мосул", owner: 5, lon: 43.50, lat: 36.00, region: 6, factories: 1, terrain: 2 }, // 312
+        ProvinceDef { name: "Месопотамия и Багдад", owner: 5, lon: 44.50, lat: 33.00, region: 6, factories: 0, terrain: 3 }, // 313
+        ProvinceDef { name: "Басра и Кувейт", owner: 5, lon: 47.50, lat: 30.00, region: 6, factories: 0, terrain: 3 }, // 314
+        ProvinceDef { name: "Сирия и Дамаск", owner: 5, lon: 37.50, lat: 34.50, region: 6, factories: 1, terrain: 3 }, // 315
+        ProvinceDef { name: "Палестина и Иерусалим", owner: 5, lon: 35.50, lat: 31.50, region: 6, factories: 0, terrain: 3 }, // 316
+        ProvinceDef { name: "Хиджаз и Мекка", owner: 5, lon: 39.50, lat: 24.00, region: 6, factories: 0, terrain: 3 }, // 317
+        ProvinceDef { name: "Йемен и Асир", owner: 5, lon: 43.50, lat: 16.50, region: 6, factories: 0, terrain: 2 }, // 318
+        ProvinceDef { name: "Неджд и Хаса", owner: 5, lon: 48.50, lat: 23.50, region: 6, factories: 0, terrain: 3 }, // 319
         ProvinceDef { name: "Оман и Маскат", owner: 36, lon: 56.50, lat: 21.50, region: 6, factories: 1, terrain: 3 }, // 320
-        ProvinceDef { name: "Тебриз и Азербайджан", owner: 16, lon: 47.00, lat: 37.50, region: 6, factories: 2, terrain: 2 }, // 321
-        ProvinceDef { name: "Гилян и Мазендеран", owner: 16, lon: 51.50, lat: 36.50, region: 6, factories: 2, terrain: 2 }, // 322
-        ProvinceDef { name: "Тегеран и Центральная Персия", owner: 16, lon: 52.50, lat: 33.50, region: 6, factories: 3, terrain: 2 }, // 323
-        ProvinceDef { name: "Хузестан и Исфахан", owner: 16, lon: 50.50, lat: 30.50, region: 6, factories: 2, terrain: 3 }, // 324
+        ProvinceDef { name: "Тебриз и Азербайджан", owner: 16, lon: 47.00, lat: 37.50, region: 6, factories: 1, terrain: 2 }, // 321
+        ProvinceDef { name: "Гилян и Мазендеран", owner: 16, lon: 51.50, lat: 36.50, region: 6, factories: 1, terrain: 2 }, // 322
+        ProvinceDef { name: "Тегеран и Центральная Персия", owner: 16, lon: 52.50, lat: 33.50, region: 6, factories: 1, terrain: 2 }, // 323
+        ProvinceDef { name: "Хузестан и Исфахан", owner: 16, lon: 50.50, lat: 30.50, region: 6, factories: 1, terrain: 3 }, // 324
         ProvinceDef { name: "Фарс и Керман", owner: 16, lon: 56.00, lat: 28.50, region: 6, factories: 1, terrain: 3 }, // 325
-        ProvinceDef { name: "Хорасан и Мешхед", owner: 16, lon: 59.00, lat: 34.50, region: 6, factories: 2, terrain: 3 }, // 326
+        ProvinceDef { name: "Хорасан и Мешхед", owner: 16, lon: 59.00, lat: 34.50, region: 6, factories: 1, terrain: 3 }, // 326
         ProvinceDef { name: "Герат и Западный Афганистан", owner: 32, lon: 62.20, lat: 34.30, region: 6, factories: 1, terrain: 2 }, // 327
-        ProvinceDef { name: "Кабул и Гиндукуш", owner: 32, lon: 69.20, lat: 35.80, region: 6, factories: 2, terrain: 2 }, // 328
-        ProvinceDef { name: "Кандагар и Южный Афганистан", owner: 32, lon: 65.80, lat: 31.20, region: 6, factories: 2, terrain: 2 }, // 329
-        ProvinceDef { name: "Кутаис и Батум", owner: 0, lon: 42.50, lat: 42.20, region: 6, factories: 3, terrain: 2 }, // 330
-        ProvinceDef { name: "Тифлис и Эривань", owner: 0, lon: 45.20, lat: 41.00, region: 6, factories: 3, terrain: 2 }, // 331
-        ProvinceDef { name: "Баку и Елизаветполь", owner: 0, lon: 48.00, lat: 40.20, region: 6, factories: 4, terrain: 2 }, // 332
-        ProvinceDef { name: "Уральск и Тургай", owner: 0, lon: 58.50, lat: 49.50, region: 6, factories: 2, terrain: 0 }, // 333
-        ProvinceDef { name: "Акмолинск", owner: 0, lon: 69.50, lat: 51.50, region: 6, factories: 2, terrain: 0 }, // 334
-        ProvinceDef { name: "Семипалатинск", owner: 0, lon: 78.50, lat: 49.50, region: 6, factories: 2, terrain: 0 }, // 335
-        ProvinceDef { name: "Закаспийская область", owner: 0, lon: 58.00, lat: 39.50, region: 6, factories: 2, terrain: 3 }, // 336
-        ProvinceDef { name: "Сырдарья и Арал", owner: 0, lon: 63.50, lat: 44.50, region: 6, factories: 2, terrain: 3 }, // 337
-        ProvinceDef { name: "Самарканд и Бухара", owner: 0, lon: 66.50, lat: 39.50, region: 6, factories: 2, terrain: 3 }, // 338
-        ProvinceDef { name: "Ташкент и Фергана", owner: 0, lon: 71.50, lat: 41.50, region: 6, factories: 3, terrain: 2 }, // 339
-        ProvinceDef { name: "Семиречье и Верный", owner: 0, lon: 77.50, lat: 44.50, region: 6, factories: 2, terrain: 2 }, // 340
-        ProvinceDef { name: "Обдорск и Север Тобольска", owner: 0, lon: 72.00, lat: 67.50, region: 6, factories: 1, terrain: 1 }, // 341
-        ProvinceDef { name: "Тобольск и Сургут", owner: 0, lon: 68.50, lat: 61.00, region: 6, factories: 2, terrain: 1 }, // 342
-        ProvinceDef { name: "Тюмень и Курган", owner: 0, lon: 66.50, lat: 56.00, region: 6, factories: 3, terrain: 0 }, // 343
-        ProvinceDef { name: "Омск и Бараба", owner: 0, lon: 75.50, lat: 55.50, region: 6, factories: 3, terrain: 0 }, // 344
-        ProvinceDef { name: "Барнаул и Алтай", owner: 0, lon: 82.50, lat: 53.50, region: 6, factories: 3, terrain: 2 }, // 345
-        ProvinceDef { name: "Томск и Новониколаевск", owner: 0, lon: 84.50, lat: 58.50, region: 6, factories: 3, terrain: 1 }, // 346
-        ProvinceDef { name: "Туруханск и Таймыр", owner: 0, lon: 92.00, lat: 69.00, region: 6, factories: 1, terrain: 1 }, // 347
-        ProvinceDef { name: "Енисейск и Красноярск", owner: 0, lon: 93.50, lat: 60.00, region: 6, factories: 2, terrain: 1 }, // 348
-        ProvinceDef { name: "Иркутск и Байкал", owner: 0, lon: 105.50, lat: 56.50, region: 6, factories: 3, terrain: 1 }, // 349
-        ProvinceDef { name: "Забайкалье и Чита", owner: 0, lon: 116.00, lat: 53.00, region: 6, factories: 2, terrain: 2 }, // 350
-        ProvinceDef { name: "Западная Якутия и Вилюй", owner: 0, lon: 118.00, lat: 65.00, region: 6, factories: 1, terrain: 1 }, // 351
-        ProvinceDef { name: "Восточная Якутия и Алдан", owner: 0, lon: 133.00, lat: 63.00, region: 6, factories: 2, terrain: 1 }, // 352
-        ProvinceDef { name: "Амурская область", owner: 0, lon: 130.50, lat: 53.50, region: 6, factories: 2, terrain: 1 }, // 353
-        ProvinceDef { name: "Приморье и Владивосток", owner: 0, lon: 134.50, lat: 46.00, region: 6, factories: 3, terrain: 1 }, // 354
-        ProvinceDef { name: "Охотск и Колыма", owner: 0, lon: 148.00, lat: 62.50, region: 6, factories: 1, terrain: 2 }, // 355
-        ProvinceDef { name: "Камчатка и Чукотка", owner: 0, lon: 164.00, lat: 61.00, region: 6, factories: 1, terrain: 2 }, // 356
-        ProvinceDef { name: "Белуджистан и Кветта", owner: 4, lon: 65.50, lat: 27.50, region: 6, factories: 1, terrain: 3 }, // 357
-        ProvinceDef { name: "Синд и Карачи", owner: 4, lon: 69.50, lat: 26.00, region: 6, factories: 2, terrain: 3 }, // 358
-        ProvinceDef { name: "Пенджаб и Лахор", owner: 4, lon: 74.00, lat: 31.00, region: 6, factories: 4, terrain: 0 }, // 359
-        ProvinceDef { name: "Кашмир", owner: 4, lon: 76.50, lat: 34.20, region: 6, factories: 2, terrain: 2 }, // 360
-        ProvinceDef { name: "Раджпутана", owner: 4, lon: 74.00, lat: 26.50, region: 6, factories: 3, terrain: 3 }, // 361
-        ProvinceDef { name: "Гуджарат и Бомбей", owner: 4, lon: 73.00, lat: 20.50, region: 6, factories: 4, terrain: 0 }, // 362
-        ProvinceDef { name: "Дели и Соединённые провинции", owner: 4, lon: 79.50, lat: 27.20, region: 6, factories: 5, terrain: 0 }, // 363
-        ProvinceDef { name: "Непал и Бутан", owner: 37, lon: 86.00, lat: 27.80, region: 6, factories: 2, terrain: 2 }, // 364
-        ProvinceDef { name: "Центральные провинции", owner: 4, lon: 79.50, lat: 22.00, region: 6, factories: 3, terrain: 1 }, // 365
-        ProvinceDef { name: "Бихар и Орисса", owner: 4, lon: 85.00, lat: 22.50, region: 6, factories: 3, terrain: 0 }, // 366
-        ProvinceDef { name: "Бенгалия и Калькутта", owner: 4, lon: 89.50, lat: 24.20, region: 6, factories: 5, terrain: 0 }, // 367
-        ProvinceDef { name: "Ассам", owner: 4, lon: 93.50, lat: 26.20, region: 6, factories: 2, terrain: 4 }, // 368
-        ProvinceDef { name: "Хайдарабад и Декан", owner: 4, lon: 77.50, lat: 17.00, region: 6, factories: 3, terrain: 0 }, // 369
-        ProvinceDef { name: "Мадрас и Южная Индия", owner: 4, lon: 78.20, lat: 11.50, region: 6, factories: 3, terrain: 0 }, // 370
-        ProvinceDef { name: "Цейлон", owner: 4, lon: 80.60, lat: 7.50, region: 6, factories: 2, terrain: 4 }, // 371
-        ProvinceDef { name: "Бирма и Рангун", owner: 4, lon: 96.20, lat: 20.50, region: 6, factories: 3, terrain: 4 }, // 372
-        ProvinceDef { name: "Британская Малайя и Сингапур", owner: 4, lon: 101.50, lat: 4.50, region: 6, factories: 3, terrain: 4 }, // 373
-        ProvinceDef { name: "Кашгария и Илийский край", owner: 9, lon: 83.50, lat: 41.50, region: 6, factories: 1, terrain: 3 }, // 374
-        ProvinceDef { name: "Западный Тибет", owner: 9, lon: 84.00, lat: 32.50, region: 6, factories: 1, terrain: 2 }, // 375
-        ProvinceDef { name: "Лхаса и Восточный Тибет", owner: 9, lon: 93.50, lat: 31.00, region: 6, factories: 1, terrain: 2 }, // 376
-        ProvinceDef { name: "Цинхай и Ганьсу", owner: 9, lon: 99.50, lat: 36.50, region: 6, factories: 2, terrain: 2 }, // 377
-        ProvinceDef { name: "Внешняя Монголия и Урга", owner: 9, lon: 103.50, lat: 47.00, region: 6, factories: 1, terrain: 3 }, // 378
-        ProvinceDef { name: "Внутренняя Монголия", owner: 9, lon: 112.00, lat: 42.50, region: 6, factories: 2, terrain: 3 }, // 379
-        ProvinceDef { name: "Хэйлунцзян и Цицикар", owner: 9, lon: 125.50, lat: 48.50, region: 6, factories: 2, terrain: 1 }, // 380
-        ProvinceDef { name: "Гирин и Харбин", owner: 9, lon: 128.00, lat: 44.50, region: 6, factories: 3, terrain: 1 }, // 381
-        ProvinceDef { name: "Фэнтянь и Мукден", owner: 9, lon: 123.00, lat: 41.80, region: 6, factories: 4, terrain: 0 }, // 382
-        ProvinceDef { name: "Чжили и Пекин", owner: 9, lon: 116.50, lat: 39.20, region: 6, factories: 5, terrain: 0 }, // 383
-        ProvinceDef { name: "Шаньдун и Цзинань", owner: 9, lon: 118.50, lat: 36.20, region: 6, factories: 4, terrain: 0 }, // 384
-        ProvinceDef { name: "Шаньси и Шэньси", owner: 9, lon: 110.00, lat: 36.00, region: 6, factories: 3, terrain: 2 }, // 385
-        ProvinceDef { name: "Хэнань и Аньхой", owner: 9, lon: 115.50, lat: 33.00, region: 6, factories: 4, terrain: 0 }, // 386
-        ProvinceDef { name: "Сычуань и Чэнду", owner: 9, lon: 104.50, lat: 30.50, region: 6, factories: 3, terrain: 2 }, // 387
-        ProvinceDef { name: "Хубэй и Ухань", owner: 9, lon: 112.50, lat: 30.80, region: 6, factories: 4, terrain: 0 }, // 388
-        ProvinceDef { name: "Цзянсу и Шанхай", owner: 9, lon: 119.50, lat: 31.80, region: 6, factories: 5, terrain: 0 }, // 389
-        ProvinceDef { name: "Чжэцзян и Цзянси", owner: 9, lon: 117.50, lat: 28.00, region: 6, factories: 4, terrain: 2 }, // 390
-        ProvinceDef { name: "Хунань и Гуйчжоу", owner: 9, lon: 109.50, lat: 27.00, region: 6, factories: 3, terrain: 2 }, // 391
-        ProvinceDef { name: "Юньнань и Куньмин", owner: 9, lon: 102.50, lat: 24.50, region: 6, factories: 2, terrain: 2 }, // 392
-        ProvinceDef { name: "Фуцзянь и Гуандун", owner: 9, lon: 115.50, lat: 24.20, region: 6, factories: 5, terrain: 0 }, // 393
-        ProvinceDef { name: "Гуанси и Наньнин", owner: 9, lon: 109.00, lat: 23.20, region: 6, factories: 2, terrain: 2 }, // 394
-        ProvinceDef { name: "Сиам и Бангкок", owner: 22, lon: 101.00, lat: 15.00, region: 6, factories: 2, terrain: 4 }, // 395
-        ProvinceDef { name: "Тонкин и Лаос", owner: 3, lon: 104.50, lat: 20.50, region: 6, factories: 2, terrain: 4 }, // 396
-        ProvinceDef { name: "Аннам и Сайгон", owner: 3, lon: 107.00, lat: 13.50, region: 6, factories: 2, terrain: 4 }, // 397
-        ProvinceDef { name: "Северная Корея", owner: 8, lon: 126.50, lat: 39.50, region: 6, factories: 2, terrain: 2 }, // 398
-        ProvinceDef { name: "Южная Корея и Сеул", owner: 8, lon: 128.00, lat: 36.00, region: 6, factories: 2, terrain: 2 }, // 399
-        ProvinceDef { name: "Тайвань", owner: 8, lon: 121.00, lat: 23.60, region: 6, factories: 2, terrain: 2 }, // 400
+        ProvinceDef { name: "Кабул и Гиндукуш", owner: 32, lon: 69.20, lat: 35.80, region: 6, factories: 1, terrain: 2 }, // 328
+        ProvinceDef { name: "Кандагар и Южный Афганистан", owner: 32, lon: 65.80, lat: 31.20, region: 6, factories: 1, terrain: 2 }, // 329
+        ProvinceDef { name: "Кутаис и Батум", owner: 0, lon: 42.50, lat: 42.20, region: 6, factories: 0, terrain: 2 }, // 330
+        ProvinceDef { name: "Тифлис и Эривань", owner: 0, lon: 45.20, lat: 41.00, region: 6, factories: 0, terrain: 2 }, // 331
+        ProvinceDef { name: "Баку и Елизаветполь", owner: 0, lon: 48.00, lat: 40.20, region: 6, factories: 2, terrain: 2 }, // 332
+        ProvinceDef { name: "Уральск и Тургай", owner: 0, lon: 58.50, lat: 49.50, region: 6, factories: 0, terrain: 0 }, // 333
+        ProvinceDef { name: "Акмолинск", owner: 0, lon: 69.50, lat: 51.50, region: 6, factories: 0, terrain: 0 }, // 334
+        ProvinceDef { name: "Семипалатинск", owner: 0, lon: 78.50, lat: 49.50, region: 6, factories: 0, terrain: 0 }, // 335
+        ProvinceDef { name: "Закаспийская область", owner: 0, lon: 58.00, lat: 39.50, region: 6, factories: 0, terrain: 3 }, // 336
+        ProvinceDef { name: "Сырдарья и Арал", owner: 0, lon: 63.50, lat: 44.50, region: 6, factories: 0, terrain: 3 }, // 337
+        ProvinceDef { name: "Самарканд и Бухара", owner: 56, lon: 66.50, lat: 39.50, region: 6, factories: 2, terrain: 3 }, // 338
+        ProvinceDef { name: "Ташкент и Фергана", owner: 0, lon: 71.50, lat: 41.50, region: 6, factories: 0, terrain: 2 }, // 339
+        ProvinceDef { name: "Семиречье и Верный", owner: 0, lon: 77.50, lat: 44.50, region: 6, factories: 0, terrain: 2 }, // 340
+        ProvinceDef { name: "Обдорск и Север Тобольска", owner: 0, lon: 72.00, lat: 67.50, region: 6, factories: 0, terrain: 1 }, // 341
+        ProvinceDef { name: "Тобольск и Сургут", owner: 0, lon: 68.50, lat: 61.00, region: 6, factories: 0, terrain: 1 }, // 342
+        ProvinceDef { name: "Тюмень и Курган", owner: 0, lon: 66.50, lat: 56.00, region: 6, factories: 0, terrain: 0 }, // 343
+        ProvinceDef { name: "Омск и Бараба", owner: 0, lon: 75.50, lat: 55.50, region: 6, factories: 0, terrain: 0 }, // 344
+        ProvinceDef { name: "Барнаул и Алтай", owner: 0, lon: 82.50, lat: 53.50, region: 6, factories: 0, terrain: 2 }, // 345
+        ProvinceDef { name: "Томск и Новониколаевск", owner: 0, lon: 84.50, lat: 58.50, region: 6, factories: 0, terrain: 1 }, // 346
+        ProvinceDef { name: "Туруханск и Таймыр", owner: 0, lon: 92.00, lat: 69.00, region: 6, factories: 0, terrain: 1 }, // 347
+        ProvinceDef { name: "Енисейск и Красноярск", owner: 0, lon: 93.50, lat: 60.00, region: 6, factories: 0, terrain: 1 }, // 348
+        ProvinceDef { name: "Иркутск и Байкал", owner: 0, lon: 105.50, lat: 56.50, region: 6, factories: 0, terrain: 1 }, // 349
+        ProvinceDef { name: "Забайкалье и Чита", owner: 0, lon: 116.00, lat: 53.00, region: 6, factories: 0, terrain: 2 }, // 350
+        ProvinceDef { name: "Западная Якутия и Вилюй", owner: 0, lon: 118.00, lat: 65.00, region: 6, factories: 0, terrain: 1 }, // 351
+        ProvinceDef { name: "Восточная Якутия и Алдан", owner: 0, lon: 133.00, lat: 63.00, region: 6, factories: 0, terrain: 1 }, // 352
+        ProvinceDef { name: "Амурская область", owner: 0, lon: 130.50, lat: 53.50, region: 6, factories: 0, terrain: 1 }, // 353
+        ProvinceDef { name: "Приморье и Владивосток", owner: 0, lon: 134.50, lat: 46.00, region: 6, factories: 1, terrain: 1 }, // 354
+        ProvinceDef { name: "Охотск и Колыма", owner: 0, lon: 148.00, lat: 62.50, region: 6, factories: 0, terrain: 2 }, // 355
+        ProvinceDef { name: "Камчатка и Чукотка", owner: 0, lon: 164.00, lat: 61.00, region: 6, factories: 0, terrain: 2 }, // 356
+        ProvinceDef { name: "Белуджистан и Кветта", owner: 49, lon: 65.50, lat: 27.50, region: 6, factories: 0, terrain: 3 }, // 357
+        ProvinceDef { name: "Синд и Карачи", owner: 49, lon: 69.50, lat: 26.00, region: 6, factories: 0, terrain: 3 }, // 358
+        ProvinceDef { name: "Пенджаб и Лахор", owner: 49, lon: 74.00, lat: 31.00, region: 6, factories: 2, terrain: 0 }, // 359
+        ProvinceDef { name: "Кашмир", owner: 49, lon: 76.50, lat: 34.20, region: 6, factories: 0, terrain: 2 }, // 360
+        ProvinceDef { name: "Раджпутана", owner: 49, lon: 74.00, lat: 26.50, region: 6, factories: 0, terrain: 3 }, // 361
+        ProvinceDef { name: "Гуджарат и Бомбей", owner: 49, lon: 73.00, lat: 20.50, region: 6, factories: 3, terrain: 0 }, // 362
+        ProvinceDef { name: "Дели и Соединённые провинции", owner: 49, lon: 79.50, lat: 27.20, region: 6, factories: 3, terrain: 0 }, // 363
+        ProvinceDef { name: "Непал и Бутан", owner: 49, lon: 86.00, lat: 27.80, region: 6, factories: 0, terrain: 2 }, // 364
+        ProvinceDef { name: "Центральные провинции", owner: 49, lon: 79.50, lat: 22.00, region: 6, factories: 0, terrain: 1 }, // 365
+        ProvinceDef { name: "Бихар и Орисса", owner: 49, lon: 85.00, lat: 22.50, region: 6, factories: 2, terrain: 0 }, // 366
+        ProvinceDef { name: "Бенгалия и Калькутта", owner: 49, lon: 89.50, lat: 24.20, region: 6, factories: 3, terrain: 0 }, // 367
+        ProvinceDef { name: "Ассам", owner: 49, lon: 93.50, lat: 26.20, region: 6, factories: 0, terrain: 4 }, // 368
+        ProvinceDef { name: "Хайдарабад и Декан", owner: 49, lon: 77.50, lat: 17.00, region: 6, factories: 1, terrain: 0 }, // 369
+        ProvinceDef { name: "Мадрас и Южная Индия", owner: 49, lon: 78.20, lat: 11.50, region: 6, factories: 2, terrain: 0 }, // 370
+        ProvinceDef { name: "Цейлон", owner: 4, lon: 80.60, lat: 7.50, region: 6, factories: 1, terrain: 4 }, // 371
+        ProvinceDef { name: "Бирма и Рангун", owner: 49, lon: 96.20, lat: 20.50, region: 6, factories: 2, terrain: 4 }, // 372
+        ProvinceDef { name: "Британская Малайя и Сингапур", owner: 4, lon: 101.50, lat: 4.50, region: 6, factories: 0, terrain: 4 }, // 373
+        ProvinceDef { name: "Кашгария и Илийский край", owner: 9, lon: 83.50, lat: 41.50, region: 6, factories: 0, terrain: 3 }, // 374
+        ProvinceDef { name: "Западный Тибет", owner: 9, lon: 84.00, lat: 32.50, region: 6, factories: 0, terrain: 2 }, // 375
+        ProvinceDef { name: "Лхаса и Восточный Тибет", owner: 9, lon: 93.50, lat: 31.00, region: 6, factories: 0, terrain: 2 }, // 376
+        ProvinceDef { name: "Цинхай и Ганьсу", owner: 9, lon: 99.50, lat: 36.50, region: 6, factories: 1, terrain: 2 }, // 377
+        ProvinceDef { name: "Внешняя Монголия и Урга", owner: 9, lon: 103.50, lat: 47.00, region: 6, factories: 0, terrain: 3 }, // 378
+        ProvinceDef { name: "Внутренняя Монголия", owner: 9, lon: 112.00, lat: 42.50, region: 6, factories: 1, terrain: 3 }, // 379
+        ProvinceDef { name: "Хэйлунцзян и Цицикар", owner: 9, lon: 125.50, lat: 48.50, region: 6, factories: 1, terrain: 1 }, // 380
+        ProvinceDef { name: "Гирин и Харбин", owner: 9, lon: 128.00, lat: 44.50, region: 6, factories: 1, terrain: 1 }, // 381
+        ProvinceDef { name: "Фэнтянь и Мукден", owner: 9, lon: 123.00, lat: 41.80, region: 6, factories: 1, terrain: 0 }, // 382
+        ProvinceDef { name: "Чжили и Пекин", owner: 9, lon: 116.50, lat: 39.20, region: 6, factories: 2, terrain: 0 }, // 383
+        ProvinceDef { name: "Шаньдун и Цзинань", owner: 9, lon: 118.50, lat: 36.20, region: 6, factories: 1, terrain: 0 }, // 384
+        ProvinceDef { name: "Шаньси и Шэньси", owner: 9, lon: 110.00, lat: 36.00, region: 6, factories: 1, terrain: 2 }, // 385
+        ProvinceDef { name: "Хэнань и Аньхой", owner: 9, lon: 115.50, lat: 33.00, region: 6, factories: 1, terrain: 0 }, // 386
+        ProvinceDef { name: "Сычуань и Чэнду", owner: 9, lon: 104.50, lat: 30.50, region: 6, factories: 1, terrain: 2 }, // 387
+        ProvinceDef { name: "Хубэй и Ухань", owner: 9, lon: 112.50, lat: 30.80, region: 6, factories: 1, terrain: 0 }, // 388
+        ProvinceDef { name: "Цзянсу и Шанхай", owner: 9, lon: 119.50, lat: 31.80, region: 6, factories: 2, terrain: 0 }, // 389
+        ProvinceDef { name: "Чжэцзян и Цзянси", owner: 9, lon: 117.50, lat: 28.00, region: 6, factories: 1, terrain: 2 }, // 390
+        ProvinceDef { name: "Хунань и Гуйчжоу", owner: 9, lon: 109.50, lat: 27.00, region: 6, factories: 1, terrain: 2 }, // 391
+        ProvinceDef { name: "Юньнань и Куньмин", owner: 9, lon: 102.50, lat: 24.50, region: 6, factories: 1, terrain: 2 }, // 392
+        ProvinceDef { name: "Фуцзянь и Гуандун", owner: 9, lon: 115.50, lat: 24.20, region: 6, factories: 2, terrain: 0 }, // 393
+        ProvinceDef { name: "Гуанси и Наньнин", owner: 9, lon: 109.00, lat: 23.20, region: 6, factories: 1, terrain: 2 }, // 394
+        ProvinceDef { name: "Сиам и Бангкок", owner: 22, lon: 101.00, lat: 15.00, region: 6, factories: 3, terrain: 4 }, // 395
+        ProvinceDef { name: "Тонкин и Лаос", owner: 58, lon: 104.50, lat: 20.50, region: 6, factories: 3, terrain: 4 }, // 396
+        ProvinceDef { name: "Аннам и Сайгон", owner: 58, lon: 107.00, lat: 13.50, region: 6, factories: 2, terrain: 4 }, // 397
+        ProvinceDef { name: "Северная Корея", owner: 60, lon: 126.50, lat: 39.50, region: 6, factories: 2, terrain: 2 }, // 398
+        ProvinceDef { name: "Южная Корея и Сеул", owner: 60, lon: 128.00, lat: 36.00, region: 6, factories: 1, terrain: 2 }, // 399
+        ProvinceDef { name: "Тайвань", owner: 8, lon: 121.00, lat: 23.60, region: 6, factories: 1, terrain: 2 }, // 400
         ProvinceDef { name: "Карафуто (Южный Сахалин)", owner: 8, lon: 142.60, lat: 49.00, region: 6, factories: 1, terrain: 1 }, // 401
         ProvinceDef { name: "Хоккайдо", owner: 8, lon: 142.50, lat: 43.30, region: 7, factories: 2, terrain: 2 }, // 402
         ProvinceDef { name: "Тохоку и Сев. Хонсю", owner: 8, lon: 140.80, lat: 39.50, region: 7, factories: 3, terrain: 2 }, // 403
-        ProvinceDef { name: "Канто и Токио", owner: 8, lon: 139.60, lat: 36.00, region: 7, factories: 6, terrain: 0 }, // 404
+        ProvinceDef { name: "Канто и Токио", owner: 8, lon: 139.60, lat: 36.00, region: 7, factories: 8, terrain: 0 }, // 404
         ProvinceDef { name: "Тюбу и Нагоя", owner: 8, lon: 137.00, lat: 35.50, region: 7, factories: 4, terrain: 2 }, // 405
-        ProvinceDef { name: "Кансай и Осака", owner: 8, lon: 134.50, lat: 34.60, region: 7, factories: 5, terrain: 2 }, // 406
-        ProvinceDef { name: "Кюсю и Фукуока", owner: 8, lon: 131.20, lat: 32.80, region: 7, factories: 3, terrain: 2 }, // 407
-        ProvinceDef { name: "Лусон и Манила", owner: 7, lon: 121.20, lat: 15.50, region: 8, factories: 2, terrain: 4 }, // 408
-        ProvinceDef { name: "Минданао и Висайи", owner: 7, lon: 124.20, lat: 7.50, region: 8, factories: 1, terrain: 4 }, // 409
-        ProvinceDef { name: "Северная Суматра и Ачех", owner: 13, lon: 98.50, lat: 2.50, region: 8, factories: 2, terrain: 4 }, // 410
-        ProvinceDef { name: "Южная Суматра", owner: 13, lon: 103.50, lat: -3.50, region: 8, factories: 2, terrain: 4 }, // 411
-        ProvinceDef { name: "Западная Ява и Батавия", owner: 13, lon: 107.80, lat: -6.90, region: 8, factories: 3, terrain: 4 }, // 412
-        ProvinceDef { name: "Восточная Ява и Сурабая", owner: 13, lon: 112.20, lat: -7.60, region: 8, factories: 2, terrain: 4 }, // 413
-        ProvinceDef { name: "Британское Борнео", owner: 4, lon: 115.50, lat: 4.50, region: 8, factories: 2, terrain: 4 }, // 414
-        ProvinceDef { name: "Западное Борнео", owner: 13, lon: 111.50, lat: -1.00, region: 8, factories: 1, terrain: 4 }, // 415
-        ProvinceDef { name: "Восточное Борнео", owner: 13, lon: 116.20, lat: -1.20, region: 8, factories: 2, terrain: 4 }, // 416
-        ProvinceDef { name: "Сулавеси (Целебес)", owner: 13, lon: 121.50, lat: -2.00, region: 8, factories: 1, terrain: 4 }, // 417
-        ProvinceDef { name: "Западная Новая Гвинея", owner: 13, lon: 136.50, lat: -4.50, region: 8, factories: 1, terrain: 4 }, // 418
-        ProvinceDef { name: "Германская Новая Гвинея", owner: 1, lon: 145.50, lat: -6.50, region: 8, factories: 1, terrain: 4 }, // 419
-        ProvinceDef { name: "Новая Ирландия и Бугенвиль", owner: 1, lon: 153.00, lat: -7.00, region: 8, factories: 1, terrain: 4 }, // 420
-        ProvinceDef { name: "Восточные Каролины и Марианны", owner: 1, lon: 148.00, lat: 10.50, region: 8, factories: 1, terrain: 4 }, // 421
-        ProvinceDef { name: "Новая Каледония и Фиджи", owner: 3, lon: 171.00, lat: -19.50, region: 8, factories: 1, terrain: 4 }, // 422
-        ProvinceDef { name: "Гавайские острова", owner: 7, lon: -157.50, lat: 20.50, region: 8, factories: 2, terrain: 2 }, // 423
-        ProvinceDef { name: "Западная Австралия и Перт", owner: 4, lon: 118.50, lat: -29.50, region: 9, factories: 2, terrain: 3 }, // 424
-        ProvinceDef { name: "Пилбара и Кимберли", owner: 4, lon: 123.50, lat: -19.50, region: 9, factories: 1, terrain: 3 }, // 425
-        ProvinceDef { name: "Северная территория и Дарвин", owner: 4, lon: 133.50, lat: -16.50, region: 9, factories: 1, terrain: 3 }, // 426
-        ProvinceDef { name: "Южная Австралия и Аделаида", owner: 4, lon: 136.50, lat: -31.00, region: 9, factories: 2, terrain: 3 }, // 427
-        ProvinceDef { name: "Северный Квинсленд", owner: 4, lon: 144.50, lat: -18.50, region: 9, factories: 2, terrain: 4 }, // 428
-        ProvinceDef { name: "Южный Квинсленд и Брисбен", owner: 4, lon: 148.50, lat: -26.00, region: 9, factories: 2, terrain: 0 }, // 429
-        ProvinceDef { name: "Новый Южный Уэльс и Сидней", owner: 4, lon: 147.50, lat: -32.50, region: 9, factories: 4, terrain: 0 }, // 430
-        ProvinceDef { name: "Виктория и Мельбурн", owner: 4, lon: 144.50, lat: -37.20, region: 9, factories: 3, terrain: 0 }, // 431
-        ProvinceDef { name: "Тасмания", owner: 4, lon: 146.50, lat: -42.00, region: 9, factories: 1, terrain: 1 }, // 432
-        ProvinceDef { name: "Северный остров (Окленд)", owner: 4, lon: 175.50, lat: -38.50, region: 10, factories: 2, terrain: 2 }, // 433
-        ProvinceDef { name: "Южный остров (Крайстчерч)", owner: 4, lon: 170.50, lat: -43.50, region: 10, factories: 2, terrain: 2 }, // 434
-        ProvinceDef { name: "Выборг и Карельский перешеек", owner: 0, lon: 28.80, lat: 60.80, region: 2, factories: 0, terrain: 1 }, // 435
-        ProvinceDef { name: "Або-Бьёрнеборг", owner: 0, lon: 22.40, lat: 61.30, region: 2, factories: 0, terrain: 1 }, // 436
-        ProvinceDef { name: "Ваза и Остроботния", owner: 0, lon: 22.80, lat: 63.10, region: 2, factories: 0, terrain: 1 }, // 437
-        ProvinceDef { name: "Куопио и Саволакс", owner: 0, lon: 27.90, lat: 62.90, region: 2, factories: 0, terrain: 1 }, // 438
-        ProvinceDef { name: "Лапландия и Рованиеми", owner: 0, lon: 25.50, lat: 67.20, region: 2, factories: 0, terrain: 1 }, // 439
+        ProvinceDef { name: "Кансай и Осака", owner: 8, lon: 134.50, lat: 34.60, region: 7, factories: 7, terrain: 2 }, // 406
+        ProvinceDef { name: "Кюсю и Фукуока", owner: 8, lon: 131.20, lat: 32.80, region: 7, factories: 4, terrain: 2 }, // 407
+        ProvinceDef { name: "Лусон и Манила", owner: 61, lon: 121.20, lat: 15.50, region: 8, factories: 3, terrain: 4 }, // 408
+        ProvinceDef { name: "Минданао и Висайи", owner: 61, lon: 124.20, lat: 7.50, region: 8, factories: 1, terrain: 4 }, // 409
+        ProvinceDef { name: "Северная Суматра и Ачех", owner: 59, lon: 98.50, lat: 2.50, region: 8, factories: 1, terrain: 4 }, // 410
+        ProvinceDef { name: "Южная Суматра", owner: 59, lon: 103.50, lat: -3.50, region: 8, factories: 1, terrain: 4 }, // 411
+        ProvinceDef { name: "Западная Ява и Батавия", owner: 59, lon: 107.80, lat: -6.90, region: 8, factories: 2, terrain: 4 }, // 412
+        ProvinceDef { name: "Восточная Ява и Сурабая", owner: 59, lon: 112.20, lat: -7.60, region: 8, factories: 2, terrain: 4 }, // 413
+        ProvinceDef { name: "Британское Борнео", owner: 4, lon: 115.50, lat: 4.50, region: 8, factories: 0, terrain: 4 }, // 414
+        ProvinceDef { name: "Западное Борнео", owner: 59, lon: 111.50, lat: -1.00, region: 8, factories: 0, terrain: 4 }, // 415
+        ProvinceDef { name: "Восточное Борнео", owner: 59, lon: 116.20, lat: -1.20, region: 8, factories: 1, terrain: 4 }, // 416
+        ProvinceDef { name: "Сулавеси (Целебес)", owner: 59, lon: 121.50, lat: -2.00, region: 8, factories: 0, terrain: 4 }, // 417
+        ProvinceDef { name: "Западная Новая Гвинея", owner: 59, lon: 136.50, lat: -4.50, region: 8, factories: 0, terrain: 4 }, // 418
+        ProvinceDef { name: "Германская Новая Гвинея", owner: 1, lon: 145.50, lat: -6.50, region: 8, factories: 0, terrain: 4 }, // 419
+        ProvinceDef { name: "Новая Ирландия и Бугенвиль", owner: 1, lon: 153.00, lat: -7.00, region: 8, factories: 0, terrain: 4 }, // 420
+        ProvinceDef { name: "Восточные Каролины и Марианны", owner: 1, lon: 148.00, lat: 10.50, region: 8, factories: 0, terrain: 4 }, // 421
+        ProvinceDef { name: "Новая Каледония и Фиджи", owner: 3, lon: 171.00, lat: -19.50, region: 8, factories: 0, terrain: 4 }, // 422
+        ProvinceDef { name: "Гавайские острова", owner: 7, lon: -157.50, lat: 20.50, region: 8, factories: 0, terrain: 2 }, // 423
+        ProvinceDef { name: "Западная Австралия и Перт", owner: 51, lon: 118.50, lat: -29.50, region: 9, factories: 1, terrain: 3 }, // 424
+        ProvinceDef { name: "Пилбара и Кимберли", owner: 51, lon: 123.50, lat: -19.50, region: 9, factories: 0, terrain: 3 }, // 425
+        ProvinceDef { name: "Северная территория и Дарвин", owner: 51, lon: 133.50, lat: -16.50, region: 9, factories: 0, terrain: 3 }, // 426
+        ProvinceDef { name: "Южная Австралия и Аделаида", owner: 51, lon: 136.50, lat: -31.00, region: 9, factories: 1, terrain: 3 }, // 427
+        ProvinceDef { name: "Северный Квинсленд", owner: 51, lon: 144.50, lat: -18.50, region: 9, factories: 0, terrain: 4 }, // 428
+        ProvinceDef { name: "Южный Квинсленд и Брисбен", owner: 51, lon: 148.50, lat: -26.00, region: 9, factories: 1, terrain: 0 }, // 429
+        ProvinceDef { name: "Новый Южный Уэльс и Сидней", owner: 51, lon: 147.50, lat: -32.50, region: 9, factories: 4, terrain: 0 }, // 430
+        ProvinceDef { name: "Виктория и Мельбурн", owner: 51, lon: 144.50, lat: -37.20, region: 9, factories: 3, terrain: 0 }, // 431
+        ProvinceDef { name: "Тасмания", owner: 51, lon: 146.50, lat: -42.00, region: 9, factories: 1, terrain: 1 }, // 432
+        ProvinceDef { name: "Северный остров (Окленд)", owner: 53, lon: 175.50, lat: -38.50, region: 10, factories: 2, terrain: 2 }, // 433
+        ProvinceDef { name: "Южный остров (Крайстчерч)", owner: 53, lon: 170.50, lat: -43.50, region: 10, factories: 2, terrain: 2 }, // 434
+        ProvinceDef { name: "Выборг и Карельский перешеек", owner: 55, lon: 28.80, lat: 60.80, region: 2, factories: 0, terrain: 1 }, // 435
+        ProvinceDef { name: "Або-Бьёрнеборг", owner: 55, lon: 22.40, lat: 61.30, region: 2, factories: 0, terrain: 1 }, // 436
+        ProvinceDef { name: "Ваза и Остроботния", owner: 55, lon: 22.80, lat: 63.10, region: 2, factories: 0, terrain: 1 }, // 437
+        ProvinceDef { name: "Куопио и Саволакс", owner: 55, lon: 27.90, lat: 62.90, region: 2, factories: 0, terrain: 1 }, // 438
+        ProvinceDef { name: "Лапландия и Рованиеми", owner: 55, lon: 25.50, lat: 67.20, region: 2, factories: 0, terrain: 1 }, // 439
         ProvinceDef { name: "Кольский полуостров", owner: 0, lon: 35.80, lat: 67.60, region: 2, factories: 0, terrain: 1 }, // 440
         ProvinceDef { name: "Олонец и Петрозаводск", owner: 0, lon: 33.80, lat: 61.90, region: 2, factories: 0, terrain: 1 }, // 441
         ProvinceDef { name: "Кемь и Поморье", owner: 0, lon: 34.40, lat: 65.10, region: 2, factories: 0, terrain: 1 }, // 442
@@ -626,8 +640,8 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Буковина и Черновцы", owner: 2, lon: 25.60, lat: 48.20, region: 2, factories: 0, terrain: 2 }, // 543
         ProvinceDef { name: "Тарнополь и Станиславов", owner: 2, lon: 25.10, lat: 49.00, region: 2, factories: 0, terrain: 0 }, // 544
         ProvinceDef { name: "Перемышль и Карпаты", owner: 2, lon: 22.60, lat: 49.60, region: 2, factories: 0, terrain: 2 }, // 545
-        ProvinceDef { name: "Анжу и Нант", owner: 3, lon: -1.30, lat: 47.40, region: 2, factories: 0, terrain: 0 }, // 546
-        ProvinceDef { name: "Кале и Па-де-Кале", owner: 3, lon: 2.00, lat: 50.60, region: 2, factories: 0, terrain: 0 }, // 547
+        ProvinceDef { name: "Анжу и Нант", owner: 3, lon: -1.30, lat: 47.40, region: 2, factories: 1, terrain: 0 }, // 546
+        ProvinceDef { name: "Кале и Па-де-Кале", owner: 3, lon: 2.00, lat: 50.60, region: 2, factories: 2, terrain: 0 }, // 547
         ProvinceDef { name: "Орлеан и Бурж", owner: 3, lon: 1.80, lat: 47.40, region: 2, factories: 0, terrain: 0 }, // 548
         ProvinceDef { name: "Реймс и Арденны", owner: 3, lon: 4.40, lat: 49.50, region: 2, factories: 0, terrain: 0 }, // 549
         ProvinceDef { name: "Труа и Шампань", owner: 3, lon: 4.20, lat: 48.20, region: 2, factories: 0, terrain: 0 }, // 550
@@ -638,16 +652,16 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Тулуза и Верхняя Гаронна", owner: 3, lon: 1.40, lat: 43.50, region: 2, factories: 0, terrain: 0 }, // 555
         ProvinceDef { name: "Руссильон и Монпелье", owner: 3, lon: 3.20, lat: 43.30, region: 2, factories: 0, terrain: 2 }, // 556
         ProvinceDef { name: "Овернь и Клермон-Ферран", owner: 3, lon: 3.10, lat: 45.50, region: 2, factories: 0, terrain: 2 }, // 557
-        ProvinceDef { name: "Лион и Дофине", owner: 3, lon: 5.20, lat: 45.40, region: 2, factories: 0, terrain: 1 }, // 558
+        ProvinceDef { name: "Лион и Дофине", owner: 3, lon: 5.20, lat: 45.40, region: 2, factories: 3, terrain: 1 }, // 558
         ProvinceDef { name: "Савойя и Альпы", owner: 3, lon: 6.50, lat: 45.50, region: 2, factories: 0, terrain: 2 }, // 559
         ProvinceDef { name: "Ницца и Приморские Альпы", owner: 3, lon: 7.00, lat: 44.00, region: 2, factories: 0, terrain: 2 }, // 560
-        ProvinceDef { name: "Восточная Англия и Норвич", owner: 4, lon: 1.10, lat: 52.50, region: 3, factories: 0, terrain: 0 }, // 561
-        ProvinceDef { name: "Западный Мидлендс и Бирмингем", owner: 4, lon: -2.10, lat: 52.60, region: 3, factories: 0, terrain: 0 }, // 562
-        ProvinceDef { name: "Ланкашир и Ливерпуль", owner: 4, lon: -2.80, lat: 53.70, region: 3, factories: 0, terrain: 0 }, // 563
-        ProvinceDef { name: "Нортумбрия и Ньюкасл", owner: 4, lon: -1.90, lat: 55.10, region: 3, factories: 0, terrain: 1 }, // 564
-        ProvinceDef { name: "Южная Шотландия и Глазго", owner: 4, lon: -4.20, lat: 55.50, region: 3, factories: 0, terrain: 2 }, // 565
-        ProvinceDef { name: "Хайлендс и Инвернесс", owner: 4, lon: -4.80, lat: 57.50, region: 3, factories: 0, terrain: 2 }, // 566
-        ProvinceDef { name: "Абердин и Вост. Шотландия", owner: 4, lon: -2.50, lat: 57.20, region: 3, factories: 0, terrain: 2 }, // 567
+        ProvinceDef { name: "Восточная Англия и Норвич", owner: 4, lon: 1.10, lat: 52.50, region: 3, factories: 4, terrain: 0 }, // 561
+        ProvinceDef { name: "Западный Мидлендс и Бирмингем", owner: 4, lon: -2.10, lat: 52.60, region: 3, factories: 9, terrain: 0 }, // 562
+        ProvinceDef { name: "Ланкашир и Ливерпуль", owner: 4, lon: -2.80, lat: 53.70, region: 3, factories: 9, terrain: 0 }, // 563
+        ProvinceDef { name: "Нортумбрия и Ньюкасл", owner: 4, lon: -1.90, lat: 55.10, region: 3, factories: 7, terrain: 1 }, // 564
+        ProvinceDef { name: "Южная Шотландия и Глазго", owner: 4, lon: -4.20, lat: 55.50, region: 3, factories: 8, terrain: 2 }, // 565
+        ProvinceDef { name: "Хайлендс и Инвернесс", owner: 4, lon: -4.80, lat: 57.50, region: 3, factories: 1, terrain: 2 }, // 566
+        ProvinceDef { name: "Абердин и Вост. Шотландия", owner: 4, lon: -2.50, lat: 57.20, region: 3, factories: 2, terrain: 2 }, // 567
         ProvinceDef { name: "Коннахт и Голуэй", owner: 4, lon: -9.00, lat: 53.70, region: 3, factories: 0, terrain: 1 }, // 568
         ProvinceDef { name: "Эмилия и Болонья", owner: 6, lon: 11.10, lat: 44.60, region: 2, factories: 0, terrain: 0 }, // 569
         ProvinceDef { name: "Тоскана и Флоренция", owner: 6, lon: 11.30, lat: 43.40, region: 2, factories: 0, terrain: 1 }, // 570
@@ -664,7 +678,7 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Зап. Андалусия и Кадис", owner: 10, lon: -5.80, lat: 36.80, region: 2, factories: 0, terrain: 0 }, // 581
         ProvinceDef { name: "Траз-уш-Монтиш и Бейра", owner: 11, lon: -7.20, lat: 40.60, region: 2, factories: 0, terrain: 2 }, // 582
         ProvinceDef { name: "Алентежу и Алгарви", owner: 11, lon: -8.00, lat: 37.60, region: 2, factories: 0, terrain: 0 }, // 583
-        ProvinceDef { name: "Зеландия и Копенгаген", owner: 35, lon: 11.80, lat: 55.60, region: 2, factories: 0, terrain: 0 }, // 584
+        ProvinceDef { name: "Зеландия и Копенгаген", owner: 35, lon: 11.80, lat: 55.60, region: 2, factories: 1, terrain: 0 }, // 584
         ProvinceDef { name: "Западная Исландия и Рейкьявик", owner: 35, lon: -21.00, lat: 64.60, region: 2, factories: 0, terrain: 2 }, // 585
         ProvinceDef { name: "Восточная Исландия", owner: 35, lon: -15.80, lat: 65.20, region: 2, factories: 0, terrain: 2 }, // 586
         ProvinceDef { name: "Смоланд и Кальмар", owner: 14, lon: 15.60, lat: 57.10, region: 2, factories: 0, terrain: 1 }, // 587
@@ -674,7 +688,7 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Вестерботтен и Умео", owner: 14, lon: 19.20, lat: 64.60, region: 2, factories: 0, terrain: 1 }, // 591
         ProvinceDef { name: "Норрботтен и Кируна", owner: 14, lon: 20.60, lat: 67.20, region: 2, factories: 0, terrain: 2 }, // 592
         ProvinceDef { name: "Евлеборг и Вестерноррланд", owner: 14, lon: 16.80, lat: 62.60, region: 2, factories: 0, terrain: 1 }, // 593
-        ProvinceDef { name: "Телемарк и Ставангер", owner: 23, lon: 6.90, lat: 59.10, region: 2, factories: 0, terrain: 2 }, // 594
+        ProvinceDef { name: "Телемарк и Ставангер", owner: 23, lon: 6.90, lat: 59.10, region: 2, factories: 1, terrain: 2 }, // 594
         ProvinceDef { name: "Трёнделаг и Тронхейм", owner: 23, lon: 10.60, lat: 63.60, region: 2, factories: 0, terrain: 2 }, // 595
         ProvinceDef { name: "Нурланн и Будё", owner: 23, lon: 14.60, lat: 66.40, region: 2, factories: 0, terrain: 2 }, // 596
         ProvinceDef { name: "Тромс", owner: 23, lon: 18.80, lat: 69.10, region: 2, factories: 0, terrain: 2 }, // 597
@@ -688,7 +702,7 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Восточная Сербия и Заечар", owner: 15, lon: 22.10, lat: 43.80, region: 2, factories: 0, terrain: 2 }, // 605
         ProvinceDef { name: "Восточная Румелия и Пловдив", owner: 40, lon: 24.80, lat: 42.10, region: 2, factories: 0, terrain: 0 }, // 606
         ProvinceDef { name: "Добруджа и Рущук", owner: 40, lon: 26.60, lat: 43.60, region: 2, factories: 0, terrain: 0 }, // 607
-        ProvinceDef { name: "Олтения и Крайова", owner: 41, lon: 23.60, lat: 44.30, region: 2, factories: 0, terrain: 0 }, // 608
+        ProvinceDef { name: "Олтения и Крайова", owner: 41, lon: 23.60, lat: 44.30, region: 2, factories: 1, terrain: 0 }, // 608
         ProvinceDef { name: "Мунтения и Плоешти", owner: 41, lon: 26.20, lat: 44.90, region: 2, factories: 0, terrain: 0 }, // 609
         ProvinceDef { name: "Северная Добруджа и Констанца", owner: 41, lon: 28.40, lat: 44.50, region: 2, factories: 0, terrain: 0 }, // 610
         ProvinceDef { name: "Южная Молдова и Галац", owner: 41, lon: 27.60, lat: 45.70, region: 2, factories: 0, terrain: 0 }, // 611
@@ -713,10 +727,10 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Каракумы и Асхабад", owner: 0, lon: 58.60, lat: 38.20, region: 6, factories: 0, terrain: 3 }, // 630
         ProvinceDef { name: "Мерв и Кушка", owner: 0, lon: 62.40, lat: 37.20, region: 6, factories: 0, terrain: 3 }, // 631
         ProvinceDef { name: "Красноводск", owner: 0, lon: 54.60, lat: 40.40, region: 6, factories: 0, terrain: 3 }, // 632
-        ProvinceDef { name: "Хива и Амударья", owner: 0, lon: 60.20, lat: 41.60, region: 6, factories: 0, terrain: 3 }, // 633
+        ProvinceDef { name: "Хива и Амударья", owner: 57, lon: 60.20, lat: 41.60, region: 6, factories: 1, terrain: 3 }, // 633
         ProvinceDef { name: "Памир и Хорог", owner: 0, lon: 73.20, lat: 38.20, region: 6, factories: 0, terrain: 2 }, // 634
         ProvinceDef { name: "Фергана и Андижан", owner: 0, lon: 72.40, lat: 40.60, region: 6, factories: 0, terrain: 2 }, // 635
-        ProvinceDef { name: "Чарджоу и Керки", owner: 0, lon: 64.20, lat: 39.20, region: 6, factories: 0, terrain: 3 }, // 636
+        ProvinceDef { name: "Чарджоу и Керки", owner: 56, lon: 64.20, lat: 39.20, region: 6, factories: 0, terrain: 3 }, // 636
         ProvinceDef { name: "Екатеринбург и Средний Урал", owner: 0, lon: 60.80, lat: 56.80, region: 6, factories: 0, terrain: 2 }, // 637
         ProvinceDef { name: "Челябинск и Троицк", owner: 0, lon: 61.50, lat: 54.60, region: 6, factories: 0, terrain: 0 }, // 638
         ProvinceDef { name: "Верхотурье и Серов", owner: 0, lon: 61.40, lat: 59.80, region: 6, factories: 0, terrain: 2 }, // 639
@@ -826,31 +840,31 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Кантон и Гуандун", owner: 9, lon: 113.20, lat: 23.00, region: 6, factories: 0, terrain: 0 }, // 743
         ProvinceDef { name: "Хайнань", owner: 9, lon: 109.80, lat: 19.20, region: 6, factories: 0, terrain: 4 }, // 744
         ProvinceDef { name: "Лючжоу и Гуйлинь", owner: 9, lon: 110.20, lat: 24.40, region: 6, factories: 0, terrain: 2 }, // 745
-        ProvinceDef { name: "Мекран и Гвадар", owner: 4, lon: 63.60, lat: 26.20, region: 6, factories: 0, terrain: 3 }, // 746
-        ProvinceDef { name: "Калат и Северный Белуджистан", owner: 4, lon: 66.80, lat: 29.40, region: 6, factories: 0, terrain: 3 }, // 747
-        ProvinceDef { name: "Хайдарабад (Синд)", owner: 4, lon: 69.20, lat: 25.00, region: 6, factories: 0, terrain: 3 }, // 748
-        ProvinceDef { name: "Мултан и Южный Пенджаб", owner: 4, lon: 71.80, lat: 30.00, region: 6, factories: 0, terrain: 0 }, // 749
-        ProvinceDef { name: "Пешавар и Сев.-Зап. граница", owner: 4, lon: 71.60, lat: 33.80, region: 6, factories: 0, terrain: 2 }, // 750
-        ProvinceDef { name: "Ладакх", owner: 4, lon: 78.00, lat: 34.40, region: 6, factories: 0, terrain: 2 }, // 751
-        ProvinceDef { name: "Джодхпур и Марвар", owner: 4, lon: 72.20, lat: 26.60, region: 6, factories: 0, terrain: 3 }, // 752
-        ProvinceDef { name: "Джайпур и Удайпур", owner: 4, lon: 75.40, lat: 25.40, region: 6, factories: 0, terrain: 3 }, // 753
-        ProvinceDef { name: "Ахмадабад и Катхиявар", owner: 4, lon: 71.60, lat: 22.60, region: 6, factories: 0, terrain: 0 }, // 754
-        ProvinceDef { name: "Лакхнау и Ауд", owner: 4, lon: 81.20, lat: 26.80, region: 6, factories: 0, terrain: 0 }, // 755
-        ProvinceDef { name: "Аллахабад и Бенарес", owner: 4, lon: 82.80, lat: 25.20, region: 6, factories: 0, terrain: 0 }, // 756
-        ProvinceDef { name: "Индаур и Мальва", owner: 4, lon: 75.80, lat: 23.00, region: 6, factories: 0, terrain: 1 }, // 757
-        ProvinceDef { name: "Нагпур и Берар", owner: 4, lon: 79.40, lat: 21.20, region: 6, factories: 0, terrain: 1 }, // 758
-        ProvinceDef { name: "Патна и Бихар", owner: 4, lon: 85.40, lat: 25.40, region: 6, factories: 0, terrain: 0 }, // 759
-        ProvinceDef { name: "Каттак и Орисса", owner: 4, lon: 85.20, lat: 20.60, region: 6, factories: 0, terrain: 1 }, // 760
-        ProvinceDef { name: "Дакка и Восточная Бенгалия", owner: 4, lon: 90.80, lat: 23.60, region: 6, factories: 0, terrain: 4 }, // 761
-        ProvinceDef { name: "Пуна и Конкан", owner: 4, lon: 74.20, lat: 18.20, region: 6, factories: 0, terrain: 2 }, // 762
-        ProvinceDef { name: "Майсур и Бангалор", owner: 4, lon: 76.60, lat: 13.00, region: 6, factories: 0, terrain: 2 }, // 763
-        ProvinceDef { name: "Северные Сиркары и Визагапатам", owner: 4, lon: 82.20, lat: 17.60, region: 6, factories: 0, terrain: 0 }, // 764
-        ProvinceDef { name: "Мадурай и Тамилнад", owner: 4, lon: 78.20, lat: 9.80, region: 6, factories: 0, terrain: 0 }, // 765
-        ProvinceDef { name: "Мандалай и Верхняя Бирма", owner: 4, lon: 95.80, lat: 22.40, region: 6, factories: 0, terrain: 4 }, // 766
-        ProvinceDef { name: "Аракан и Чин", owner: 4, lon: 93.40, lat: 20.40, region: 6, factories: 0, terrain: 4 }, // 767
-        ProvinceDef { name: "Шанские княжества", owner: 4, lon: 98.20, lat: 21.40, region: 6, factories: 0, terrain: 2 }, // 768
-        ProvinceDef { name: "Тенассерим и Пегу", owner: 4, lon: 97.62, lat: 16.12, region: 6, factories: 0, terrain: 4 }, // 769
-        ProvinceDef { name: "Пенанг и Северная Малайя", owner: 4, lon: 101.20, lat: 5.20, region: 6, factories: 0, terrain: 4 }, // 770
+        ProvinceDef { name: "Мекран и Гвадар", owner: 49, lon: 63.60, lat: 26.20, region: 6, factories: 0, terrain: 3 }, // 746
+        ProvinceDef { name: "Калат и Северный Белуджистан", owner: 49, lon: 66.80, lat: 29.40, region: 6, factories: 0, terrain: 3 }, // 747
+        ProvinceDef { name: "Хайдарабад (Синд)", owner: 49, lon: 69.20, lat: 25.00, region: 6, factories: 0, terrain: 3 }, // 748
+        ProvinceDef { name: "Мултан и Южный Пенджаб", owner: 49, lon: 71.80, lat: 30.00, region: 6, factories: 0, terrain: 0 }, // 749
+        ProvinceDef { name: "Пешавар и Сев.-Зап. граница", owner: 49, lon: 71.60, lat: 33.80, region: 6, factories: 0, terrain: 2 }, // 750
+        ProvinceDef { name: "Ладакх", owner: 49, lon: 78.00, lat: 34.40, region: 6, factories: 0, terrain: 2 }, // 751
+        ProvinceDef { name: "Джодхпур и Марвар", owner: 49, lon: 72.20, lat: 26.60, region: 6, factories: 0, terrain: 3 }, // 752
+        ProvinceDef { name: "Джайпур и Удайпур", owner: 49, lon: 75.40, lat: 25.40, region: 6, factories: 0, terrain: 3 }, // 753
+        ProvinceDef { name: "Ахмадабад и Катхиявар", owner: 49, lon: 71.60, lat: 22.60, region: 6, factories: 0, terrain: 0 }, // 754
+        ProvinceDef { name: "Лакхнау и Ауд", owner: 49, lon: 81.20, lat: 26.80, region: 6, factories: 0, terrain: 0 }, // 755
+        ProvinceDef { name: "Аллахабад и Бенарес", owner: 49, lon: 82.80, lat: 25.20, region: 6, factories: 0, terrain: 0 }, // 756
+        ProvinceDef { name: "Индаур и Мальва", owner: 49, lon: 75.80, lat: 23.00, region: 6, factories: 0, terrain: 1 }, // 757
+        ProvinceDef { name: "Нагпур и Берар", owner: 49, lon: 79.40, lat: 21.20, region: 6, factories: 0, terrain: 1 }, // 758
+        ProvinceDef { name: "Патна и Бихар", owner: 49, lon: 85.40, lat: 25.40, region: 6, factories: 0, terrain: 0 }, // 759
+        ProvinceDef { name: "Каттак и Орисса", owner: 49, lon: 85.20, lat: 20.60, region: 6, factories: 0, terrain: 1 }, // 760
+        ProvinceDef { name: "Дакка и Восточная Бенгалия", owner: 49, lon: 90.80, lat: 23.60, region: 6, factories: 0, terrain: 4 }, // 761
+        ProvinceDef { name: "Пуна и Конкан", owner: 49, lon: 74.20, lat: 18.20, region: 6, factories: 0, terrain: 2 }, // 762
+        ProvinceDef { name: "Майсур и Бангалор", owner: 49, lon: 76.60, lat: 13.00, region: 6, factories: 0, terrain: 2 }, // 763
+        ProvinceDef { name: "Северные Сиркары и Визагапатам", owner: 49, lon: 82.20, lat: 17.60, region: 6, factories: 0, terrain: 0 }, // 764
+        ProvinceDef { name: "Мадурай и Тамилнад", owner: 49, lon: 78.20, lat: 9.80, region: 6, factories: 0, terrain: 0 }, // 765
+        ProvinceDef { name: "Мандалай и Верхняя Бирма", owner: 49, lon: 95.80, lat: 22.40, region: 6, factories: 0, terrain: 4 }, // 766
+        ProvinceDef { name: "Аракан и Чин", owner: 49, lon: 93.40, lat: 20.40, region: 6, factories: 0, terrain: 4 }, // 767
+        ProvinceDef { name: "Шанские княжества", owner: 49, lon: 98.20, lat: 21.40, region: 6, factories: 0, terrain: 2 }, // 768
+        ProvinceDef { name: "Тенассерим и Пегу", owner: 49, lon: 97.62, lat: 16.12, region: 6, factories: 0, terrain: 4 }, // 769
+        ProvinceDef { name: "Пенанг и Северная Малайя", owner: 4, lon: 101.20, lat: 5.20, region: 6, factories: 1, terrain: 4 }, // 770
         ProvinceDef { name: "Сингапур и Джохор", owner: 4, lon: 103.60, lat: 1.80, region: 6, factories: 0, terrain: 4 }, // 771
         ProvinceDef { name: "Бурса и Худавендигяр", owner: 5, lon: 29.00, lat: 40.20, region: 6, factories: 0, terrain: 2 }, // 772
         ProvinceDef { name: "Анталья и Ликия", owner: 5, lon: 30.80, lat: 37.20, region: 6, factories: 0, terrain: 2 }, // 773
@@ -888,17 +902,17 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Маскат и Хаджар", owner: 36, lon: 57.80, lat: 23.20, region: 6, factories: 0, terrain: 2 }, // 805
         ProvinceDef { name: "Дофар", owner: 36, lon: 54.20, lat: 17.60, region: 6, factories: 0, terrain: 3 }, // 806
         ProvinceDef { name: "Договорный Оман", owner: 36, lon: 55.20, lat: 24.40, region: 6, factories: 0, terrain: 3 }, // 807
-        ProvinceDef { name: "Бутан и Восточные Гималаи", owner: 37, lon: 90.40, lat: 27.40, region: 6, factories: 0, terrain: 2 }, // 808
+        ProvinceDef { name: "Бутан и Восточные Гималаи", owner: 37, lon: 90.40, lat: 27.40, region: 6, factories: 2, terrain: 2 }, // 808
         ProvinceDef { name: "Чиангмай и Северный Сиам", owner: 22, lon: 99.60, lat: 18.60, region: 6, factories: 0, terrain: 4 }, // 809
         ProvinceDef { name: "Исан и Корат", owner: 22, lon: 103.20, lat: 15.60, region: 6, factories: 0, terrain: 4 }, // 810
         ProvinceDef { name: "Южный Сиам и Малайский перешеек", owner: 22, lon: 99.38, lat: 10.62, region: 6, factories: 0, terrain: 4 }, // 811
         ProvinceDef { name: "Восточный Сиам", owner: 22, lon: 101.80, lat: 13.40, region: 6, factories: 0, terrain: 4 }, // 812
-        ProvinceDef { name: "Ханой и Дельта Красной реки", owner: 3, lon: 105.80, lat: 21.00, region: 6, factories: 0, terrain: 4 }, // 813
-        ProvinceDef { name: "Северный Лаос и Луангпхабанг", owner: 3, lon: 102.60, lat: 20.00, region: 6, factories: 0, terrain: 2 }, // 814
-        ProvinceDef { name: "Южный Лаос и Вьентьян", owner: 3, lon: 104.62, lat: 17.62, region: 6, factories: 0, terrain: 4 }, // 815
-        ProvinceDef { name: "Хюэ и Центральный Аннам", owner: 3, lon: 107.60, lat: 16.00, region: 6, factories: 0, terrain: 4 }, // 816
-        ProvinceDef { name: "Камбоджа и Пномпень", owner: 3, lon: 104.80, lat: 12.60, region: 6, factories: 0, terrain: 4 }, // 817
-        ProvinceDef { name: "Кохинхина и Сайгон", owner: 3, lon: 106.20, lat: 10.40, region: 6, factories: 0, terrain: 4 }, // 818
+        ProvinceDef { name: "Ханой и Дельта Красной реки", owner: 58, lon: 105.80, lat: 21.00, region: 6, factories: 0, terrain: 4 }, // 813
+        ProvinceDef { name: "Северный Лаос и Луангпхабанг", owner: 58, lon: 102.60, lat: 20.00, region: 6, factories: 0, terrain: 2 }, // 814
+        ProvinceDef { name: "Южный Лаос и Вьентьян", owner: 58, lon: 104.62, lat: 17.62, region: 6, factories: 0, terrain: 4 }, // 815
+        ProvinceDef { name: "Хюэ и Центральный Аннам", owner: 58, lon: 107.60, lat: 16.00, region: 6, factories: 0, terrain: 4 }, // 816
+        ProvinceDef { name: "Камбоджа и Пномпень", owner: 58, lon: 104.80, lat: 12.60, region: 6, factories: 0, terrain: 4 }, // 817
+        ProvinceDef { name: "Кохинхина и Сайгон", owner: 58, lon: 106.20, lat: 10.40, region: 6, factories: 0, terrain: 4 }, // 818
         ProvinceDef { name: "Восточный Хоккайдо и Кусиро", owner: 8, lon: 144.20, lat: 43.20, region: 7, factories: 0, terrain: 2 }, // 819
         ProvinceDef { name: "Северный Тохоку и Аомори", owner: 8, lon: 141.00, lat: 40.60, region: 7, factories: 0, terrain: 2 }, // 820
         ProvinceDef { name: "Южный Тохоку и Сендай", owner: 8, lon: 140.40, lat: 38.20, region: 7, factories: 0, terrain: 2 }, // 821
@@ -906,29 +920,29 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Тюгоку и Хиросима", owner: 8, lon: 132.80, lat: 34.80, region: 7, factories: 0, terrain: 2 }, // 823
         ProvinceDef { name: "Сикоку", owner: 8, lon: 133.60, lat: 33.60, region: 7, factories: 0, terrain: 2 }, // 824
         ProvinceDef { name: "Нагасаки и Южный Кюсю", owner: 8, lon: 130.80, lat: 31.80, region: 7, factories: 0, terrain: 2 }, // 825
-        ProvinceDef { name: "Хамгён и Чхонджин", owner: 8, lon: 129.00, lat: 41.20, region: 6, factories: 0, terrain: 2 }, // 826
-        ProvinceDef { name: "Пхеньян и Пхёнан", owner: 8, lon: 126.20, lat: 39.20, region: 6, factories: 0, terrain: 2 }, // 827
-        ProvinceDef { name: "Канвондо", owner: 8, lon: 128.40, lat: 37.60, region: 6, factories: 0, terrain: 2 }, // 828
-        ProvinceDef { name: "Кванджу и Чолла", owner: 8, lon: 127.00, lat: 35.20, region: 6, factories: 0, terrain: 0 }, // 829
-        ProvinceDef { name: "Медан и Северная Суматра", owner: 13, lon: 99.60, lat: 2.20, region: 8, factories: 0, terrain: 4 }, // 830
-        ProvinceDef { name: "Паданг и Центральная Суматра", owner: 13, lon: 101.20, lat: -0.80, region: 8, factories: 0, terrain: 4 }, // 831
-        ProvinceDef { name: "Палембанг и Лампунг", owner: 13, lon: 104.20, lat: -3.80, region: 8, factories: 0, terrain: 4 }, // 832
-        ProvinceDef { name: "Центральная Ява и Семаранг", owner: 13, lon: 110.20, lat: -7.20, region: 8, factories: 0, terrain: 4 }, // 833
-        ProvinceDef { name: "Бали и Малые Зондские о-ва", owner: 13, lon: 115.62, lat: -8.37, region: 8, factories: 0, terrain: 4 }, // 834
-        ProvinceDef { name: "Тимор и Флорес", owner: 13, lon: 124.12, lat: -9.38, region: 8, factories: 0, terrain: 4 }, // 835
-        ProvinceDef { name: "Понтианак", owner: 13, lon: 110.00, lat: 0.00, region: 8, factories: 0, terrain: 4 }, // 836
-        ProvinceDef { name: "Банджермасин", owner: 13, lon: 115.20, lat: -2.80, region: 8, factories: 0, terrain: 4 }, // 837
-        ProvinceDef { name: "Кутай и Восточный Калимантан", owner: 13, lon: 116.80, lat: 0.60, region: 8, factories: 0, terrain: 4 }, // 838
-        ProvinceDef { name: "Северный Сулавеси и Манадо", owner: 13, lon: 123.00, lat: 0.60, region: 8, factories: 0, terrain: 4 }, // 839
-        ProvinceDef { name: "Южный Сулавеси и Макассар", owner: 13, lon: 120.20, lat: -4.40, region: 8, factories: 0, terrain: 4 }, // 840
-        ProvinceDef { name: "Молуккские острова и Серам", owner: 13, lon: 128.80, lat: -3.20, region: 8, factories: 0, terrain: 4 }, // 841
-        ProvinceDef { name: "Восточная Новая Гвинея (Нид.)", owner: 13, lon: 139.20, lat: -5.80, region: 8, factories: 0, terrain: 4 }, // 842
-        ProvinceDef { name: "Чендравасих и Биак", owner: 13, lon: 133.38, lat: -2.12, region: 8, factories: 0, terrain: 4 }, // 843
+        ProvinceDef { name: "Хамгён и Чхонджин", owner: 60, lon: 129.00, lat: 41.20, region: 6, factories: 0, terrain: 2 }, // 826
+        ProvinceDef { name: "Пхеньян и Пхёнан", owner: 60, lon: 126.20, lat: 39.20, region: 6, factories: 0, terrain: 2 }, // 827
+        ProvinceDef { name: "Канвондо", owner: 60, lon: 128.40, lat: 37.60, region: 6, factories: 0, terrain: 2 }, // 828
+        ProvinceDef { name: "Кванджу и Чолла", owner: 60, lon: 127.00, lat: 35.20, region: 6, factories: 0, terrain: 0 }, // 829
+        ProvinceDef { name: "Медан и Северная Суматра", owner: 59, lon: 99.60, lat: 2.20, region: 8, factories: 0, terrain: 4 }, // 830
+        ProvinceDef { name: "Паданг и Центральная Суматра", owner: 59, lon: 101.20, lat: -0.80, region: 8, factories: 0, terrain: 4 }, // 831
+        ProvinceDef { name: "Палембанг и Лампунг", owner: 59, lon: 104.20, lat: -3.80, region: 8, factories: 0, terrain: 4 }, // 832
+        ProvinceDef { name: "Центральная Ява и Семаранг", owner: 59, lon: 110.20, lat: -7.20, region: 8, factories: 0, terrain: 4 }, // 833
+        ProvinceDef { name: "Бали и Малые Зондские о-ва", owner: 59, lon: 115.62, lat: -8.37, region: 8, factories: 0, terrain: 4 }, // 834
+        ProvinceDef { name: "Тимор и Флорес", owner: 59, lon: 124.12, lat: -9.38, region: 8, factories: 0, terrain: 4 }, // 835
+        ProvinceDef { name: "Понтианак", owner: 59, lon: 110.00, lat: 0.00, region: 8, factories: 0, terrain: 4 }, // 836
+        ProvinceDef { name: "Банджермасин", owner: 59, lon: 115.20, lat: -2.80, region: 8, factories: 0, terrain: 4 }, // 837
+        ProvinceDef { name: "Кутай и Восточный Калимантан", owner: 59, lon: 116.80, lat: 0.60, region: 8, factories: 0, terrain: 4 }, // 838
+        ProvinceDef { name: "Северный Сулавеси и Манадо", owner: 59, lon: 123.00, lat: 0.60, region: 8, factories: 0, terrain: 4 }, // 839
+        ProvinceDef { name: "Южный Сулавеси и Макассар", owner: 59, lon: 120.20, lat: -4.40, region: 8, factories: 0, terrain: 4 }, // 840
+        ProvinceDef { name: "Молуккские острова и Серам", owner: 59, lon: 128.80, lat: -3.20, region: 8, factories: 0, terrain: 4 }, // 841
+        ProvinceDef { name: "Восточная Новая Гвинея (Нид.)", owner: 59, lon: 139.20, lat: -5.80, region: 8, factories: 0, terrain: 4 }, // 842
+        ProvinceDef { name: "Чендравасих и Биак", owner: 59, lon: 133.38, lat: -2.12, region: 8, factories: 0, terrain: 4 }, // 843
         ProvinceDef { name: "Саравак и Кучинг", owner: 4, lon: 112.40, lat: 1.80, region: 8, factories: 0, terrain: 4 }, // 844
         ProvinceDef { name: "Северное Борнео (Сабах)", owner: 4, lon: 117.20, lat: 5.60, region: 8, factories: 0, terrain: 4 }, // 845
-        ProvinceDef { name: "Северный Лусон", owner: 7, lon: 121.20, lat: 17.60, region: 8, factories: 0, terrain: 4 }, // 846
-        ProvinceDef { name: "Южный Лусон и Бикол", owner: 7, lon: 123.20, lat: 13.60, region: 8, factories: 0, terrain: 4 }, // 847
-        ProvinceDef { name: "Висайские острова и Себу", owner: 7, lon: 123.60, lat: 10.60, region: 8, factories: 0, terrain: 4 }, // 848
+        ProvinceDef { name: "Северный Лусон", owner: 61, lon: 121.20, lat: 17.60, region: 8, factories: 0, terrain: 4 }, // 846
+        ProvinceDef { name: "Южный Лусон и Бикол", owner: 61, lon: 123.20, lat: 13.60, region: 8, factories: 0, terrain: 4 }, // 847
+        ProvinceDef { name: "Висайские острова и Себу", owner: 61, lon: 123.60, lat: 10.60, region: 8, factories: 0, terrain: 4 }, // 848
         ProvinceDef { name: "Папуа (Юго-Вост. Н. Гвинея)", owner: 1, lon: 146.80, lat: -8.80, region: 8, factories: 0, terrain: 4 }, // 849
         ProvinceDef { name: "Новая Британия", owner: 1, lon: 150.20, lat: -5.60, region: 8, factories: 0, terrain: 4 }, // 850
         ProvinceDef { name: "Соломоновы острова", owner: 1, lon: 159.38, lat: -8.12, region: 8, factories: 0, terrain: 4 }, // 851
@@ -936,35 +950,35 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Восточная Гренландия", owner: 4, lon: -28.00, lat: 71.00, region: 0, factories: 0, terrain: 2 }, // 853
         ProvinceDef { name: "Северо-Западная Гренландия и Туле", owner: 4, lon: -56.00, lat: 75.50, region: 0, factories: 0, terrain: 2 }, // 854
         ProvinceDef { name: "Северная Гренландия", owner: 4, lon: -36.00, lat: 79.50, region: 0, factories: 0, terrain: 2 }, // 855
-        ProvinceDef { name: "Земля Баффина", owner: 4, lon: -71.50, lat: 67.80, region: 0, factories: 0, terrain: 2 }, // 856
+        ProvinceDef { name: "Земля Баффина", owner: 50, lon: -71.50, lat: 67.80, region: 0, factories: 0, terrain: 2 }, // 856
         ProvinceDef { name: "Земля Элсмир", owner: 4, lon: -78.00, lat: 78.50, region: 0, factories: 0, terrain: 2 }, // 857
-        ProvinceDef { name: "Остров Виктория", owner: 4, lon: -110.50, lat: 70.50, region: 0, factories: 0, terrain: 1 }, // 858
-        ProvinceDef { name: "Остров Банкс", owner: 4, lon: -121.50, lat: 72.50, region: 0, factories: 0, terrain: 1 }, // 859
+        ProvinceDef { name: "Остров Виктория", owner: 50, lon: -110.50, lat: 70.50, region: 0, factories: 0, terrain: 1 }, // 858
+        ProvinceDef { name: "Остров Банкс", owner: 50, lon: -121.50, lat: 72.50, region: 0, factories: 0, terrain: 1 }, // 859
         ProvinceDef { name: "Девон и Королева Елизавета", owner: 4, lon: -88.88, lat: 75.38, region: 0, factories: 0, terrain: 1 }, // 860
-        ProvinceDef { name: "Саутгемптон и Киватин", owner: 4, lon: -91.00, lat: 63.50, region: 0, factories: 0, terrain: 1 }, // 861
-        ProvinceDef { name: "Большое Медвежье озеро", owner: 4, lon: -122.00, lat: 67.50, region: 0, factories: 0, terrain: 1 }, // 862
-        ProvinceDef { name: "Большое Невольничье озеро", owner: 4, lon: -113.38, lat: 62.62, region: 0, factories: 0, terrain: 1 }, // 863
-        ProvinceDef { name: "Атабаска и Маккензи", owner: 4, lon: -126.50, lat: 62.50, region: 0, factories: 0, terrain: 2 }, // 864
-        ProvinceDef { name: "Северный Юкон", owner: 4, lon: -137.00, lat: 66.80, region: 0, factories: 0, terrain: 2 }, // 865
-        ProvinceDef { name: "Северная Британская Колумбия", owner: 4, lon: -127.00, lat: 57.60, region: 0, factories: 0, terrain: 2 }, // 866
-        ProvinceDef { name: "Ванкувер и Южная Брит. Колумбия", owner: 4, lon: -119.50, lat: 50.60, region: 0, factories: 0, terrain: 2 }, // 867
-        ProvinceDef { name: "Северная Альберта и Эдмонтон", owner: 4, lon: -114.50, lat: 57.20, region: 0, factories: 0, terrain: 1 }, // 868
-        ProvinceDef { name: "Южная Альберта и Калгари", owner: 4, lon: -112.50, lat: 50.80, region: 0, factories: 0, terrain: 0 }, // 869
-        ProvinceDef { name: "Северный Саскачеван", owner: 4, lon: -106.50, lat: 57.20, region: 0, factories: 0, terrain: 1 }, // 870
-        ProvinceDef { name: "Южный Саскачеван и Реджайна", owner: 4, lon: -105.50, lat: 50.40, region: 0, factories: 0, terrain: 0 }, // 871
-        ProvinceDef { name: "Северная Манитоба и Черчилл", owner: 4, lon: -97.00, lat: 57.80, region: 0, factories: 0, terrain: 1 }, // 872
-        ProvinceDef { name: "Южная Манитоба и Виннипег", owner: 4, lon: -98.50, lat: 50.40, region: 0, factories: 0, terrain: 0 }, // 873
-        ProvinceDef { name: "Северо-Западное Онтарио и Кенора", owner: 4, lon: -92.00, lat: 51.40, region: 0, factories: 0, terrain: 1 }, // 874
-        ProvinceDef { name: "Залив Джеймса и Кокран", owner: 4, lon: -82.50, lat: 52.80, region: 0, factories: 0, terrain: 1 }, // 875
-        ProvinceDef { name: "Оттава и Восточное Онтарио", owner: 4, lon: -76.50, lat: 45.80, region: 0, factories: 0, terrain: 1 }, // 876
-        ProvinceDef { name: "Западное Онтарио и Виндзор", owner: 4, lon: -81.63, lat: 43.12, region: 0, factories: 0, terrain: 0 }, // 877
-        ProvinceDef { name: "Унгава и Северный Квебек", owner: 4, lon: -72.00, lat: 58.20, region: 0, factories: 0, terrain: 1 }, // 878
-        ProvinceDef { name: "Абитиби и Труа-Ривьер", owner: 4, lon: -75.50, lat: 50.40, region: 0, factories: 0, terrain: 1 }, // 879
-        ProvinceDef { name: "Гаспе и Кот-Нор", owner: 4, lon: -65.50, lat: 50.80, region: 0, factories: 0, terrain: 1 }, // 880
-        ProvinceDef { name: "Нью-Брансуик", owner: 4, lon: -66.20, lat: 46.50, region: 0, factories: 0, terrain: 1 }, // 881
-        ProvinceDef { name: "Новая Шотландия и Галифакс", owner: 4, lon: -63.40, lat: 44.80, region: 0, factories: 0, terrain: 1 }, // 882
-        ProvinceDef { name: "Ньюфаундленд", owner: 4, lon: -56.00, lat: 48.60, region: 0, factories: 0, terrain: 1 }, // 883
-        ProvinceDef { name: "Северный Лабрадор и Нейн", owner: 4, lon: -62.50, lat: 56.80, region: 0, factories: 0, terrain: 1 }, // 884
+        ProvinceDef { name: "Саутгемптон и Киватин", owner: 50, lon: -91.00, lat: 63.50, region: 0, factories: 0, terrain: 1 }, // 861
+        ProvinceDef { name: "Большое Медвежье озеро", owner: 50, lon: -122.00, lat: 67.50, region: 0, factories: 0, terrain: 1 }, // 862
+        ProvinceDef { name: "Большое Невольничье озеро", owner: 50, lon: -113.38, lat: 62.62, region: 0, factories: 0, terrain: 1 }, // 863
+        ProvinceDef { name: "Атабаска и Маккензи", owner: 50, lon: -126.50, lat: 62.50, region: 0, factories: 0, terrain: 2 }, // 864
+        ProvinceDef { name: "Северный Юкон", owner: 50, lon: -137.00, lat: 66.80, region: 0, factories: 0, terrain: 2 }, // 865
+        ProvinceDef { name: "Северная Британская Колумбия", owner: 50, lon: -127.00, lat: 57.60, region: 0, factories: 0, terrain: 2 }, // 866
+        ProvinceDef { name: "Ванкувер и Южная Брит. Колумбия", owner: 50, lon: -119.50, lat: 50.60, region: 0, factories: 0, terrain: 2 }, // 867
+        ProvinceDef { name: "Северная Альберта и Эдмонтон", owner: 50, lon: -114.50, lat: 57.20, region: 0, factories: 0, terrain: 1 }, // 868
+        ProvinceDef { name: "Южная Альберта и Калгари", owner: 50, lon: -112.50, lat: 50.80, region: 0, factories: 0, terrain: 0 }, // 869
+        ProvinceDef { name: "Северный Саскачеван", owner: 50, lon: -106.50, lat: 57.20, region: 0, factories: 0, terrain: 1 }, // 870
+        ProvinceDef { name: "Южный Саскачеван и Реджайна", owner: 50, lon: -105.50, lat: 50.40, region: 0, factories: 0, terrain: 0 }, // 871
+        ProvinceDef { name: "Северная Манитоба и Черчилл", owner: 50, lon: -97.00, lat: 57.80, region: 0, factories: 0, terrain: 1 }, // 872
+        ProvinceDef { name: "Южная Манитоба и Виннипег", owner: 50, lon: -98.50, lat: 50.40, region: 0, factories: 0, terrain: 0 }, // 873
+        ProvinceDef { name: "Северо-Западное Онтарио и Кенора", owner: 50, lon: -92.00, lat: 51.40, region: 0, factories: 0, terrain: 1 }, // 874
+        ProvinceDef { name: "Залив Джеймса и Кокран", owner: 50, lon: -82.50, lat: 52.80, region: 0, factories: 0, terrain: 1 }, // 875
+        ProvinceDef { name: "Оттава и Восточное Онтарио", owner: 50, lon: -76.50, lat: 45.80, region: 0, factories: 0, terrain: 1 }, // 876
+        ProvinceDef { name: "Западное Онтарио и Виндзор", owner: 50, lon: -81.63, lat: 43.12, region: 0, factories: 0, terrain: 0 }, // 877
+        ProvinceDef { name: "Унгава и Северный Квебек", owner: 50, lon: -72.00, lat: 58.20, region: 0, factories: 0, terrain: 1 }, // 878
+        ProvinceDef { name: "Абитиби и Труа-Ривьер", owner: 50, lon: -75.50, lat: 50.40, region: 0, factories: 0, terrain: 1 }, // 879
+        ProvinceDef { name: "Гаспе и Кот-Нор", owner: 50, lon: -65.50, lat: 50.80, region: 0, factories: 0, terrain: 1 }, // 880
+        ProvinceDef { name: "Нью-Брансуик", owner: 50, lon: -66.20, lat: 46.50, region: 0, factories: 0, terrain: 1 }, // 881
+        ProvinceDef { name: "Новая Шотландия и Галифакс", owner: 50, lon: -63.40, lat: 44.80, region: 0, factories: 0, terrain: 1 }, // 882
+        ProvinceDef { name: "Ньюфаундленд", owner: 50, lon: -56.00, lat: 48.60, region: 0, factories: 0, terrain: 1 }, // 883
+        ProvinceDef { name: "Северный Лабрадор и Нейн", owner: 50, lon: -62.50, lat: 56.80, region: 0, factories: 0, terrain: 1 }, // 884
         ProvinceDef { name: "Аляска: Юкон и Фэрбанкс", owner: 7, lon: -149.50, lat: 64.80, region: 0, factories: 0, terrain: 2 }, // 885
         ProvinceDef { name: "Аляска: Барроу и Арктика", owner: 7, lon: -155.50, lat: 69.20, region: 0, factories: 0, terrain: 1 }, // 886
         ProvinceDef { name: "Аляска: Берингов берег", owner: 7, lon: -162.50, lat: 61.80, region: 0, factories: 0, terrain: 2 }, // 887
@@ -1116,7 +1130,7 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Лоха и Асуай", owner: 28, lon: -79.20, lat: -3.60, region: 1, factories: 0, terrain: 2 }, // 1033
         ProvinceDef { name: "Северный Парагвай и Альто-Парагвай", owner: 29, lon: -59.20, lat: -20.60, region: 1, factories: 0, terrain: 1 }, // 1034
         ProvinceDef { name: "Южный Парагвай и Энкарнасьон", owner: 29, lon: -56.40, lat: -26.80, region: 1, factories: 0, terrain: 1 }, // 1035
-        ProvinceDef { name: "Северный Уругвай и Сальто", owner: 30, lon: -56.40, lat: -31.40, region: 1, factories: 0, terrain: 0 }, // 1036
+        ProvinceDef { name: "Северный Уругвай и Сальто", owner: 30, lon: -56.40, lat: -31.40, region: 1, factories: 1, terrain: 0 }, // 1036
         ProvinceDef { name: "Южный Уругвай и Мальдонадо", owner: 30, lon: -54.40, lat: -33.60, region: 1, factories: 0, terrain: 0 }, // 1037
         ProvinceDef { name: "Внутренняя Гвиана (Брит.)", owner: 4, lon: -59.00, lat: 2.80, region: 1, factories: 0, terrain: 4 }, // 1038
         ProvinceDef { name: "Внутренний Суринам", owner: 13, lon: -55.80, lat: 3.20, region: 1, factories: 0, terrain: 4 }, // 1039
@@ -1161,12 +1175,12 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Мадзунга и Западный берег", owner: 3, lon: 45.60, lat: -17.60, region: 5, factories: 0, terrain: 4 }, // 1078
         ProvinceDef { name: "Фианаранцуа и Юго-Восток", owner: 3, lon: 46.80, lat: -22.80, region: 5, factories: 0, terrain: 2 }, // 1079
         ProvinceDef { name: "Тулеар и Крайний Юг", owner: 3, lon: 45.20, lat: -24.40, region: 5, factories: 0, terrain: 3 }, // 1080
-        ProvinceDef { name: "Александрия и Дельта", owner: 4, lon: 29.80, lat: 30.80, region: 4, factories: 0, terrain: 3 }, // 1081
-        ProvinceDef { name: "Западная пустыня и Сива", owner: 4, lon: 26.60, lat: 28.40, region: 4, factories: 0, terrain: 3 }, // 1082
-        ProvinceDef { name: "Синай и Суэц", owner: 4, lon: 33.40, lat: 29.60, region: 4, factories: 0, terrain: 3 }, // 1083
-        ProvinceDef { name: "Асьют и Средний Египет", owner: 4, lon: 30.60, lat: 27.00, region: 4, factories: 0, terrain: 3 }, // 1084
-        ProvinceDef { name: "Красное море (Египет)", owner: 4, lon: 33.80, lat: 25.00, region: 4, factories: 0, terrain: 3 }, // 1085
-        ProvinceDef { name: "Нубийская пустыня и Вади-Хальфа", owner: 4, lon: 31.80, lat: 21.00, region: 4, factories: 0, terrain: 3 }, // 1086
+        ProvinceDef { name: "Александрия и Дельта", owner: 54, lon: 29.80, lat: 30.80, region: 4, factories: 0, terrain: 3 }, // 1081
+        ProvinceDef { name: "Западная пустыня и Сива", owner: 54, lon: 26.60, lat: 28.40, region: 4, factories: 0, terrain: 3 }, // 1082
+        ProvinceDef { name: "Синай и Суэц", owner: 54, lon: 33.40, lat: 29.60, region: 4, factories: 0, terrain: 3 }, // 1083
+        ProvinceDef { name: "Асьют и Средний Египет", owner: 54, lon: 30.60, lat: 27.00, region: 4, factories: 0, terrain: 3 }, // 1084
+        ProvinceDef { name: "Красное море (Египет)", owner: 54, lon: 33.80, lat: 25.00, region: 4, factories: 0, terrain: 3 }, // 1085
+        ProvinceDef { name: "Нубийская пустыня и Вади-Хальфа", owner: 54, lon: 31.80, lat: 21.00, region: 4, factories: 0, terrain: 3 }, // 1086
         ProvinceDef { name: "Порт-Судан и Кассала", owner: 4, lon: 36.20, lat: 18.20, region: 4, factories: 0, terrain: 3 }, // 1087
         ProvinceDef { name: "Донгола и Баюда", owner: 4, lon: 28.80, lat: 18.40, region: 4, factories: 0, terrain: 3 }, // 1088
         ProvinceDef { name: "Эль-Обейд и Кордофан", owner: 4, lon: 29.80, lat: 13.00, region: 4, factories: 0, terrain: 3 }, // 1089
@@ -1194,23 +1208,23 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Матабелеленд и Булавайо", owner: 4, lon: 28.80, lat: -20.40, region: 4, factories: 0, terrain: 1 }, // 1111
         ProvinceDef { name: "Ньясаленд и Блантайр", owner: 4, lon: 33.80, lat: -13.40, region: 4, factories: 0, terrain: 1 }, // 1112
         ProvinceDef { name: "Калахари и Ганзи", owner: 4, lon: 22.00, lat: -21.80, region: 4, factories: 0, terrain: 3 }, // 1113
-        ProvinceDef { name: "Южный Бечуаналенд и Габороне", owner: 4, lon: 24.40, lat: -24.80, region: 4, factories: 0, terrain: 3 }, // 1114
-        ProvinceDef { name: "Намакваленд", owner: 4, lon: 19.20, lat: -30.20, region: 4, factories: 0, terrain: 3 }, // 1115
-        ProvinceDef { name: "Восточная Капская и Порт-Элизабет", owner: 4, lon: 25.40, lat: -32.20, region: 4, factories: 0, terrain: 0 }, // 1116
-        ProvinceDef { name: "Оранжевое Свободное Государство", owner: 4, lon: 26.60, lat: -28.80, region: 4, factories: 0, terrain: 0 }, // 1117
-        ProvinceDef { name: "Наталь и Дурбан", owner: 4, lon: 30.40, lat: -29.20, region: 4, factories: 0, terrain: 1 }, // 1118
-        ProvinceDef { name: "Йоханнесбург и Претория", owner: 4, lon: 28.60, lat: -25.40, region: 4, factories: 0, terrain: 0 }, // 1119
-        ProvinceDef { name: "Убанги и Экватор", owner: 12, lon: 19.60, lat: 2.20, region: 4, factories: 0, terrain: 4 }, // 1120
-        ProvinceDef { name: "Уэле и Бута", owner: 12, lon: 24.80, lat: 3.20, region: 4, factories: 0, terrain: 4 }, // 1121
-        ProvinceDef { name: "Итури и Стэнливиль", owner: 12, lon: 27.60, lat: 1.40, region: 4, factories: 0, terrain: 4 }, // 1122
-        ProvinceDef { name: "Маниема и Киву", owner: 12, lon: 27.20, lat: -2.60, region: 4, factories: 0, terrain: 4 }, // 1123
-        ProvinceDef { name: "Касаи и Лулуа", owner: 12, lon: 22.20, lat: -5.80, region: 4, factories: 0, terrain: 4 }, // 1124
-        ProvinceDef { name: "Бандунду и Кванго", owner: 12, lon: 18.20, lat: -5.20, region: 4, factories: 0, terrain: 4 }, // 1125
-        ProvinceDef { name: "Майомбе и Матади", owner: 12, lon: 14.00, lat: -5.40, region: 4, factories: 0, terrain: 4 }, // 1126
-        ProvinceDef { name: "Санкуру и Ломами", owner: 12, lon: 23.60, lat: -3.20, region: 4, factories: 0, terrain: 4 }, // 1127
-        ProvinceDef { name: "Танганьика (Конго)", owner: 12, lon: 28.20, lat: -6.20, region: 4, factories: 0, terrain: 4 }, // 1128
-        ProvinceDef { name: "Элизабетвиль и Юж. Катанга", owner: 12, lon: 26.80, lat: -10.40, region: 4, factories: 0, terrain: 4 }, // 1129
-        ProvinceDef { name: "Луалаба и Колвези", owner: 12, lon: 24.20, lat: -9.20, region: 4, factories: 0, terrain: 4 }, // 1130
+        ProvinceDef { name: "Южный Бечуаналенд и Габороне", owner: 52, lon: 24.40, lat: -24.80, region: 4, factories: 0, terrain: 3 }, // 1114
+        ProvinceDef { name: "Намакваленд", owner: 52, lon: 19.20, lat: -30.20, region: 4, factories: 0, terrain: 3 }, // 1115
+        ProvinceDef { name: "Восточная Капская и Порт-Элизабет", owner: 52, lon: 25.40, lat: -32.20, region: 4, factories: 0, terrain: 0 }, // 1116
+        ProvinceDef { name: "Оранжевое Свободное Государство", owner: 52, lon: 26.60, lat: -28.80, region: 4, factories: 0, terrain: 0 }, // 1117
+        ProvinceDef { name: "Наталь и Дурбан", owner: 52, lon: 30.40, lat: -29.20, region: 4, factories: 0, terrain: 1 }, // 1118
+        ProvinceDef { name: "Йоханнесбург и Претория", owner: 52, lon: 28.60, lat: -25.40, region: 4, factories: 0, terrain: 0 }, // 1119
+        ProvinceDef { name: "Убанги и Экватор", owner: 62, lon: 19.60, lat: 2.20, region: 4, factories: 0, terrain: 4 }, // 1120
+        ProvinceDef { name: "Уэле и Бута", owner: 62, lon: 24.80, lat: 3.20, region: 4, factories: 0, terrain: 4 }, // 1121
+        ProvinceDef { name: "Итури и Стэнливиль", owner: 62, lon: 27.60, lat: 1.40, region: 4, factories: 0, terrain: 4 }, // 1122
+        ProvinceDef { name: "Маниема и Киву", owner: 62, lon: 27.20, lat: -2.60, region: 4, factories: 0, terrain: 4 }, // 1123
+        ProvinceDef { name: "Касаи и Лулуа", owner: 62, lon: 22.20, lat: -5.80, region: 4, factories: 0, terrain: 4 }, // 1124
+        ProvinceDef { name: "Бандунду и Кванго", owner: 62, lon: 18.20, lat: -5.20, region: 4, factories: 0, terrain: 4 }, // 1125
+        ProvinceDef { name: "Майомбе и Матади", owner: 62, lon: 14.00, lat: -5.40, region: 4, factories: 0, terrain: 4 }, // 1126
+        ProvinceDef { name: "Санкуру и Ломами", owner: 62, lon: 23.60, lat: -3.20, region: 4, factories: 0, terrain: 4 }, // 1127
+        ProvinceDef { name: "Танганьика (Конго)", owner: 62, lon: 28.20, lat: -6.20, region: 4, factories: 0, terrain: 4 }, // 1128
+        ProvinceDef { name: "Элизабетвиль и Юж. Катанга", owner: 62, lon: 26.80, lat: -10.40, region: 4, factories: 0, terrain: 4 }, // 1129
+        ProvinceDef { name: "Луалаба и Колвези", owner: 62, lon: 24.20, lat: -9.20, region: 4, factories: 0, terrain: 4 }, // 1130
         ProvinceDef { name: "Адамауа и Гаруа", owner: 1, lon: 13.80, lat: 7.60, region: 4, factories: 0, terrain: 1 }, // 1131
         ProvinceDef { name: "Яунде и Восточный Камерун", owner: 1, lon: 14.40, lat: 3.80, region: 4, factories: 0, terrain: 4 }, // 1132
         ProvinceDef { name: "Руанда-Урунди", owner: 1, lon: 29.80, lat: -2.40, region: 4, factories: 0, terrain: 2 }, // 1133
@@ -1254,40 +1268,40 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Северная Сахара и Эль-Аюн", owner: 10, lon: -11.90, lat: 26.60, region: 4, factories: 0, terrain: 3 }, // 1171
         ProvinceDef { name: "Южная Сахара и Дахла", owner: 10, lon: -14.20, lat: 23.60, region: 4, factories: 0, terrain: 3 }, // 1172
         ProvinceDef { name: "Внутренняя Либерия", owner: 33, lon: -8.62, lat: 6.88, region: 4, factories: 0, terrain: 4 }, // 1173
-        ProvinceDef { name: "Юго-Запад и Олбани", owner: 4, lon: 117.20, lat: -33.60, region: 9, factories: 0, terrain: 1 }, // 1174
-        ProvinceDef { name: "Калгурли и Голдфилдс", owner: 4, lon: 122.20, lat: -30.20, region: 9, factories: 0, terrain: 3 }, // 1175
-        ProvinceDef { name: "Эсперанс и Налларбор", owner: 4, lon: 125.60, lat: -31.80, region: 9, factories: 0, terrain: 3 }, // 1176
-        ProvinceDef { name: "Карнарвон и Гаскойн", owner: 4, lon: 115.60, lat: -24.60, region: 9, factories: 0, terrain: 3 }, // 1177
-        ProvinceDef { name: "Большая Песчаная пустыня", owner: 4, lon: 123.60, lat: -22.20, region: 9, factories: 0, terrain: 3 }, // 1178
-        ProvinceDef { name: "Пустыня Гибсона", owner: 4, lon: 126.00, lat: -25.40, region: 9, factories: 0, terrain: 3 }, // 1179
-        ProvinceDef { name: "Пустыня Виктория", owner: 4, lon: 126.40, lat: -28.80, region: 9, factories: 0, terrain: 3 }, // 1180
-        ProvinceDef { name: "Западный Кимберли и Брум", owner: 4, lon: 124.20, lat: -17.60, region: 9, factories: 0, terrain: 3 }, // 1181
-        ProvinceDef { name: "Восточный Кимберли", owner: 4, lon: 127.80, lat: -16.60, region: 9, factories: 0, terrain: 3 }, // 1182
-        ProvinceDef { name: "Арнем-Ленд", owner: 4, lon: 134.80, lat: -13.20, region: 9, factories: 0, terrain: 4 }, // 1183
-        ProvinceDef { name: "Баркли и Кэтрин", owner: 4, lon: 134.20, lat: -18.80, region: 9, factories: 0, terrain: 3 }, // 1184
-        ProvinceDef { name: "Алис-Спрингс и Центр. Австралия", owner: 4, lon: 133.40, lat: -23.60, region: 9, factories: 0, terrain: 3 }, // 1185
-        ProvinceDef { name: "Озеро Эйр и Уднадатта", owner: 4, lon: 136.60, lat: -27.40, region: 9, factories: 0, terrain: 3 }, // 1186
-        ProvinceDef { name: "Седуна и Эйр", owner: 4, lon: 133.20, lat: -31.40, region: 9, factories: 0, terrain: 3 }, // 1187
-        ProvinceDef { name: "Маунт-Гамбир и Риверленд", owner: 4, lon: 139.60, lat: -33.80, region: 9, factories: 0, terrain: 0 }, // 1188
-        ProvinceDef { name: "Кейп-Йорк", owner: 4, lon: 142.80, lat: -13.60, region: 9, factories: 0, terrain: 4 }, // 1189
-        ProvinceDef { name: "Залив Карпентария и Маунт-Айза", owner: 4, lon: 140.20, lat: -20.20, region: 9, factories: 0, terrain: 3 }, // 1190
-        ProvinceDef { name: "Таунсвилл и Кэрнс", owner: 4, lon: 146.40, lat: -19.80, region: 9, factories: 0, terrain: 4 }, // 1191
-        ProvinceDef { name: "Рокхемптон и Центральный Квинсленд", owner: 4, lon: 148.20, lat: -23.60, region: 9, factories: 0, terrain: 0 }, // 1192
-        ProvinceDef { name: "Юго-Западный Квинсленд", owner: 4, lon: 142.60, lat: -26.20, region: 9, factories: 0, terrain: 3 }, // 1193
-        ProvinceDef { name: "Дарлинг и Брокен-Хилл", owner: 4, lon: 143.40, lat: -31.40, region: 9, factories: 0, terrain: 3 }, // 1194
-        ProvinceDef { name: "Ньюкасл и Северный НЮУ", owner: 4, lon: 150.60, lat: -30.20, region: 9, factories: 0, terrain: 1 }, // 1195
-        ProvinceDef { name: "Канберра и Риверина", owner: 4, lon: 148.20, lat: -34.80, region: 9, factories: 0, terrain: 0 }, // 1196
-        ProvinceDef { name: "Гиппсленд и Бендиго", owner: 4, lon: 146.60, lat: -37.20, region: 9, factories: 0, terrain: 1 }, // 1197
-        ProvinceDef { name: "Уарнамбул и Западная Виктория", owner: 4, lon: 142.40, lat: -37.40, region: 9, factories: 0, terrain: 0 }, // 1198
-        ProvinceDef { name: "Веллингтон", owner: 4, lon: 175.40, lat: -40.80, region: 10, factories: 0, terrain: 2 }, // 1199
-        ProvinceDef { name: "Хокс-Бей и Гисборн", owner: 4, lon: 177.20, lat: -38.80, region: 10, factories: 0, terrain: 2 }, // 1200
-        ProvinceDef { name: "Нельсон и Западный берег", owner: 4, lon: 171.60, lat: -42.20, region: 10, factories: 0, terrain: 2 }, // 1201
-        ProvinceDef { name: "Отаго и Данидин", owner: 4, lon: 169.40, lat: -45.40, region: 10, factories: 0, terrain: 2 }, // 1202
+        ProvinceDef { name: "Юго-Запад и Олбани", owner: 51, lon: 117.20, lat: -33.60, region: 9, factories: 0, terrain: 1 }, // 1174
+        ProvinceDef { name: "Калгурли и Голдфилдс", owner: 51, lon: 122.20, lat: -30.20, region: 9, factories: 0, terrain: 3 }, // 1175
+        ProvinceDef { name: "Эсперанс и Налларбор", owner: 51, lon: 125.60, lat: -31.80, region: 9, factories: 0, terrain: 3 }, // 1176
+        ProvinceDef { name: "Карнарвон и Гаскойн", owner: 51, lon: 115.60, lat: -24.60, region: 9, factories: 0, terrain: 3 }, // 1177
+        ProvinceDef { name: "Большая Песчаная пустыня", owner: 51, lon: 123.60, lat: -22.20, region: 9, factories: 0, terrain: 3 }, // 1178
+        ProvinceDef { name: "Пустыня Гибсона", owner: 51, lon: 126.00, lat: -25.40, region: 9, factories: 0, terrain: 3 }, // 1179
+        ProvinceDef { name: "Пустыня Виктория", owner: 51, lon: 126.40, lat: -28.80, region: 9, factories: 0, terrain: 3 }, // 1180
+        ProvinceDef { name: "Западный Кимберли и Брум", owner: 51, lon: 124.20, lat: -17.60, region: 9, factories: 0, terrain: 3 }, // 1181
+        ProvinceDef { name: "Восточный Кимберли", owner: 51, lon: 127.80, lat: -16.60, region: 9, factories: 0, terrain: 3 }, // 1182
+        ProvinceDef { name: "Арнем-Ленд", owner: 51, lon: 134.80, lat: -13.20, region: 9, factories: 0, terrain: 4 }, // 1183
+        ProvinceDef { name: "Баркли и Кэтрин", owner: 51, lon: 134.20, lat: -18.80, region: 9, factories: 0, terrain: 3 }, // 1184
+        ProvinceDef { name: "Алис-Спрингс и Центр. Австралия", owner: 51, lon: 133.40, lat: -23.60, region: 9, factories: 0, terrain: 3 }, // 1185
+        ProvinceDef { name: "Озеро Эйр и Уднадатта", owner: 51, lon: 136.60, lat: -27.40, region: 9, factories: 0, terrain: 3 }, // 1186
+        ProvinceDef { name: "Седуна и Эйр", owner: 51, lon: 133.20, lat: -31.40, region: 9, factories: 0, terrain: 3 }, // 1187
+        ProvinceDef { name: "Маунт-Гамбир и Риверленд", owner: 51, lon: 139.60, lat: -33.80, region: 9, factories: 0, terrain: 0 }, // 1188
+        ProvinceDef { name: "Кейп-Йорк", owner: 51, lon: 142.80, lat: -13.60, region: 9, factories: 0, terrain: 4 }, // 1189
+        ProvinceDef { name: "Залив Карпентария и Маунт-Айза", owner: 51, lon: 140.20, lat: -20.20, region: 9, factories: 0, terrain: 3 }, // 1190
+        ProvinceDef { name: "Таунсвилл и Кэрнс", owner: 51, lon: 146.40, lat: -19.80, region: 9, factories: 0, terrain: 4 }, // 1191
+        ProvinceDef { name: "Рокхемптон и Центральный Квинсленд", owner: 51, lon: 148.20, lat: -23.60, region: 9, factories: 0, terrain: 0 }, // 1192
+        ProvinceDef { name: "Юго-Западный Квинсленд", owner: 51, lon: 142.60, lat: -26.20, region: 9, factories: 0, terrain: 3 }, // 1193
+        ProvinceDef { name: "Дарлинг и Брокен-Хилл", owner: 51, lon: 143.40, lat: -31.40, region: 9, factories: 0, terrain: 3 }, // 1194
+        ProvinceDef { name: "Ньюкасл и Северный НЮУ", owner: 51, lon: 150.60, lat: -30.20, region: 9, factories: 0, terrain: 1 }, // 1195
+        ProvinceDef { name: "Канберра и Риверина", owner: 51, lon: 148.20, lat: -34.80, region: 9, factories: 0, terrain: 0 }, // 1196
+        ProvinceDef { name: "Гиппсленд и Бендиго", owner: 51, lon: 146.60, lat: -37.20, region: 9, factories: 0, terrain: 1 }, // 1197
+        ProvinceDef { name: "Уарнамбул и Западная Виктория", owner: 51, lon: 142.40, lat: -37.40, region: 9, factories: 0, terrain: 0 }, // 1198
+        ProvinceDef { name: "Веллингтон", owner: 53, lon: 175.40, lat: -40.80, region: 10, factories: 0, terrain: 2 }, // 1199
+        ProvinceDef { name: "Хокс-Бей и Гисборн", owner: 53, lon: 177.20, lat: -38.80, region: 10, factories: 0, terrain: 2 }, // 1200
+        ProvinceDef { name: "Нельсон и Западный берег", owner: 53, lon: 171.60, lat: -42.20, region: 10, factories: 0, terrain: 2 }, // 1201
+        ProvinceDef { name: "Отаго и Данидин", owner: 53, lon: 169.40, lat: -45.40, region: 10, factories: 0, terrain: 2 }, // 1202
         ProvinceDef { name: "Корсика", owner: 3, lon: 9.10, lat: 42.10, region: 2, factories: 0, terrain: 2 }, // 1203
         ProvinceDef { name: "Крит", owner: 39, lon: 25.00, lat: 35.20, region: 2, factories: 0, terrain: 2 }, // 1204
         ProvinceDef { name: "Кипр", owner: 5, lon: 33.20, lat: 35.10, region: 6, factories: 0, terrain: 2 }, // 1205
         ProvinceDef { name: "Ямайка", owner: 4, lon: -77.33, lat: 18.15, region: 0, factories: 0, terrain: 4 }, // 1206
-        ProvinceDef { name: "Палаван", owner: 7, lon: 118.40, lat: 9.60, region: 8, factories: 0, terrain: 4 }, // 1207
+        ProvinceDef { name: "Палаван", owner: 61, lon: 118.40, lat: 9.60, region: 8, factories: 0, terrain: 4 }, // 1207
         ProvinceDef { name: "Западные Каролины и Палау", owner: 1, lon: 138.00, lat: 9.50, region: 8, factories: 0, terrain: 4 }, // 1208
         ProvinceDef { name: "Британский Гондурас (Белиз)", owner: 4, lon: -88.73, lat: 17.22, region: 0, factories: 0, terrain: 4 }, // 1209
         ProvinceDef { name: "Сальвадор", owner: 42, lon: -88.86, lat: 13.76, region: 0, factories: 1, terrain: 4 }, // 1210

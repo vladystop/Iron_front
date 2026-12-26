@@ -1057,6 +1057,62 @@ impl TradeLaw {
     }
 }
 
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AutonomyLevel {
+    Dominion,
+    Protectorate,
+    Colony,
+    Puppet,
+}
+
+impl AutonomyLevel {
+    pub fn label(self) -> &'static str {
+        match self {
+            AutonomyLevel::Dominion => "Доминион",
+            AutonomyLevel::Protectorate => "Протекторат",
+            AutonomyLevel::Colony => "Колония",
+            AutonomyLevel::Puppet => "Марионетка",
+        }
+    }
+
+    pub fn civ_tribute_rate(self) -> f32 {
+        match self {
+            AutonomyLevel::Dominion => 0.00,
+            AutonomyLevel::Protectorate => 0.15,
+            AutonomyLevel::Colony => 0.25,
+            AutonomyLevel::Puppet => 0.35,
+        }
+    }
+
+    pub fn mil_tribute_rate(self) -> f32 {
+        match self {
+            AutonomyLevel::Dominion => 0.00,
+            AutonomyLevel::Protectorate => 0.10,
+            AutonomyLevel::Colony => 0.25,
+            AutonomyLevel::Puppet => 0.50,
+        }
+    }
+
+    pub fn lower(self) -> Option<AutonomyLevel> {
+        match self {
+            AutonomyLevel::Dominion => Some(AutonomyLevel::Protectorate),
+            AutonomyLevel::Protectorate => Some(AutonomyLevel::Colony),
+            AutonomyLevel::Colony => Some(AutonomyLevel::Puppet),
+            AutonomyLevel::Puppet => None,
+        }
+    }
+
+    pub fn raise(self) -> Option<AutonomyLevel> {
+        match self {
+            AutonomyLevel::Puppet => Some(AutonomyLevel::Colony),
+            AutonomyLevel::Colony => Some(AutonomyLevel::Protectorate),
+            AutonomyLevel::Protectorate => Some(AutonomyLevel::Dominion),
+            AutonomyLevel::Dominion => None,
+        }
+    }
+}
+
 pub fn country_leader_info(tag: &str, cname: &str) -> (&'static str, &'static str, &'static str) {
     match tag {
         "РУС" | "RUS" => ("Николай II", "Самодержавная монархия", "Бесконечная ширь"),
@@ -1081,6 +1137,20 @@ pub fn country_leader_info(tag: &str, cname: &str) -> (&'static str, &'static st
         "ШВЕ" | "SWE" => ("Густав V", "Конст. монархия", "Северный нейтралитет"),
         "НИД" | "HOL" => ("Вильгельмина", "Конст. монархия", "Ост-Индская торговля"),
         "БЕЛ" | "BEL" => ("Альберт I", "Конст. монархия", "Нейтральный барьер"),
+        "ИНД" => ("Граф Минто", "Колониал. администрация", "Жемчужина короны"),
+        "КАН" => ("Граф Грей", "Доминион", "Северный форпост"),
+        "АВС" => ("Граф Дадли", "Доминион", "Южный континент"),
+        "ЮАС" => ("Луис Бота", "Доминион", "Золото и алмазы Витватерсранда"),
+        "НЗЛ" => ("Лорд Ислингтон", "Доминион", "Далёкие острова"),
+        "ЕГИ" => ("Аббас II Хильми", "Протекторат (Хедиват)", "Страж Суэцкого канала"),
+        "ФИН" => ("Франц-Альберт Зейн", "Великое княжество", "Автономия Севера"),
+        "БУХ" => ("Сеид Абдул-Ахад-хан", "Эмират (протекторат)", "Шёлковый путь"),
+        "ХИВ" => ("Мухаммад Рахим-хан II", "Ханство (протекторат)", "Оазис Амударьи"),
+        "ИНК" => ("Антони Клобуковский", "Колониал. федерация", "Каучук и рис"),
+        "ОИД" => ("Александр Иденбург", "Колония Нидерландов", "Нефть и пряности"),
+        "КОР" => ("Император Сунджон", "Протекторат Японии", "Утренняя свежесть"),
+        "ФИЛ" => ("Уильям Кэмерон Форбс", "Островное правительство", "Форпост в Тихом океане"),
+        "КОН" => ("Теофиль Вахис", "Колониал. администрация", "Кладовая Центральной Африки"),
         _ => {
             if cname.contains("империя") || cname.contains("Империя") {
                 ("Император", "Монархия", "Имперские традиции")
@@ -1125,6 +1195,20 @@ pub fn country_brief_history(tag: &str, cname: &str) -> &'static str {
         "НИК" | "NIC" => "Просторная республика между двух озёр и океанов — давний соперник Панамы за право прокладки межокеанского канала.",
         "КОС" | "COS" => "Миролюбивая и относительно устойчивая республика перешейка с развитым экспортом кофе и бананов. Прибрежные горы служат естественной защитой.",
         "ПАН" | "PAN" => "Молодое государство, возникшее в 1903 году на стратегическом перешейке. Строительство межокеанского канала США привлекает торговлю всего мира.",
+        "ИНД" => "Жемчужина Британской короны с колоссальным населением и растущей металлургией Бихара. Огромные ресурсы Индии питают промышленность и армии всей империи.",
+        "КАН" => "Крупнейший самоуправляемый доминион Британии с богатейшими лесами, углём и сталью Онтарио. Трансконтинентальная железная дорога связала два океана.",
+        "АВС" => "Молодой британский доминион, объединивший колонии Южного континента в 1901 году. Опора империи на Тихом океане с развитыми портами и рудниками.",
+        "ЮАС" => "В 1910 году британские колонии и бывшие бурские республики объединяются в Союз под руководством Луиса Боты. Уголь и золото делают регион ключом к Южной Африке.",
+        "НЗЛ" => "Верный британский доминион на краю мира с развитым сельским хозяйством, портами Окленда и Веллингтона и готовностью поддержать метрополию.",
+        "ЕГИ" => "Формально османский хедиват, фактически управляемый британской администрацией. Контроль над Суэцким каналом превращает Египет в жизненную артерию империи.",
+        "ФИН" => "Великое княжество в составе Российской империи с широкой автономией и развитой промышленностью Гельсингфорса, прикрывающее подступы к Петрограду.",
+        "БУХ" => "Древний эмират под русским протекторатом на перекрёстке караванных и железнодорожных путей Средней Азии, граничащий с Афганистаном.",
+        "ХИВ" => "Пустынное ханство в низовьях Амударьи, сохранившее внутреннее самоуправление под протекторатом Российской империи.",
+        "ИНК" => "Французская колониальная федерация в Юго-Восточной Азии, объединившая Вьетнам, Лаос и Камбоджу. Источник каучука, олова и колониальных стрелков.",
+        "ОИД" => "Богатейшее заморское владение Нидерландов. Нефть Борнео и Суматры, а также каучук делают архипелаг главной целью тихоокеанских держав.",
+        "КОР" => "Ослабленная империя под японским протекторатом с 1905 года. Токио готовит окончательное присоединение полуострова к владениям Японской империи.",
+        "ФИЛ" => "Архипелаг под протекторатным управлением Островного правительства США с 1898 года. Стратегическая база Вашингтона в западной части Тихого океана.",
+        "КОН" => "Огромная колония Бельгии в самом сердце Африки, богатая каучуком и рудами Катанги.",
         _ => {
             if cname.contains("империя") || cname.contains("Империя") {
                 "Древняя держава вступает в 1910 год на перепутье эпох. Укрепляйте промышленность, армию и дипломатические связи, чтобы выстоять в грядущей мировой буре."
@@ -1171,6 +1255,20 @@ pub fn country_short_ru(tag: &str, cname: &str) -> String {
         "НИК" | "NIC" => "Никарагуа",
         "КОС" | "COS" => "Коста-Рика",
         "ПАН" | "PAN" => "Панама",
+        "ИНД" => "Брит. Индия",
+        "КАН" => "Канада",
+        "АВС" => "Австралия",
+        "ЮАС" => "ЮАС",
+        "НЗЛ" => "Нов. Зеландия",
+        "ЕГИ" => "Египет",
+        "ФИН" => "Финляндия",
+        "БУХ" => "Бухара",
+        "ХИВ" => "Хива",
+        "ИНК" => "Индокитай",
+        "ОИД" => "Ост-Индия",
+        "КОР" => "Корея",
+        "ФИЛ" => "Филиппины",
+        "КОН" => "Конго",
         _ => return cname.to_string(),
     }
     .to_string()
@@ -1210,6 +1308,20 @@ pub fn country_dat_ru(tag: &str, cname: &str) -> String {
         "НИК" | "NIC" => "Никарагуа".to_string(),
         "КОС" | "COS" => "Коста-Рике".to_string(),
         "ПАН" | "PAN" => "Панаме".to_string(),
+        "ИНД" => "Британской Индии".to_string(),
+        "КАН" => "Канаде".to_string(),
+        "АВС" => "Австралии".to_string(),
+        "ЮАС" => "Южно-Африканскому Союзу".to_string(),
+        "НЗЛ" => "Новой Зеландии".to_string(),
+        "ЕГИ" => "Египту".to_string(),
+        "ФИН" => "Финляндии".to_string(),
+        "БУХ" => "Бухарскому эмирату".to_string(),
+        "ХИВ" => "Хивинскому ханству".to_string(),
+        "ИНК" => "Индокитаю".to_string(),
+        "ОИД" => "Голландской Ост-Индии".to_string(),
+        "КОР" => "Корее".to_string(),
+        "ФИЛ" => "Филиппинам".to_string(),
+        "КОН" => "Бельгийскому Конго".to_string(),
         _ => format!("державе {}", cname),
     }
 }
@@ -1248,6 +1360,20 @@ pub fn country_ins_ru(tag: &str, cname: &str) -> String {
         "НИК" | "NIC" => "Никарагуа".to_string(),
         "КОС" | "COS" => "Коста-Рикой".to_string(),
         "ПАН" | "PAN" => "Панамой".to_string(),
+        "ИНД" => "Британской Индией".to_string(),
+        "КАН" => "Канадой".to_string(),
+        "АВС" => "Австралией".to_string(),
+        "ЮАС" => "Южно-Африканским Союзом".to_string(),
+        "НЗЛ" => "Новой Зеландией".to_string(),
+        "ЕГИ" => "Египтом".to_string(),
+        "ФИН" => "Финляндией".to_string(),
+        "БУХ" => "Бухарским эмиратом".to_string(),
+        "ХИВ" => "Хивинским ханством".to_string(),
+        "ИНК" => "Индокитаем".to_string(),
+        "ОИД" => "Голландской Ост-Индией".to_string(),
+        "КОР" => "Кореей".to_string(),
+        "ФИЛ" => "Филиппинами".to_string(),
+        "КОН" => "Бельгийским Конго".to_string(),
         _ => format!("державой {}", cname),
     }
 }
@@ -1286,6 +1412,20 @@ pub fn country_gen_ru(tag: &str, cname: &str) -> String {
         "НИК" | "NIC" => "Никарагуа".to_string(),
         "КОС" | "COS" => "Коста-Рики".to_string(),
         "ПАН" | "PAN" => "Панамы".to_string(),
+        "ИНД" => "Британской Индии".to_string(),
+        "КАН" => "Канады".to_string(),
+        "АВС" => "Австралии".to_string(),
+        "ЮАС" => "Южно-Африканского Союза".to_string(),
+        "НЗЛ" => "Новой Зеландии".to_string(),
+        "ЕГИ" => "Египта".to_string(),
+        "ФИН" => "Финляндии".to_string(),
+        "БУХ" => "Бухарского эмирата".to_string(),
+        "ХИВ" => "Хивинского ханства".to_string(),
+        "ИНК" => "Индокитая".to_string(),
+        "ОИД" => "Голландской Ост-Индии".to_string(),
+        "КОР" => "Кореи".to_string(),
+        "ФИЛ" => "Филиппин".to_string(),
+        "КОН" => "Бельгийского Конго".to_string(),
         _ => format!("державы {}", cname),
     }
 }
@@ -1324,14 +1464,29 @@ pub fn country_acc_ru(tag: &str, cname: &str) -> String {
         "НИК" | "NIC" => "Никарагуа".to_string(),
         "КОС" | "COS" => "Коста-Рику".to_string(),
         "ПАН" | "PAN" => "Панаму".to_string(),
+        "ИНД" => "Британскую Индию".to_string(),
+        "КАН" => "Канаду".to_string(),
+        "АВС" => "Австралию".to_string(),
+        "ЮАС" => "Южно-Африканский Союз".to_string(),
+        "НЗЛ" => "Новую Зеландию".to_string(),
+        "ЕГИ" => "Египет".to_string(),
+        "ФИН" => "Финляндию".to_string(),
+        "БУХ" => "Бухарский эмират".to_string(),
+        "ХИВ" => "Хивинское ханство".to_string(),
+        "ИНК" => "Индокитай".to_string(),
+        "ОИД" => "Голландскую Ост-Индию".to_string(),
+        "КОР" => "Корею".to_string(),
+        "ФИЛ" => "Филиппины".to_string(),
+        "КОН" => "Бельгийское Конго".to_string(),
         _ => format!("державу {}", cname),
     }
 }
 
 pub fn country_verb_suffix(tag: &str) -> &'static str {
     match tag {
-        "ЦИН" | "КИТ" | "CHI" | "АФГ" | "САЛ" | "ГОН" | "ГАИ" => "",
-        "США" | "USA" | "НИД" | "HOL" => "и",
+        "ЦИН" | "КИТ" | "CHI" | "АФГ" | "САЛ" | "ГОН" | "ГАИ" | "ЮАС" | "ЕГИ" | "ИНК" | "БУХ" | "ХИВ" => "",
+        "КОН" => "о",
+        "США" | "USA" | "НИД" | "HOL" | "ФИЛ" => "и",
         _ => "а",
     }
 }
@@ -1343,8 +1498,8 @@ pub fn country_past_verb(
     plur: &'static str,
 ) -> &'static str {
     match tag {
-        "ЦИН" | "КИТ" | "CHI" | "АФГ" | "САЛ" | "ГОН" | "ГАИ" => masc,
-        "США" | "USA" | "НИД" | "HOL" => plur,
+        "ЦИН" | "КИТ" | "CHI" | "АФГ" | "САЛ" | "ГОН" | "ГАИ" | "ЮАС" | "ЕГИ" | "ИНК" | "БУХ" | "ХИВ" | "КОН" => masc,
+        "США" | "USA" | "НИД" | "HOL" | "ФИЛ" => plur,
         _ => fem,
     }
 }
@@ -1383,6 +1538,9 @@ pub struct Country {
     pub conscription_law: ConscriptionLaw,
     pub economy_law: EconomyLaw,
     pub trade_law: TradeLaw,
+    pub overlord: Option<usize>,
+    pub autonomy: AutonomyLevel,
+    pub autonomy_pts: f32,
 }
 
 pub struct Province {
@@ -1791,18 +1949,20 @@ fn default_templates() -> Vec<DivisionTemplate> {
 fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, terrain: u8, start_used: u32) -> u32 {
     let slots = match region {
         2 | 3 => match fac {
-            7.. => 12,
-            6 => 10,
-            5 => 8,
-            4 => 7,
+            11.. => 18,
+            9..=10 => 15,
+            7..=8 => 13,
+            5..=6 => 10,
+            4 => 8,
             3 => 6,
             _ => if terrain <= 1 { 4 } else { 3 },
         },
         0 => {
             if owner == 7 && lat > 24.0 && lat < 55.0 {
                 match fac {
-                    8.. => 12,
-                    6..=7 => 10,
+                    11.. => 18,
+                    8..=10 => 14,
+                    6..=7 => 11,
                     4..=5 => 8,
                     3 => 6,
                     _ => if terrain == 3 { 3 } else { 4 },
@@ -1867,6 +2027,99 @@ fn initial_max_slots(owner: usize, lon: f32, lat: f32, region: u8, fac: u32, ter
     slots.max(start_used)
 }
 
+fn target_civ_mil_1910(cid: usize) -> (u32, u32) {
+    const TABLE: [(u32, u32); 63] = [
+            ( 42, 24), // 0,
+            ( 68, 42), // 1,
+            ( 28, 16), // 2,
+            ( 44, 22), // 3,
+            ( 66, 26), // 4,
+            ( 12,  7), // 5,
+            ( 20, 12), // 6,
+            (115, 25), // 7,
+            ( 18, 12), // 8,
+            ( 14,  6), // 9,
+            ( 11,  5), // 10,
+            (  4,  2), // 11,
+            ( 12,  5), // 12,
+            (  9,  3), // 13,
+            (  8,  4), // 14,
+            (  3,  2), // 15,
+            (  4,  2), // 16,
+            (  3,  1), // 17,
+            (  9,  3), // 18,
+            (  8,  3), // 19,
+            (  9,  3), // 20,
+            (  4,  1), // 21,
+            (  2,  1), // 22,
+            (  4,  2), // 23,
+            (  3,  1), // 24,
+            (  4,  1), // 25,
+            (  5,  2), // 26,
+            (  3,  1), // 27,
+            (  2,  1), // 28,
+            (  2,  1), // 29,
+            (  3,  1), // 30,
+            (  3,  1), // 31,
+            (  2,  1), // 32,
+            (  1,  1), // 33,
+            (  2,  0), // 34,
+            (  4,  1), // 35,
+            (  1,  0), // 36,
+            (  1,  1), // 37,
+            (  1,  1), // 38,
+            (  4,  2), // 39,
+            (  3,  2), // 40,
+            (  4,  2), // 41,
+            (  1,  0), // 42,
+            (  1,  0), // 43,
+            (  1,  0), // 44,
+            (  1,  0), // 45,
+            (  1,  0), // 46,
+            (  1,  0), // 47,
+            (  1,  0), // 48,
+            ( 14,  4), // 49,
+            ( 12,  4), // 50,
+            (  8,  3), // 51,
+            (  6,  2), // 52,
+            (  3,  1), // 53,
+            (  4,  1), // 54,
+            (  4,  1), // 55,
+            (  1,  1), // 56,
+            (  1,  0), // 57,
+            (  4,  1), // 58,
+            (  5,  2), // 59,
+            (  2,  1), // 60,
+            (  3,  1), // 61,
+            (  3,  1), // 62
+    ];
+    if cid < TABLE.len() { TABLE[cid] } else { (1, 0) }
+}
+
+fn target_divisions_1910(cid: usize) -> usize {
+    match cid {
+        0 => 44,  // РУС
+        1 => 42,  // ГЕР
+        3 => 34,  // ФРА
+        2 => 24,  // АВВ
+        4 => 18,  // БРИ (плюс доминионы и Радж!)
+        9 => 18,  // ЦИН
+        7 => 16,  // США (мирная армия 1910)
+        8 => 16,  // ЯПО
+        6 => 15,  // ИТА
+        5 => 15,  // ОСМ
+        49 => 12, // ИНД
+        10 => 8,  // ИСП
+        41 => 7,  // РУМ
+        15 | 40 | 50 => 6, // СЕР, БЛГ, КАН
+        12 | 13 | 14 | 18 | 19 | 20 | 39 => 5,
+        11 | 51 | 55 | 59 => 4,
+        16 | 17 | 23 | 26 | 35 | 52 | 54 | 58 | 60 => 3,
+        21 | 22 | 24 | 25 | 27 | 32 | 53 | 56 | 61 | 62 => 2,
+        _ => 1,
+    }
+}
+
 impl Sim {
     pub fn new() -> Self {
         let mut countries: Vec<Country> = countries_1910()
@@ -1902,21 +2155,81 @@ impl Sim {
                 conscription_law: ConscriptionLaw::Limited,
                 economy_law: EconomyLaw::Civilian,
                 trade_law: TradeLaw::ExportFocus,
+                overlord: None,
+                autonomy: AutonomyLevel::Dominion,
+                autonomy_pts: 0.0,
             })
             .collect();
+
+        // Исторические стартовые законы 1910 года
+        for (cid, (con, eco, trd)) in [
+            (0usize, (ConscriptionLaw::Limited,   EconomyLaw::Civilian, TradeLaw::LimitedExports)), // РУС
+            (1,      (ConscriptionLaw::Limited,   EconomyLaw::EarlyMob, TradeLaw::ExportFocus)),    // ГЕР
+            (2,      (ConscriptionLaw::Limited,   EconomyLaw::Civilian, TradeLaw::LimitedExports)), // АВВ
+            (3,      (ConscriptionLaw::Extensive, EconomyLaw::EarlyMob, TradeLaw::ExportFocus)),    // ФРА
+            (4,      (ConscriptionLaw::Volunteer, EconomyLaw::EarlyMob, TradeLaw::FreeTrade)),      // БРИ
+            (5,      (ConscriptionLaw::Limited,   EconomyLaw::Civilian, TradeLaw::LimitedExports)), // ОСМ
+            (6,      (ConscriptionLaw::Limited,   EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ИТА
+            (7,      (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // США
+            (8,      (ConscriptionLaw::Limited,   EconomyLaw::EarlyMob, TradeLaw::ExportFocus)),    // ЯПО
+            (9,      (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ClosedEconomy)),  // ЦИН
+            (50,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::FreeTrade)),      // КАН
+            (51,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::FreeTrade)),      // АВС
+            (52,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::FreeTrade)),      // ЮАС
+            (53,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::FreeTrade)),      // НЗЛ
+            (49,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ИНД
+            (54,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ЕГИ
+            (55,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ФИН
+            (56,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // БУХ
+            (57,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ХИВ
+            (58,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ИНК
+            (59,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ОИД
+            (60,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // КОР
+            (61,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // ФИЛ
+            (62,     (ConscriptionLaw::Volunteer, EconomyLaw::Civilian, TradeLaw::ExportFocus)),    // КОН
+        ] {
+            if cid < countries.len() {
+                countries[cid].conscription_law = con;
+                countries[cid].economy_law = eco;
+                countries[cid].trade_law = trd;
+            }
+        }
+
+        // Исторические доминионы, колонии и протектораты 1910 года (49..=62)
+        for &(sub, ov, aut, pts) in &[
+            (49usize, 4usize,  AutonomyLevel::Colony,       320.0), // Британская Индия
+            (50,      4,       AutonomyLevel::Dominion,     820.0), // Канада
+            (51,      4,       AutonomyLevel::Dominion,     800.0), // Австралия
+            (52,      4,       AutonomyLevel::Dominion,     760.0), // ЮАС
+            (53,      4,       AutonomyLevel::Dominion,     780.0), // Новая Зеландия
+            (54,      4,       AutonomyLevel::Protectorate, 440.0), // Египетский хедиват
+            (55,      0,       AutonomyLevel::Protectorate, 520.0), // Великое княжество Финляндское
+            (56,      0,       AutonomyLevel::Protectorate, 220.0), // Бухарский эмират
+            (57,      0,       AutonomyLevel::Protectorate, 180.0), // Хивинское ханство
+            (58,      3,       AutonomyLevel::Colony,       260.0), // Французский Индокитай
+            (59,      13,      AutonomyLevel::Colony,       280.0), // Голландская Ост-Индия
+            (60,      8,       AutonomyLevel::Protectorate, 120.0), // Корейская империя
+            (61,      7,       AutonomyLevel::Protectorate, 380.0), // Филиппины
+            (62,      12,      AutonomyLevel::Colony,       240.0), // Бельгийское Конго
+        ] {
+            if sub < countries.len() && ov < countries.len() {
+                countries[sub].overlord = Some(ov);
+                countries[sub].autonomy = aut;
+                countries[sub].autonomy_pts = pts;
+            }
+        }
 
         let mut provinces: Vec<Province> = provinces_1910()
             .into_iter()
             .map(|p| {
                 let total = p.factories;
-                let mil = (total * 2 / 5).max(if total >= 3 { 1 } else { 0 });
-                let civ = total.saturating_sub(mil);
                 let infra = match total {
                     0..=1 => 1,
-                    2..=4 => 2,
-                    _ => 3,
+                    2..=3 => 2,
+                    4..=6 => 3,
+                    _ => 4,
                 };
-                let airbase = if total >= 6 { 2 } else if total >= 4 { 1 } else { 0 };
+                let airbase = if total >= 8 { 2 } else if total >= 5 { 1 } else { 0 };
                 let max_slots = initial_max_slots(
                     p.owner,
                     p.lon,
@@ -1924,7 +2237,7 @@ impl Sim {
                     p.region,
                     p.factories,
                     p.terrain,
-                    civ + mil,
+                    total,
                 );
                 Province {
                     name: p.name,
@@ -1932,8 +2245,8 @@ impl Sim {
                     lon: p.lon,
                     lat: p.lat,
                     region: p.region,
-                    civ_factories: civ,
-                    mil_factories: mil,
+                    civ_factories: total,
+                    mil_factories: 0,
                     dockyards: 0,
                     airbase,
                     max_slots,
@@ -1951,6 +2264,36 @@ impl Sim {
                 }
             })
             .collect();
+
+        // Точное историческое разделение civ/mil по каждой державе (сумма совпадает с world_1910.rs)
+        for cid in 0..countries.len() {
+            let (_t_civ, t_mil) = target_civ_mil_1910(cid);
+            let mut active: Vec<usize> = provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid && p.civ_factories > 0)
+                .map(|(i, _)| i)
+                .collect();
+            active.sort_by_key(|&pid| std::cmp::Reverse(provinces[pid].civ_factories));
+            let mut mil_left = t_mil;
+            let mut idx = 0usize;
+            while mil_left > 0 && !active.is_empty() {
+                let pid = active[idx % active.len()];
+                if provinces[pid].civ_factories > 0 {
+                    // Сначала переводим до половины мощностей в крупнейших центрах, потом добиваем
+                    let total_p = provinces[pid].civ_factories + provinces[pid].mil_factories;
+                    if provinces[pid].mil_factories * 2 < total_p || idx >= active.len() * 3 {
+                        provinces[pid].civ_factories -= 1;
+                        provinces[pid].mil_factories += 1;
+                        mil_left -= 1;
+                    }
+                }
+                idx += 1;
+                if idx > active.len() * 20 {
+                    break;
+                }
+            }
+        }
 
         for (a, b) in province_links() {
             if a < provinces.len() && b < provinces.len() {
@@ -1978,11 +2321,20 @@ impl Sim {
             }
         }
 
-        let mut mil_totals = vec![0u32; countries.len()];
+        let mut raw_mil = vec![0u32; countries.len()];
         for p in &provinces {
-            mil_totals[p.owner] += p.mil_factories;
+            raw_mil[p.owner] += p.mil_factories;
         }
-        for (cid, &m) in mil_totals.iter().enumerate() {
+        let mut eff_mil = raw_mil.clone();
+        for sub in 0..countries.len() {
+            if let Some(ov) = countries[sub].overlord {
+                let paid = (raw_mil[sub] as f32 * countries[sub].autonomy.mil_tribute_rate()).round() as u32;
+                let paid_c = paid.min(raw_mil[sub]);
+                eff_mil[sub] = eff_mil[sub].saturating_sub(paid_c);
+                eff_mil[ov] += paid_c;
+            }
+        }
+        for (cid, &m) in eff_mil.iter().enumerate() {
             let p_line = if m >= 10 { 1 } else { 0 };
             let rem = m.saturating_sub(p_line);
             let r = (rem * 60 / 100).max(if rem > 0 { 1 } else { 0 });
@@ -1994,15 +2346,35 @@ impl Sim {
             countries[cid].line_planes = p_line;
         }
 
+        // Исторически сбалансированное размещение дивизий по главным городам и рубежам
         let mut divisions = Vec::new();
-        for (pid, p) in provinces.iter().enumerate() {
-            let total_fac = p.civ_factories + p.mil_factories;
-            let count = if total_fac == 0 { 0 } else { (total_fac / 3).max(1) };
-            let tpl = if p.terrain == 3 || (p.terrain == 0 && total_fac <= 2) { 1 } else { 0 };
-            let max_org = countries[p.owner].templates[tpl].max_org;
-            for _ in 0..count {
+        for cid in 0..countries.len() {
+            let desired = target_divisions_1910(cid);
+            let mut hubs: Vec<usize> = provinces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.owner == cid)
+                .map(|(i, _)| i)
+                .collect();
+            if hubs.is_empty() {
+                continue;
+            }
+            hubs.sort_by_key(|&pid| {
+                let p = &provinces[pid];
+                std::cmp::Reverse((p.civ_factories + p.mil_factories) * 10 + p.infrastructure as u32)
+            });
+            let active_hubs: Vec<usize> = hubs
+                .iter()
+                .copied()
+                .take(desired.min(hubs.len()).max(1))
+                .collect();
+            for di in 0..desired {
+                let pid = active_hubs[di % active_hubs.len()];
+                let p = &provinces[pid];
+                let tpl = if p.terrain == 3 || (di % 5 == 4) { 1 } else { 0 };
+                let max_org = countries[cid].templates[tpl].max_org;
                 divisions.push(Division {
-                    owner: p.owner,
+                    owner: cid,
                     template_idx: tpl,
                     province: pid,
                     hp: 100.0,
@@ -2126,6 +2498,16 @@ impl Sim {
         for &(g, t) in &guarantees {
             add_init_rel(g, t, 35);
         }
+        for sub in 0..countries.len() {
+            if let Some(ov) = countries[sub].overlord {
+                add_init_rel(sub, ov, 80);
+                for sib in 0..countries.len() {
+                    if sib != sub && countries[sib].overlord == Some(ov) {
+                        add_init_rel(sub, sib, 45);
+                    }
+                }
+            }
+        }
 
         Self {
             countries,
@@ -2168,37 +2550,60 @@ impl Sim {
 
         self.fleets.clear();
         for cid in 0..self.countries.len() {
-            let best_port = self
+            let mut ports: Vec<usize> = self
                 .provinces
                 .iter()
                 .enumerate()
                 .filter(|(_, p)| p.owner == cid && p.coastal)
-                .max_by_key(|(_, p)| p.used_slots() * 10 + p.infrastructure as u32)
-                .map(|(i, _)| i);
-
-            let Some(pid) = best_port else { continue; };
+                .map(|(i, _)| i)
+                .collect();
+            if ports.is_empty() {
+                continue;
+            }
+            ports.sort_by_key(|&i| {
+                let p = &self.provinces[i];
+                std::cmp::Reverse(p.used_slots() * 10 + p.infrastructure as u32)
+            });
 
             let (start_docks, dd, ca, bb) = match cid {
-                4 => (4, 16, 10, 6),       // Британия (Гранд-Флит)
-                1 => (3, 10, 6, 4),        // Германия (Флот Открытого моря)
-                7 => (3, 8, 5, 3),         // США
-                3 | 8 => (2, 7, 4, 2),     // Франция и Япония
-                0 | 6 | 2 => (2, 5, 3, 2), // Россия, Италия, Австро-Венгрия (Хорватия/Истрия)
-                5 | 10 | 11 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 39 => (1, 3, 1, 0),
+                4 => (18, 24, 14, 10),     // Британия (Гранд-Флит)
+                7 => (12, 14, 8, 5),       // США
+                1 => (10, 14, 8, 6),       // Германия (Флот Открытого моря)
+                3 => (8, 10, 6, 4),        // Франция
+                8 => (6, 10, 6, 3),        // Япония
+                0 => (5, 8, 4, 2),         // Россия
+                6 => (5, 8, 4, 2),         // Италия
+                2 => (4, 6, 3, 2),         // Австро-Венгрия
+                5 | 10 | 13 | 14 | 19 | 20 | 50 | 51 => (2, 4, 2, 0),
+                9 | 11 | 12 | 23 | 26 | 35 | 39 | 49 | 52 | 53 | 54 | 55 | 59 => (1, 2, 1, 0),
                 _ => (0, 0, 0, 0),
             };
 
+            // Распределяем верфи по нескольким крупнейшим прибрежным портам державы
             if start_docks > 0 {
-                self.provinces[pid].dockyards = start_docks;
-                let min_cap = self.provinces[pid].used_slots() + 1;
-                if self.provinces[pid].max_slots < min_cap {
-                    self.provinces[pid].max_slots = min_cap;
+                let want_ports = match start_docks {
+                    9.. => 4,
+                    5..=8 => 3,
+                    2..=4 => 2,
+                    _ => 1,
+                };
+                let use_n = want_ports.min(ports.len());
+                let base = start_docks / use_n as u32;
+                let rem = start_docks % use_n as u32;
+                for i in 0..use_n {
+                    let pid = ports[i];
+                    let add = base + if (i as u32) < rem { 1 } else { 0 };
+                    self.provinces[pid].dockyards = add;
+                    let min_cap = self.provinces[pid].used_slots() + 1;
+                    if self.provinces[pid].max_slots < min_cap {
+                        self.provinces[pid].max_slots = min_cap;
+                    }
                 }
             }
             if dd + ca + bb > 0 {
                 self.fleets.push(Fleet {
                     owner: cid,
-                    port_province: pid,
+                    port_province: ports[0],
                     destroyers: dd,
                     cruisers: ca,
                     battleships: bb,
@@ -2210,7 +2615,29 @@ impl Sim {
         self.recompute_supply();
     }
 
-    pub fn country_factories(&self, cid: usize) -> (u32, u32) {
+    pub fn is_subject_of(&self, sub: usize, overlord: usize) -> bool {
+        sub < self.countries.len() && self.countries[sub].overlord == Some(overlord)
+    }
+
+    pub fn are_same_imperial_bloc(&self, a: usize, b: usize) -> bool {
+        if a == b {
+            return true;
+        }
+        let oa = self.countries.get(a).and_then(|c| c.overlord).unwrap_or(a);
+        let ob = self.countries.get(b).and_then(|c| c.overlord).unwrap_or(b);
+        oa == ob
+    }
+
+    pub fn subjects_of(&self, overlord: usize) -> Vec<usize> {
+        self.countries
+            .iter()
+            .enumerate()
+            .filter(|&(_, c)| c.overlord == Some(overlord))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn raw_country_factories(&self, cid: usize) -> (u32, u32) {
         let mut civ_f = 0.0f32;
         let mut mil_f = 0.0f32;
         let mut raw_civ = 0u32;
@@ -2227,6 +2654,41 @@ impl Sim {
         let civ = (civ_f.round() as u32).max(if raw_civ > 0 { 1 } else { 0 });
         let mil = (mil_f.round() as u32).max(if raw_mil > 0 { 1 } else { 0 });
         (civ, mil)
+    }
+
+    pub fn factory_tribute_to_overlord(&self, sub: usize) -> (u32, u32) {
+        let Some(c) = self.countries.get(sub) else { return (0, 0); };
+        if c.overlord.is_none() {
+            return (0, 0);
+        }
+        let (rc, rm) = self.raw_country_factories(sub);
+        let pc = ((rc as f32 * c.autonomy.civ_tribute_rate()).round() as u32).min(rc);
+        let pm = ((rm as f32 * c.autonomy.mil_tribute_rate()).round() as u32).min(rm);
+        (pc, pm)
+    }
+
+    pub fn factory_tribute_received(&self, overlord: usize) -> (u32, u32) {
+        let mut sum_c = 0u32;
+        let mut sum_m = 0u32;
+        for (i, c) in self.countries.iter().enumerate() {
+            if c.overlord == Some(overlord) {
+                let (pc, pm) = self.factory_tribute_to_overlord(i);
+                sum_c += pc;
+                sum_m += pm;
+            }
+        }
+        (sum_c, sum_m)
+    }
+
+    pub fn country_factories(&self, cid: usize) -> (u32, u32) {
+        let (mut civ, mut mil) = self.raw_country_factories(cid);
+        if self.countries.get(cid).and_then(|c| c.overlord).is_some() {
+            let (pc, pm) = self.factory_tribute_to_overlord(cid);
+            civ = civ.saturating_sub(pc);
+            mil = mil.saturating_sub(pm);
+        }
+        let (rc, rm) = self.factory_tribute_received(cid);
+        (civ + rc, mil + rm)
     }
 
     pub fn country_dockyards(&self, cid: usize) -> u32 {
@@ -2819,7 +3281,7 @@ impl Sim {
             let own = self.provinces[u].owner;
             for idx in 0..self.provinces[u].neighbors.len() {
                 let v = self.provinces[u].neighbors[idx];
-                if self.provinces[v].owner == own && !self.provinces[v].supplied {
+                if self.are_same_imperial_bloc(self.provinces[v].owner, own) && !self.provinces[v].supplied {
                     self.provinces[v].supplied = true;
                     q.push(v);
                 }
@@ -2829,12 +3291,15 @@ impl Sim {
         let mut has_sea_supply = vec![false; num_c];
         for p in &self.provinces {
             if p.coastal && p.supplied {
+                let root = self.countries[p.owner].overlord.unwrap_or(p.owner);
                 has_sea_supply[p.owner] = true;
+                has_sea_supply[root] = true;
             }
         }
         let mut sea_q = Vec::new();
         for (pid, p) in self.provinces.iter_mut().enumerate() {
-            if p.coastal && !p.supplied && has_sea_supply[p.owner] {
+            let root = self.countries[p.owner].overlord.unwrap_or(p.owner);
+            if p.coastal && !p.supplied && (has_sea_supply[p.owner] || has_sea_supply[root]) {
                 p.supplied = true;
                 sea_q.push(pid);
             }
@@ -2846,7 +3311,7 @@ impl Sim {
             let own = self.provinces[u].owner;
             for idx in 0..self.provinces[u].neighbors.len() {
                 let v = self.provinces[u].neighbors[idx];
-                if self.provinces[v].owner == own && !self.provinces[v].supplied {
+                if self.are_same_imperial_bloc(self.provinces[v].owner, own) && !self.provinces[v].supplied {
                     self.provinces[v].supplied = true;
                     sea_q.push(v);
                 }
@@ -3297,6 +3762,10 @@ impl Sim {
             self.push_log("Вы уже находитесь в состоянии войны!".to_string());
             return false;
         }
+        if self.are_same_imperial_bloc(actor, target) {
+            self.push_log("Нельзя оправдать войну внутри своей империи!".to_string());
+            return false;
+        }
         if self.are_allies(actor, target) {
             self.push_log("Нельзя оправдать войну против союзника по альянсу!".to_string());
             return false;
@@ -3734,7 +4203,7 @@ impl Sim {
     fn bounce_foreign_divisions(&mut self, pid: usize, allowed_owner: usize) {
         let mut moves: Vec<(usize, Option<usize>)> = Vec::new();
         for (i, d) in self.divisions.iter().enumerate() {
-            if d.province == pid && d.owner != allowed_owner && !self.are_allies(d.owner, allowed_owner) {
+            if d.province == pid && d.owner != allowed_owner && !self.are_allies(d.owner, allowed_owner) && !self.are_same_imperial_bloc(d.owner, allowed_owner) {
                 moves.push((i, self.nearest_owned_province(d.owner, pid)));
             }
         }
@@ -4301,8 +4770,203 @@ impl Sim {
         }
     }
 
+    pub fn lower_autonomy(&mut self, overlord: usize, subject: usize) -> bool {
+        if !self.is_subject_of(subject, overlord) {
+            self.push_log("Эта страна не является вашим субъектом!".to_string());
+            return false;
+        }
+        let Some(next) = self.countries[subject].autonomy.lower() else {
+            self.push_log("Автономия уже на минимуме — можно аннексировать!".to_string());
+            return false;
+        };
+        if self.countries[overlord].pp < 60.0 {
+            self.push_log("Нужно 60 ПВ для понижения автономии субъекта!".to_string());
+            return false;
+        }
+        self.countries[overlord].pp -= 60.0;
+        self.countries[subject].autonomy = next;
+        self.countries[subject].autonomy_pts = (self.countries[subject].autonomy_pts - 250.0).max(0.0);
+        self.adjust_relation(overlord, subject, -15);
+        self.clamp_prod_lines(subject);
+        let msg = format!(
+            "{}: автономия {} понижена до статуса «{}».",
+            self.c_nom(overlord),
+            self.c_gen(subject),
+            next.label()
+        );
+        self.push_log(msg.clone());
+        self.push_diplo_notice(DiploNoticeKind::Alliance, overlord, Some(subject), "АВТОНОМИЯ ПОНИЖЕНА", msg);
+        true
+    }
+
+    pub fn annex_subject(&mut self, overlord: usize, subject: usize) -> bool {
+        if !self.is_subject_of(subject, overlord) {
+            self.push_log("Эта страна не является вашим субъектом!".to_string());
+            return false;
+        }
+        if self.countries[subject].autonomy != AutonomyLevel::Puppet {
+            self.push_log("Аннексировать можно только марионетку! Сначала понизьте автономию.".to_string());
+            return false;
+        }
+        if self.countries[overlord].pp < 150.0 {
+            self.push_log("Нужно 150 ПВ для аннексии марионетки!".to_string());
+            return false;
+        }
+        self.countries[overlord].pp -= 150.0;
+        self.integrate_country_into(overlord, subject, true);
+        let msg = format!(
+            "{} полностью интегрировал{} {}.",
+            self.c_nom(overlord),
+            self.c_sfx(overlord),
+            self.c_acc(subject)
+        );
+        self.push_log(msg.clone());
+        self.push_diplo_notice(DiploNoticeKind::Alliance, overlord, Some(subject), "ИНТЕГРАЦИЯ СУБЪЕКТА", msg);
+        true
+    }
+
+    pub fn request_autonomy_up(&mut self, subject: usize) -> bool {
+        let Some(ov) = self.countries.get(subject).and_then(|c| c.overlord) else {
+            return false;
+        };
+        if self.countries[subject].pp < 80.0 {
+            self.push_log("Нужно 80 ПВ для повышения автономии!".to_string());
+            return false;
+        }
+        self.countries[subject].pp -= 80.0;
+        self.adjust_relation(subject, ov, -10);
+        if let Some(next) = self.countries[subject].autonomy.raise() {
+            self.countries[subject].autonomy = next;
+            self.countries[subject].autonomy_pts = (self.countries[subject].autonomy_pts + 200.0).min(1000.0);
+            self.clamp_prod_lines(ov);
+            let verb_got = match self.c_sfx(subject) {
+                "о" => "добилось",
+                "и" => "добились",
+                "а" => "добилась",
+                _ => "добился",
+            };
+            let msg = format!(
+                "{} {} статуса «{}» от {}.",
+                self.c_nom(subject),
+                verb_got,
+                next.label(),
+                self.c_gen(ov)
+            );
+            self.push_log(msg.clone());
+            self.push_diplo_notice(DiploNoticeKind::Alliance, subject, Some(ov), "АВТОНОМИЯ ПОВЫШЕНА", msg);
+        } else {
+            self.countries[subject].overlord = None;
+            self.countries[subject].autonomy_pts = 0.0;
+            self.clamp_prod_lines(ov);
+            let msg = format!(
+                "{} провозгласил{} полную независимость от {}!",
+                self.c_nom(subject),
+                self.c_sfx(subject),
+                self.c_gen(ov)
+            );
+            self.push_log(msg.clone());
+            self.push_diplo_notice(DiploNoticeKind::AllianceLeave, subject, Some(ov), "НЕЗАВИСИМОСТЬ", msg);
+        }
+        true
+    }
+
+    pub fn integrate_country_into(&mut self, target: usize, absorbed: usize, add_cores: bool) {
+        if target == absorbed || target >= self.countries.len() || absorbed >= self.countries.len() {
+            return;
+        }
+        for p in &mut self.provinces {
+            if p.owner == absorbed {
+                p.owner = target;
+                if add_cores && !p.cores.contains(&target) {
+                    p.cores.push(target);
+                }
+                if p.cores.contains(&target) {
+                    p.resistance = 0.0;
+                    p.compliance = 100.0;
+                    p.garrison_fill = 1.0;
+                } else {
+                    p.resistance = p.resistance.min(18.0);
+                    p.compliance = p.compliance.max(55.0);
+                    p.garrison_fill = p.garrison_fill.max(0.75);
+                }
+            }
+        }
+        for d in &mut self.divisions {
+            if d.owner == absorbed {
+                d.owner = target;
+                d.army_id = None;
+                d.moving_to = None;
+                d.move_path.clear();
+            }
+        }
+        for f in &mut self.fleets {
+            if f.owner == absorbed {
+                f.owner = target;
+            }
+        }
+        for w in &mut self.air_wings {
+            if w.owner == absorbed {
+                w.owner = target;
+            }
+        }
+        let mp_share = if add_cores { 0.50 } else { 0.15 };
+        let mp_gain = self.countries[absorbed].manpower * mp_share;
+        let rifles = self.countries[absorbed].rifles;
+        let art = self.countries[absorbed].artillery;
+        let sup = self.countries[absorbed].support;
+        let planes = self.countries[absorbed].planes;
+        self.countries[target].manpower += mp_gain;
+        self.countries[target].rifles += rifles;
+        self.countries[target].artillery += art;
+        self.countries[target].support += sup;
+        self.countries[target].planes += planes;
+        self.countries[absorbed].manpower = 0.0;
+        self.countries[absorbed].rifles = 0.0;
+        self.countries[absorbed].artillery = 0.0;
+        self.countries[absorbed].support = 0.0;
+        self.countries[absorbed].planes = 0.0;
+        self.countries[absorbed].build_queue.clear();
+        self.countries[absorbed].train_queue.clear();
+        self.countries[absorbed].naval_queue.clear();
+        self.countries[absorbed].line_rifles = 0;
+        self.countries[absorbed].line_artillery = 0;
+        self.countries[absorbed].line_support = 0;
+        self.countries[absorbed].line_planes = 0;
+        self.countries[absorbed].overlord = None;
+        for i in 0..self.countries.len() {
+            if self.countries[i].overlord == Some(absorbed) {
+                self.countries[i].overlord = Some(target);
+            }
+        }
+        self.armies.retain(|a| a.owner != absorbed);
+        self.marshals.retain(|m| m.owner != absorbed);
+        for al in &mut self.alliances {
+            al.members.retain(|&m| m != absorbed);
+            if al.leader == absorbed && !al.members.is_empty() {
+                al.leader = al.members[0];
+            }
+        }
+        self.alliances.retain(|al| al.members.len() >= 2);
+        self.wars.retain(|&(x, y)| x != absorbed && y != absorbed);
+        self.war_scores.retain(|&(e, en, _)| e != absorbed && en != absorbed);
+        self.non_aggression.retain(|&(x, y)| x != absorbed && y != absorbed);
+        self.guarantees.retain(|&(x, y)| x != absorbed && y != absorbed);
+        self.relations.retain(|&(x, y, _)| x != absorbed && y != absorbed);
+        self.improving_relations.retain(|&(x, y)| x != absorbed && y != absorbed);
+        self.justifications.retain(|j| j.actor != absorbed && j.target != absorbed);
+        self.war_goals.retain(|&(x, y, _)| x != absorbed && y != absorbed);
+        self.war_occupations.retain(|&(_, o, c)| o != absorbed && c != absorbed);
+        self.clamp_prod_lines(target);
+        self.map_dirty = true;
+        self.recompute_supply();
+    }
+
     pub fn declare_war_paid(&mut self, a: usize, b: usize) -> bool {
         if a == b || self.is_at_war(a, b) {
+            return false;
+        }
+        if self.are_same_imperial_bloc(a, b) {
+            self.push_log("Нельзя объявить войну своему сюзерену или субъекту!".to_string());
             return false;
         }
         if self.are_allies(a, b) {
@@ -4339,6 +5003,9 @@ impl Sim {
 
     pub fn declare_war(&mut self, a: usize, b: usize) {
         if a == b || self.is_at_war(a, b) {
+            return;
+        }
+        if self.are_same_imperial_bloc(a, b) {
             return;
         }
         if self.are_allies(a, b) {
@@ -4401,6 +5068,66 @@ impl Sim {
                 );
                 self.push_log(gbody.clone());
                 self.push_diplo_notice(DiploNoticeKind::CallToWar, g, Some(a), "ГАРАНТИЯ СРАБОТАЛА", gbody);
+            }
+        }
+
+        // Автоматическое вступление сюзеренов и субъектов обеих сторон в войну
+        let mut pull_pairs: Vec<(usize, usize)> = Vec::new();
+        let side_b_ov = self.countries.get(b).and_then(|c| c.overlord);
+        let side_a_ov = self.countries.get(a).and_then(|c| c.overlord);
+        let mut side_b_bloc: Vec<usize> = self.subjects_of(b);
+        if let Some(ov_b) = side_b_ov {
+            side_b_bloc.push(ov_b);
+            for sb in self.subjects_of(ov_b) {
+                if sb != b { side_b_bloc.push(sb); }
+            }
+        }
+        let mut side_a_bloc: Vec<usize> = self.subjects_of(a);
+        if let Some(ov_a) = side_a_ov {
+            side_a_bloc.push(ov_a);
+            for sa in self.subjects_of(ov_a) {
+                if sa != a { side_a_bloc.push(sa); }
+            }
+        }
+        for sb in side_b_bloc {
+            pull_pairs.push((sb, a));
+        }
+        for sa in side_a_bloc {
+            pull_pairs.push((sa, b));
+        }
+        // Если атакуют субъект, защищающийся сюзерен также поднимает свой альянс и гарантов
+        if let Some(ov_b) = side_b_ov {
+            if let Some(i_ov) = self.country_alliance(ov_b) {
+                let ov_allies: Vec<usize> = self.alliances[i_ov]
+                    .members
+                    .iter()
+                    .copied()
+                    .filter(|&m| m != ov_b && m != a && m != b)
+                    .collect();
+                for m in ov_allies {
+                    pull_pairs.push((m, a));
+                }
+            }
+            for g in self.guarantors_of(ov_b) {
+                if g != ov_b && g != a && g != b {
+                    pull_pairs.push((g, a));
+                }
+            }
+        }
+        for (x, y) in pull_pairs {
+            if x != y && !self.are_same_imperial_bloc(x, y) && !self.are_allies(x, y) && !self.is_at_war(x, y) {
+                self.non_aggression.retain(|&p| p != (x.min(y), x.max(y)));
+                self.improving_relations.retain(|&p| p != (x, y) && p != (y, x));
+                self.set_relation(x, y, -100);
+                self.wars.push((x, y));
+                let sbody = format!(
+                    "{} вступил{} в войну на стороне империи против {}.",
+                    self.c_nom(x),
+                    self.c_sfx(x),
+                    self.c_gen(y)
+                );
+                self.push_log(sbody.clone());
+                self.push_diplo_notice(DiploNoticeKind::CallToWar, x, Some(y), "ПРИЗЫВ ИМПЕРИИ", sbody);
             }
         }
     }
@@ -5680,6 +6407,18 @@ impl Sim {
         let mut completed_logs: Vec<String> = Vec::new();
 
         for cid in 0..num_c {
+            if !self.provinces.iter().any(|p| p.owner == cid) {
+                continue;
+            }
+            if let Some(_ov) = self.countries[cid].overlord {
+                let gain = match self.countries[cid].autonomy {
+                    AutonomyLevel::Dominion => 0.35,
+                    AutonomyLevel::Protectorate => 0.25,
+                    AutonomyLevel::Colony => 0.12,
+                    AutonomyLevel::Puppet => 0.05,
+                };
+                self.countries[cid].autonomy_pts = (self.countries[cid].autonomy_pts + gain).min(1000.0);
+            }
             self.clamp_prod_lines(cid);
             let (_civ, _mil) = self.country_factories(cid);
             let docks = self.country_dockyards(cid);
@@ -6075,8 +6814,13 @@ impl Sim {
                 }
             }
         }
+        let korea_annex = pending_logs.iter().any(|l| l.contains("аннексировала Корею"));
         for l in pending_logs {
             self.push_log(l);
+        }
+        if korea_annex && self.is_subject_of(60, 8) && player != 60 {
+            self.integrate_country_into(8, 60, false);
+            self.push_log("Корейская империя присоединена к Японской империи!".to_string());
         }
         for (a, b) in pending_wars {
             self.declare_war(a, b);
@@ -6192,7 +6936,7 @@ impl Sim {
     fn run_ai(&mut self, player: usize) {
         let num_c = self.countries.len();
         for cid in 0..num_c {
-            if cid == player {
+            if cid == player || !self.provinces.iter().any(|p| p.owner == cid) {
                 continue;
             }
             let free_m = self.free_mil(cid);
@@ -6315,7 +7059,7 @@ impl Sim {
 
 
 // =====================================================================
-// СИСТЕМА СОХРАНЕНИЙ (IFS1) И НАСТРОЕК ПОД ANDROID / DESKTOP
+// СИСТЕМА СОХРАНЕНИЙ (IFS2) И НАСТРОЕК ПОД ANDROID / DESKTOP
 // (без внешних зависимостей — только стандартная библиотека Rust)
 // =====================================================================
 
@@ -6641,7 +7385,7 @@ fn read_slot_info(slot_id: &'static str, label: &'static str) -> SaveSlotInfo {
     let mut reader = BufReader::new(file);
     let mut l1 = String::new();
     let mut l2 = String::new();
-    if reader.read_line(&mut l1).is_err() || l1.trim() != "IFS1" {
+    if reader.read_line(&mut l1).is_err() || l1.trim() != "IFS2" {
         return SaveSlotInfo::empty(slot_id, label);
     }
     if reader.read_line(&mut l2).is_err() {
@@ -6983,6 +7727,22 @@ fn trd_from_u8(v: u8) -> TradeLaw {
         _ => TradeLaw::ExportFocus,
     }
 }
+fn aut_to_u8(v: AutonomyLevel) -> u8 {
+    match v {
+        AutonomyLevel::Dominion => 0,
+        AutonomyLevel::Protectorate => 1,
+        AutonomyLevel::Colony => 2,
+        AutonomyLevel::Puppet => 3,
+    }
+}
+fn aut_from_u8(v: u8) -> AutonomyLevel {
+    match v {
+        0 => AutonomyLevel::Dominion,
+        1 => AutonomyLevel::Protectorate,
+        2 => AutonomyLevel::Colony,
+        _ => AutonomyLevel::Puppet,
+    }
+}
 
 impl Sim {
     /// Обновляет только флаги `coastal`, не перезаписывая загруженные верфи и флоты.
@@ -7008,10 +7768,10 @@ impl Sim {
         let ts = ifs_now_secs();
 
         let mut s = String::with_capacity(260_000);
-        let _ = writeln!(s, "IFS1");
+        let _ = writeln!(s, "IFS2");
         let _ = writeln!(
             s,
-            "META|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "META|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             ifs_escape(tag),
             ifs_escape(cname),
             self.year,
@@ -7023,7 +7783,8 @@ impl Sim {
             self.divisions.len(),
             owner_provs,
             owner_divs,
-            ts
+            ts,
+            self.countries.len()
         );
         let _ = writeln!(
             s,
@@ -7040,7 +7801,7 @@ impl Sim {
         for (cid, c) in self.countries.iter().enumerate() {
             let _ = writeln!(
                 s,
-                "C|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                "C|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                 cid,
                 ifs_f32(c.manpower),
                 ifs_f32(c.pp),
@@ -7063,6 +7824,9 @@ impl Sim {
                 con_to_u8(c.conscription_law),
                 eco_to_u8(c.economy_law),
                 trd_to_u8(c.trade_law),
+                c.overlord.map(|o| o as i32).unwrap_or(-1),
+                aut_to_u8(c.autonomy),
+                ifs_f32(c.autonomy_pts),
             );
             for b in &c.build_queue {
                 let _ = writeln!(
@@ -7363,8 +8127,8 @@ impl Sim {
 
         let mut lines = text.lines();
         let magic = lines.next().unwrap_or("").trim();
-        if magic != "IFS1" {
-            return Err("Неподдерживаемый формат файла".to_string());
+        if magic != "IFS2" {
+            return Err("Сохранение старого формата (нужен IFS2 v1.3+)".to_string());
         }
 
         let mut sim = Sim::new();
@@ -7420,6 +8184,12 @@ impl Sim {
                             return Err(format!("Сохранение от другой версии карты ({pc} vs {num_p} пров.)"));
                         }
                     }
+                    if p.len() >= 14 {
+                        let cc = ifs_parse_usize(p[13], 0);
+                        if cc > 0 && cc != num_c {
+                            return Err(format!("Сохранение от другой версии ({cc} vs {num_c} стран)"));
+                        }
+                    }
                 }
                 "TIME" => {
                     if p.len() >= 8 {
@@ -7458,6 +8228,16 @@ impl Sim {
                             c.conscription_law = con_from_u8(ifs_parse_u8(p[20], 1));
                             c.economy_law = eco_from_u8(ifs_parse_u8(p[21], 0));
                             c.trade_law = trd_from_u8(ifs_parse_u8(p[22], 1));
+                            if p.len() >= 26 {
+                                let ov_raw = ifs_parse_i32(p[23], -1);
+                                c.overlord = if ov_raw >= 0 && (ov_raw as usize) < num_c && ov_raw as usize != cid {
+                                    Some(ov_raw as usize)
+                                } else {
+                                    None
+                                };
+                                c.autonomy = aut_from_u8(ifs_parse_u8(p[24], 0));
+                                c.autonomy_pts = ifs_parse_f32(p[25], 0.0).clamp(0.0, 1000.0);
+                            }
                         }
                     }
                 }

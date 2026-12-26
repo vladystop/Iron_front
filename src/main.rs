@@ -2276,6 +2276,224 @@ fn leader_style_for(tag: &str, country_col: [u8; 3]) -> LeaderStyle {
             st.medal_stars = 0;
             st.seed = 257;
         }
+        "ИНД" => {
+            // Граф Минто (вице-король Индии)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::Walrus;
+            st.skin = white_skin;
+            st.hair = [152.0, 148.0, 140.0];
+            st.iris = [78.0, 96.0, 114.0];
+            st.coat = [118.0, 34.0, 38.0];
+            st.collar_trim = gold;
+            st.sash = Some([48.0, 86.0, 152.0]);
+            st.receding = 0.28;
+            st.age = 0.62;
+            st.medal_stars = 3;
+            st.aiguillette = true;
+            st.seed = 263;
+        }
+        "КАН" => {
+            // Граф Грей (генерал-губернатор Канады)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = white_skin;
+            st.hair = [142.0, 134.0, 126.0];
+            st.iris = [74.0, 96.0, 116.0];
+            st.coat = navy;
+            st.collar_trim = gold;
+            st.sash = Some([178.0, 44.0, 48.0]);
+            st.receding = 0.30;
+            st.age = 0.56;
+            st.medal_stars = 2;
+            st.seed = 269;
+        }
+        "АВС" => {
+            // Граф Дадли (генерал-губернатор Австралии)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::HandlebarUp;
+            st.skin = white_skin;
+            st.hair = [78.0, 56.0, 40.0];
+            st.iris = [70.0, 92.0, 114.0];
+            st.coat = [28.0, 38.0, 60.0];
+            st.collar_trim = gold;
+            st.sash = Some([168.0, 44.0, 52.0]);
+            st.receding = 0.14;
+            st.age = 0.38;
+            st.medal_stars = 2;
+            st.seed = 271;
+        }
+        "ЮАС" => {
+            // Луис Бота (премьер-министр ЮАС)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = white_skin;
+            st.hair = [86.0, 66.0, 48.0];
+            st.iris = [68.0, 84.0, 96.0];
+            st.coat = [84.0, 82.0, 58.0];
+            st.collar_trim = [174.0, 152.0, 92.0];
+            st.sash = None;
+            st.receding = 0.24;
+            st.head_w = 0.43;
+            st.jaw_w = 0.88;
+            st.age = 0.46;
+            st.medal_stars = 1;
+            st.seed = 277;
+        }
+        "НЗЛ" => {
+            // Лорд Ислингтон (губернатор Новой Зеландии)
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = white_skin;
+            st.hair = [108.0, 84.0, 60.0];
+            st.iris = [80.0, 98.0, 112.0];
+            st.coat = black_coat;
+            st.sash = Some([48.0, 82.0, 148.0]);
+            st.receding = 0.20;
+            st.age = 0.42;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 281;
+        }
+        "ЕГИ" => {
+            // Аббас II Хильми (хедив Египта)
+            st.outfit = LeaderOutfit::Military;
+            st.headgear = LeaderHeadgear::Fez;
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = olive_skin;
+            st.hair = [38.0, 32.0, 28.0];
+            st.iris = [56.0, 40.0, 28.0];
+            st.coat = [30.0, 40.0, 62.0];
+            st.collar_trim = gold;
+            st.sash = Some([184.0, 44.0, 44.0]);
+            st.age = 0.34;
+            st.medal_stars = 2;
+            st.seed = 283;
+        }
+        "ФИН" => {
+            // Франц-Альберт Зейн (генерал-губернатор Финляндии)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::Walrus;
+            st.skin = [226.0, 190.0, 160.0];
+            st.hair = [138.0, 130.0, 116.0];
+            st.iris = [82.0, 108.0, 122.0];
+            st.coat = [48.0, 64.0, 48.0];
+            st.collar_trim = gold;
+            st.sash = Some([56.0, 118.0, 178.0]);
+            st.receding = 0.26;
+            st.age = 0.48;
+            st.medal_stars = 2;
+            st.aiguillette = true;
+            st.seed = 293;
+        }
+        "БУХ" => {
+            // Сеид Абдул-Ахад-хан (эмир Бухары)
+            st.outfit = LeaderOutfit::OmaniBisht;
+            st.headgear = LeaderHeadgear::MassarTurban;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = tanned_skin;
+            st.hair = [92.0, 86.0, 80.0];
+            st.iris = [52.0, 38.0, 26.0];
+            st.coat = [64.0, 34.0, 42.0];
+            st.collar_trim = gold;
+            st.sash = Some(gold);
+            st.age = 0.52;
+            st.medal_stars = 2;
+            st.seed = 307;
+        }
+        "ХИВ" => {
+            // Мухаммад Рахим-хан II (хан Хивы)
+            st.outfit = LeaderOutfit::AbyssinianCloak;
+            st.headgear = LeaderHeadgear::KarakulCap;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = tanned_skin;
+            st.hair = [194.0, 190.0, 182.0];
+            st.iris = [50.0, 36.0, 24.0];
+            st.coat = [34.0, 56.0, 62.0];
+            st.collar_trim = gold;
+            st.sash = Some([188.0, 152.0, 64.0]);
+            st.age = 0.66;
+            st.medal_stars = 1;
+            st.seed = 311;
+        }
+        "ИНК" => {
+            // Антони Клобуковский (генерал-губернатор Индокитая)
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::MustacheGoatee;
+            st.skin = white_skin;
+            st.hair = [98.0, 92.0, 84.0];
+            st.iris = [72.0, 88.0, 102.0];
+            st.coat = black_coat;
+            st.sash = None;
+            st.lapel_pin = Some([198.0, 42.0, 42.0]);
+            st.receding = 0.24;
+            st.age = 0.50;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 313;
+        }
+        "ОИД" => {
+            // Александр Иденбург (генерал-губернатор Ост-Индии)
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::RoyalBeard;
+            st.skin = white_skin;
+            st.hair = [118.0, 104.0, 88.0];
+            st.iris = [76.0, 98.0, 114.0];
+            st.coat = black_coat;
+            st.sash = Some([222.0, 124.0, 44.0]);
+            st.sash2 = Some([48.0, 88.0, 158.0]);
+            st.receding = 0.22;
+            st.age = 0.48;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 317;
+        }
+        "КОР" => {
+            // Император Сунджон (Корея)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::ThinMustache;
+            st.skin = east_asian;
+            st.hair = [28.0, 26.0, 26.0];
+            st.iris = [42.0, 32.0, 24.0];
+            st.coat = [24.0, 34.0, 56.0];
+            st.collar_trim = gold;
+            st.sash = Some([188.0, 48.0, 50.0]);
+            st.sash2 = Some(gold);
+            st.glasses = false;
+            st.age = 0.34;
+            st.medal_stars = 2;
+            st.seed = 331;
+        }
+        "ФИЛ" => {
+            // Уильям Кэмерон Форбс (губернатор Филиппин)
+            st.outfit = LeaderOutfit::Republican;
+            st.facial = FacialHair::None;
+            st.skin = white_skin;
+            st.hair = [72.0, 52.0, 38.0];
+            st.iris = [78.0, 96.0, 112.0];
+            st.coat = [34.0, 38.0, 48.0];
+            st.sash = None;
+            st.receding = 0.16;
+            st.age = 0.38;
+            st.ribbons = false;
+            st.medal_stars = 0;
+            st.seed = 337;
+        }
+        "КОН" => {
+            // Теофиль Вахис (генерал-губернатор Бельгийского Конго)
+            st.outfit = LeaderOutfit::Military;
+            st.facial = FacialHair::ClassicMustache;
+            st.skin = white_skin;
+            st.hair = [164.0, 160.0, 152.0];
+            st.iris = [72.0, 88.0, 104.0];
+            st.coat = [32.0, 40.0, 62.0];
+            st.collar_trim = gold;
+            st.sash = Some([216.0, 178.0, 58.0]);
+            st.sash2 = Some([178.0, 42.0, 46.0]);
+            st.receding = 0.32;
+            st.age = 0.58;
+            st.medal_stars = 2;
+            st.seed = 347;
+        }
         _ => {}
     }
 
@@ -5334,11 +5552,14 @@ impl GameState {
             .filter(|f| f.owner == sel_id)
             .map(|f| f.total_ships())
             .sum();
-        let al_name = self
-            .sim
-            .country_alliance(sel_id)
-            .map(|ia| self.sim.alliances[ia].name.clone())
-            .unwrap_or_else(|| "Нейтралитет".to_string());
+        let al_name = if let Some(ov) = self.sim.countries[sel_id].overlord {
+            format!("{} ({})", self.sim.countries[ov].tag, self.sim.countries[sel_id].autonomy.label())
+        } else {
+            self.sim
+                .country_alliance(sel_id)
+                .map(|ia| self.sim.alliances[ia].name.clone())
+                .unwrap_or_else(|| "Нейтралитет".to_string())
+        };
 
         let parchment_bg = Color::from_rgba(198, 182, 146, 248);
         let parchment_hdr = Color::from_rgba(174, 154, 114, 250);
@@ -5368,7 +5589,7 @@ impl GameState {
         ty1 += 12.0 * s;
         draw_txt(&short_name(ideology, 19), tx1, ty1, 10.6 * s, ink, font);
         ty1 += step1;
-        draw_txt("Альянс:", tx1, ty1, 9.6 * s, ink_muted, font);
+        draw_txt(if self.sim.countries[sel_id].overlord.is_some() { "Сюзерен:" } else { "Альянс:" }, tx1, ty1, 9.6 * s, ink_muted, font);
         ty1 += 12.0 * s;
         draw_txt(&short_name(&al_name, 19), tx1, ty1, 10.6 * s, ink, font);
         ty1 += step1 + 2.0 * s;
@@ -5591,7 +5812,7 @@ impl GameState {
         }
 
         draw_txt_centered(
-            "Iron Front v1.2.5 (1215)",
+            "Iron Front v1.3.0 (1215)",
             px + panel_w * 0.5,
             py + panel_h - 11.0 * s,
             10.5 * s,
@@ -7991,7 +8212,7 @@ impl GameState {
                 let dh = 400.0 * s;
                 draw_hoi4_frame(dx, dy, dw, dh, s);
 
-                let (c_tag, c_name, c_col, c_pp, c_stab, c_ws, c_con, c_eco, c_tr) = {
+                let (c_tag, c_name, c_col, c_pp, c_stab, c_ws, c_con, c_eco, c_tr, c_ov, c_aut, c_aut_pts) = {
                     let c = &self.sim.countries[self.player];
                     (
                         c.tag,
@@ -8003,8 +8224,14 @@ impl GameState {
                         c.conscription_law,
                         c.economy_law,
                         c.trade_law,
+                        c.overlord,
+                        c.autonomy,
+                        c.autonomy_pts,
                     )
                 };
+                let my_subs_cnt = self.sim.subjects_of(self.player).len();
+                let (trib_rec_c, trib_rec_m) = self.sim.factory_tribute_received(self.player);
+                let (trib_paid_c, trib_paid_m) = self.sim.factory_tribute_to_overlord(self.player);
                 let (leader_name, ideology, spirit_title) = country_leader_info(c_tag, c_name);
                 let (occ_cnt, _, _, _) = self.sim.country_occupation_stats(self.player);
                 let (cf, mf) = self.sim.country_factories(self.player);
@@ -8050,12 +8277,34 @@ impl GameState {
                 draw_rectangle(fx0, sy0, fw0, 64.0 * s, Color::from_rgba(22, 27, 23, 242));
                 draw_rectangle_lines(fx0, sy0, fw0, 64.0 * s, 1.0 * s, Color::from_rgba(88, 92, 76, 220));
                 draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 16.5 * s, 11.0 * s, Color::from_rgba(160, 215, 250, 255), font);
-                let my_al_str = self
-                    .sim
-                    .country_alliance(self.player)
-                    .map(|ia| format!("Альянс: {}", short_name(&self.sim.alliances[ia].name, 24)))
-                    .unwrap_or_else(|| format!("Нац. дух: «{}»", short_name(spirit_title, 24)));
-                draw_txt(&my_al_str, fx0 + 8.0 * s, sy0 + 33.0 * s, 10.6 * s, Color::from_rgba(245, 205, 115, 255), font);
+                if let Some(ov) = c_ov {
+                    let ov_tag = self.sim.countries[ov].tag;
+                    draw_txt(
+                        &format!("{}: {} ({:.0}) | Дань -{}/-{}", c_aut.label(), ov_tag, c_aut_pts, trib_paid_c, trib_paid_m),
+                        fx0 + 8.0 * s,
+                        sy0 + 33.0 * s,
+                        9.8 * s,
+                        Color::from_rgba(245, 205, 115, 255),
+                        font,
+                    );
+                    let up_lbl = if c_aut.raise().is_some() { "ПОВЫС. (80)" } else { "СВОБ. (80)" };
+                    if ui_button(fx0 + fw0 - 80.0 * s, sy0 + 4.0 * s, 74.0 * s, 18.0 * s, up_lbl, c_pp >= 80.0, s, tap, font) {
+                        self.sim.request_autonomy_up(self.player);
+                        ui_hit = true;
+                    }
+                } else {
+                    let base_al = self
+                        .sim
+                        .country_alliance(self.player)
+                        .map(|ia| short_name(&self.sim.alliances[ia].name, 16))
+                        .unwrap_or_else(|| format!("«{}»", short_name(spirit_title, 18)));
+                    let my_al_str = if my_subs_cnt > 0 {
+                        format!("{} | {} суб. (+{}/{})", base_al, my_subs_cnt, trib_rec_c, trib_rec_m)
+                    } else {
+                        format!("Альянс/дух: {}", base_al)
+                    };
+                    draw_txt(&short_name(&my_al_str, 40), fx0 + 8.0 * s, sy0 + 33.0 * s, 10.2 * s, Color::from_rgba(245, 205, 115, 255), font);
+                }
                 // 3 мини-капсулы ПВ | Стаб | Поддержка войны + свободное место под Д/Ф
                 draw_hoi4_pill(fx0 + 6.0 * s, sy0 + 39.5 * s, 58.0 * s, 19.5 * s, 0, &format!("{:.0}", c_pp), WHITE, s, font);
                 draw_hoi4_pill(fx0 + 68.0 * s, sy0 + 39.5 * s, 60.0 * s, 19.5 * s, 1, &format!("{:.0}%", c_stab), Color::from_rgba(165, 220, 255, 255), s, font);
@@ -8168,10 +8417,19 @@ impl GameState {
                     draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 248));
                     draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, GOLD);
 
-                    let (t_tag, t_name, t_col) = {
+                    let (t_tag, t_name, t_col, t_overlord, t_aut, t_aut_pts) = {
                         let tc = &self.sim.countries[tid];
-                        (tc.tag, tc.name, tc.color)
+                        (tc.tag, tc.name, tc.color, tc.overlord, tc.autonomy, tc.autonomy_pts)
                     };
+                    let my_overlord = self.sim.countries[self.player].overlord;
+                    let my_aut = self.sim.countries[self.player].autonomy;
+                    let my_aut_pts = self.sim.countries[self.player].autonomy_pts;
+                    let is_my_subject = t_overlord == Some(self.player);
+                    let is_my_overlord = my_overlord == Some(tid);
+                    let same_bloc = self.sim.are_same_imperial_bloc(self.player, tid);
+                    let t_subs_cnt = self.sim.subjects_of(tid).len();
+                    let (t_trib_c, t_trib_m) = self.sim.factory_tribute_to_overlord(tid);
+                    let (my_trib_c, my_trib_m) = self.sim.factory_tribute_to_overlord(self.player);
                     let (leader_name, ideology, spirit_title) = country_leader_info(t_tag, t_name);
                     let (t_civ, t_mil) = self.sim.country_factories(tid);
                     let t_divs = self.sim.divisions.iter().filter(|d| d.owner == tid).count();
@@ -8233,12 +8491,25 @@ impl GameState {
                     };
                     draw_txt(&format!("ОТН: {:+}", rel), fx0 + fw0 - 74.0 * s, fy0 + 12.5 * s, 10.5 * s, rel_col, font);
 
-                    let al_title = t_alliance
-                        .map(|ia| self.sim.alliances[ia].name.clone())
-                        .unwrap_or_else(|| "Не состоит в альянсе".to_string());
-                    draw_txt(&al_title, fx0 + 8.0 * s, fy0 + 32.0 * s, 11.8 * s, al_accent, font);
+                    let al_title = if let Some(ov) = t_overlord {
+                        format!("{} держ. {} ({})", t_aut.label(), self.sim.countries[ov].tag, short_name(self.sim.countries[ov].name, 14))
+                    } else if let Some(ia) = t_alliance {
+                        if t_subs_cnt > 0 {
+                            format!("{} | {} субъект.", self.sim.alliances[ia].name, t_subs_cnt)
+                        } else {
+                            self.sim.alliances[ia].name.clone()
+                        }
+                    } else if t_subs_cnt > 0 {
+                        format!("Метрополия ({} суб.)", t_subs_cnt)
+                    } else {
+                        "Не состоит в альянсе".to_string()
+                    };
+                    draw_txt(&short_name(&al_title, 34), fx0 + 8.0 * s, fy0 + 32.0 * s, 11.4 * s, if t_overlord.is_some() { GOLD } else { al_accent }, font);
 
                     let mut badges = Vec::new();
+                    if is_my_subject { badges.push("ВАШ СУБЪЕКТ"); }
+                    if is_my_overlord { badges.push("ВАШ СЮЗЕРЕН"); }
+                    if !is_my_subject && !is_my_overlord && same_bloc { badges.push("ОДНА ИМПЕРИЯ"); }
                     if at_war { badges.push("ВОЙНА"); }
                     if allied { badges.push("СОЮЗНИК"); }
                     if has_nap { badges.push("ПАКТ"); }
@@ -8291,7 +8562,84 @@ impl GameState {
                     let bh_d = 35.0 * s;
 
                     let r1_y = dy + 182.0 * s;
-                    if at_war {
+                    let r2_y = dy + 223.0 * s;
+                    let r3_y = dy + 264.0 * s;
+                    if is_my_subject {
+                        let can_low = t_aut.lower().is_some();
+                        let low_lbl = match t_aut.lower() {
+                            Some(nx) => format!("ПОНИЗ. -> {} (60)", short_name(nx.label(), 8)),
+                            None => "МИН. АВТОНОМИЯ".to_string(),
+                        };
+                        if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, &low_lbl, can_low && self.sim.countries[self.player].pp >= 60.0, s, tap, font) {
+                            self.sim.lower_autonomy(self.player, tid);
+                            ui_hit = true;
+                        }
+                        let can_anx = t_aut == AutonomyLevel::Puppet;
+                        let anx_lbl = if can_anx { "АННЕКСИРОВАТЬ (150)" } else { "АННЕКСИЯ (нуж. марион.)" };
+                        if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, anx_lbl, can_anx && self.sim.countries[self.player].pp >= 150.0, s, tap, font) {
+                            if self.sim.annex_subject(self.player, tid) {
+                                self.active_tab = 0;
+                                self.diplomacy_target = None;
+                            }
+                            ui_hit = true;
+                        }
+                        let imp_lbl = if improving { "СТОП УЛУЧШ. (+2/д)" } else { "УЛУЧШ. ОТНОШ. (10 ПВ)" };
+                        if ui_button(dx + 10.0 * s, r2_y, bw2, bh_d, imp_lbl, improving, s, tap, font) {
+                            self.sim.toggle_improve_relations(self.player, tid);
+                            ui_hit = true;
+                        }
+                        draw_rectangle(dx + 16.0 * s + bw2, r2_y, bw2, bh_d, Color::from_rgba(24, 30, 38, 228));
+                        draw_txt(
+                            &format!("Дань: +{}/+{} фаб. | Авт: {:.0}", t_trib_c, t_trib_m, t_aut_pts),
+                            dx + 22.0 * s + bw2,
+                            r2_y + 22.0 * s,
+                            10.6 * s,
+                            GOLD,
+                            font,
+                        );
+                        draw_rectangle(dx + 10.0 * s, r3_y, dw - 20.0 * s, 33.0 * s, Color::from_rgba(24, 32, 28, 232));
+                        draw_txt(
+                            "Субъект автоматически вступает в ваши войны и делится снабжением.",
+                            dx + 16.0 * s,
+                            r3_y + 20.0 * s,
+                            10.2 * s,
+                            Color::from_rgba(148, 228, 168, 255),
+                            font,
+                        );
+                    } else if is_my_overlord {
+                        let up_lbl = if let Some(nx) = my_aut.raise() {
+                            format!("ПОВЫС. -> {} (80)", short_name(nx.label(), 8))
+                        } else {
+                            "НЕЗАВИСИМОСТЬ (80)".to_string()
+                        };
+                        if ui_button(dx + 10.0 * s, r1_y, bw2, bh_d, &up_lbl, self.sim.countries[self.player].pp >= 80.0, s, tap, font) {
+                            self.sim.request_autonomy_up(self.player);
+                            ui_hit = true;
+                        }
+                        let imp_lbl = if improving { "СТОП УЛУЧШ. (+2/д)" } else { "УЛУЧШ. ОТНОШ. (10 ПВ)" };
+                        if ui_button(dx + 16.0 * s + bw2, r1_y, bw2, bh_d, imp_lbl, improving, s, tap, font) {
+                            self.sim.toggle_improve_relations(self.player, tid);
+                            ui_hit = true;
+                        }
+                        draw_rectangle(dx + 10.0 * s, r2_y, dw - 20.0 * s, bh_d, Color::from_rgba(24, 30, 38, 228));
+                        draw_txt(
+                            &format!("Статус: {}  |  Дань: -{}/-{} фаб.  |  Очки авт.: {:.0}/1000", my_aut.label(), my_trib_c, my_trib_m, my_aut_pts),
+                            dx + 16.0 * s,
+                            r2_y + 22.0 * s,
+                            10.6 * s,
+                            GOLD,
+                            font,
+                        );
+                        draw_rectangle(dx + 10.0 * s, r3_y, dw - 20.0 * s, 33.0 * s, Color::from_rgba(24, 30, 38, 228));
+                        draw_txt(
+                            "Сюзерен защищает вас в войне; поднимите статус выше доминиона для свободы.",
+                            dx + 16.0 * s,
+                            r3_y + 20.0 * s,
+                            10.0 * s,
+                            Color::from_rgba(160, 215, 250, 255),
+                            font,
+                        );
+                    } else if at_war {
                         if ui_button(
                             dx + 10.0 * s,
                             r1_y,
@@ -8339,7 +8687,7 @@ impl GameState {
                         }
                     }
 
-                    let r2_y = dy + 223.0 * s;
+                    if !is_my_subject && !is_my_overlord {
                     let al_btn_lbl = if allied {
                         "ВЫЙТИ ИЗ АЛЬЯНСА"
                     } else if my_alliance.is_some() && t_alliance.is_none() {
@@ -8363,7 +8711,6 @@ impl GameState {
                         ui_hit = true;
                     }
 
-                    let r3_y = dy + 264.0 * s;
                     if allied {
                         let can_call = !my_enemies.is_empty();
                         if ui_button(dx + 10.0 * s, r3_y, bw2, 33.0 * s, "ПРИЗВАТЬ В ВОЙНУ", can_call, s, tap, font) {
@@ -8418,6 +8765,8 @@ impl GameState {
                             GOLD,
                             font,
                         );
+                    }
+
                     }
 
                     draw_line(dx + 8.0 * s, dy + 306.0 * s, dx + dw - 8.0 * s, dy + 306.0 * s, 1.0 * s, DARKGRAY);
@@ -9002,7 +9351,7 @@ impl GameState {
                 let ay = btn_y - ah - 4.0 * s;
                 draw_rectangle(ax, ay, aw, ah, Color::from_rgba(16, 20, 26, 245));
                 draw_rectangle_lines(ax, ay, aw, ah, 1.3 * s, GOLD);
-                draw_txt("АЛЬЯНСЫ (БЕЛЫЕ = БЕЗ АЛЬЯНСА)", ax + 8.0 * s, ay + 16.0 * s, 11.2 * s, GOLD, font);
+                draw_txt("АЛЬЯНСЫ И ИМПЕРИИ (БЕЛЫЕ = СВОБ.)", ax + 8.0 * s, ay + 16.0 * s, 10.6 * s, GOLD, font);
 
                 let mut cy = ay + 24.0 * s;
                 if self.sim.alliances.is_empty() {

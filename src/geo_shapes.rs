@@ -1546,10 +1546,26 @@ fn build_prov_u16_grid(provinces: &[Province], w: usize, h: usize) -> Vec<u16> {
         rasterize_poly(&mut ro_grid, w, h, LAND_WATER, &MAP_VERTS[s..e], None, None);
     }
 
+    // Карты BASE_RINGS/OVERRIDES_1910 хранят базовые империи 1910 года (БРИ=4, РУС=0, ФРА=3, НИД=13, ЯПО=8, США=7, БЕЛ=12),
+    // поэтому при первичном разбиении пикселей субъекты 49..=62 сопоставляются со своим историческим блоком.
+    let base_owner_1910 = |owner: usize| -> usize {
+        match owner {
+            49..=54 => 4,  // ИНД, КАН, АВС, ЮАС, НЗЛ, ЕГИ -> БРИ
+            55..=57 => 0,  // ФИН, БУХ, ХИВ -> РУС
+            58 => 3,       // ИНК -> ФРА
+            59 => 13,      // ОИД -> НИД
+            60 => 8,       // КОР -> ЯПО
+            61 => 7,       // ФИЛ -> США
+            62 => 12,      // КОН -> БЕЛ
+            x => x,
+        }
+    };
+
     let mut max_own = 0usize;
     let mut max_reg = 0usize;
     for p in provinces {
-        if p.owner > max_own { max_own = p.owner; }
+        let bo = base_owner_1910(p.owner);
+        if bo > max_own { max_own = bo; }
         if p.region as usize > max_reg { max_reg = p.region as usize; }
     }
     let stride = max_own + 1;
@@ -1558,8 +1574,9 @@ fn build_prov_u16_grid(provinces: &[Province], w: usize, h: usize) -> Vec<u16> {
     let mut by_reg: Vec<Vec<(f32, f32, u16)>> = vec![Vec::new(); max_reg + 1];
     for (idx, p) in provinces.iter().enumerate() {
         let r = p.region as usize;
+        let bo = base_owner_1910(p.owner);
         let rec = (p.lat, p.lon, idx as u16);
-        by_reg_own[r * stride + p.owner].push(rec);
+        by_reg_own[r * stride + bo].push(rec);
         by_reg[r].push(rec);
     }
     for v in &mut by_reg_own {
@@ -2243,8 +2260,11 @@ fn build_color_lut(countries: &[Country], alliances: &[Alliance], alliances_mode
     let mut lut = vec![[238u8, 240u8, 244u8]; countries.len()];
     for (cid, c) in countries.iter().enumerate() {
         lut[cid] = if alliances_mode {
-            if let Some(al) = alliances.iter().find(|al| al.members.contains(&cid)) {
+            let eff_cid = c.overlord.unwrap_or(cid);
+            if let Some(al) = alliances.iter().find(|al| al.members.contains(&eff_cid)) {
                 countries[al.leader].color
+            } else if c.overlord.is_some() {
+                countries[eff_cid].color
             } else {
                 [238, 240, 244]
             }
