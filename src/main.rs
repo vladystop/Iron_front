@@ -776,6 +776,11 @@ struct GameState {
     bld_batch: MeshBatch3D,
     smoke_buf: Vec<(f32, f32, f32, f32, u8)>,
     placed_labels: Vec<(f32, f32, f32, f32)>,
+    // Пространственная сетка для быстрого поиска пересечений подписей городов.
+    // Индексы в ячейках ссылаются на placed_labels.
+    label_grid: Vec<Vec<usize>>,
+    label_grid_w: usize,
+    label_grid_h: usize,
     border_flags_buf: Vec<bool>,
     shown_enemy_buf: Vec<bool>,
     owner_div_buf: Vec<u32>,
@@ -3835,6 +3840,9 @@ impl GameState {
             bld_batch: MeshBatch3D::new(),
             smoke_buf: Vec::with_capacity(128),
             placed_labels: Vec::with_capacity(64),
+            label_grid: Vec::new(),
+            label_grid_w: 0,
+            label_grid_h: 0,
             border_flags_buf,
             shown_enemy_buf,
             owner_div_buf,
@@ -5332,6 +5340,24 @@ impl GameState {
             let fsz = (8.8 + (rel_z - 1.85) * 0.65).clamp(8.8, 12.2) * s;
             let w_scale = fsz * 0.10;
             self.placed_labels.clear();
+
+            // Сетка 64×64 экранных пикселя заменяет полный перебор всех
+            // ранее размещённых подписей. Буферы ячеек переиспользуются
+            // между кадрами, поэтому при обычном зуме не создаём аллокации.
+            const LABEL_CELL: f32 = 64.0;
+            let grid_w = ((sw / LABEL_CELL).ceil() as usize).max(1);
+            let grid_h = ((sh / LABEL_CELL).ceil() as usize).max(1);
+            let grid_len = grid_w * grid_h;
+            if self.label_grid.len() != grid_len {
+                self.label_grid = (0..grid_len).map(|_| Vec::with_capacity(8)).collect();
+            } else {
+                for cell in &mut self.label_grid {
+                    cell.clear();
+                }
+            }
+            self.label_grid_w = grid_w;
+            self.label_grid_h = grid_h;
+
             for (pid, p) in self.sim.provinces.iter().enumerate() {
                 let fac = p.civ_factories + p.mil_factories;
                 if fac < min_fac {
@@ -5357,13 +5383,41 @@ impl GameState {
                     let y_off = if self.started && self.prov_stacks[pid].is_some() { -18.0 * s } else { -8.0 * s };
                     let lx = pos.x - lw * 0.5;
                     let ly = pos.y + y_off - lh;
-                    let overlaps = self.placed_labels.iter().any(|&(ax, ay, aw, ah)| {
-                        lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay
-                    });
+                    let cell_x0 = ((lx / LABEL_CELL).floor() as isize)
+                        .clamp(0, self.label_grid_w as isize - 1) as usize;
+                    let cell_y0 = ((ly / LABEL_CELL).floor() as isize)
+                        .clamp(0, self.label_grid_h as isize - 1) as usize;
+                    let cell_x1 = (((lx + lw) / LABEL_CELL).floor() as isize)
+                        .clamp(0, self.label_grid_w as isize - 1) as usize;
+                    let cell_y1 = (((ly + lh) / LABEL_CELL).floor() as isize)
+                        .clamp(0, self.label_grid_h as isize - 1) as usize;
+
+                    // Любое пересечение прямоугольников обязательно попадёт
+                    // хотя бы в одну общую ячейку сетки.
+                    let mut overlaps = false;
+                    'label_cells: for cy in cell_y0..=cell_y1 {
+                        for cx in cell_x0..=cell_x1 {
+                            let cell_idx = cy * self.label_grid_w + cx;
+                            for &placed_idx in &self.label_grid[cell_idx] {
+                                let (ax, ay, aw, ah) = self.placed_labels[placed_idx];
+                                if lx < ax + aw && lx + lw > ax && ly < ay + ah && ly + lh > ay {
+                                    overlaps = true;
+                                    break 'label_cells;
+                                }
+                            }
+                        }
+                    }
                     if overlaps {
                         continue;
                     }
+                    let placed_idx = self.placed_labels.len();
                     self.placed_labels.push((lx, ly, lw, lh));
+                    for cy in cell_y0..=cell_y1 {
+                        for cx in cell_x0..=cell_x1 {
+                            let cell_idx = cy * self.label_grid_w + cx;
+                            self.label_grid[cell_idx].push(placed_idx);
+                        }
+                    }
                     draw_circle(pos.x, pos.y + y_off + 2.0 * s, if fac >= 6 { 2.8 * s } else { 2.1 * s }, Color::from_rgba(238, 224, 178, 235));
                     if draw_shadow {
                         draw_txt(lbl, lx + 4.5 * s, ly + lh - 2.2 * s, fsz, Color::from_rgba(16, 18, 16, 220), font);
