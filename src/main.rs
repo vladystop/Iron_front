@@ -1,8 +1,10 @@
 mod geo_shapes;
+mod research;
 mod sim;
 mod world_1910;
 
 use crate::geo_shapes::*;
+use crate::research::*;
 use crate::sim::*;
 use macroquad::prelude::*;
 use std::collections::HashMap;
@@ -731,7 +733,7 @@ struct GameState {
     selected_army: Option<u32>,
     selected_marshal: Option<u32>,
     frontline_mode: bool,
-    active_tab: u8, // 0 = нет, 1 = Стройка, 2 = Заводы, 3 = Армия, 4 = Флот и Авиация
+    active_tab: u8, // 0 = нет, 1 = Стройка, 2 = Заводы, 3 = Армия, 4 = Флот и Авиация, 5 = Страна, 6 = Дипломатия, 7 = Наука
     build_brush: Option<BuildKind>,
     queue_scroll: usize,
     selected_tpl: usize,
@@ -742,6 +744,8 @@ struct GameState {
     nav_air_mode: u8, // 0 = Обзор, 1 = Конструктор кораблей, 2 = Конструктор самолётов
     selected_ship_tpl: usize,
     selected_air_tpl: usize,
+    research_branch: TechBranch,
+    research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
     show_alliances_drawer: bool,
@@ -3802,6 +3806,8 @@ impl GameState {
             nav_air_mode: 0,
             selected_ship_tpl: 0,
             selected_air_tpl: 0,
+            research_branch: TechBranch::Infantry,
+            research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
             show_alliances_drawer: false,
@@ -4029,6 +4035,11 @@ impl GameState {
         }
         if self.started && (self.active_tab == 5 || self.active_tab == 6 || self.sim.peace_conf.is_some()) {
             if p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
+        }
+        if self.started && self.active_tab == 7 && self.sim.peace_conf.is_none() {
+            if p.x <= 486.0 * s && p.y >= 64.0 * s && p.y <= 460.0 * s {
                 return true;
             }
         }
@@ -6344,6 +6355,7 @@ impl GameState {
         let (civ_f, mil_f) = self.sim.country_factories(self.player);
         let docks_f = self.sim.country_dockyards(self.player);
         let free_mil_top = self.sim.free_mil(self.player);
+        let free_res_top = self.sim.countries[self.player].research.free_slots();
         let total_div = self.sim.divisions.iter().filter(|d| d.owner == self.player).count();
         let total_ships: u32 = self
             .sim
@@ -6473,7 +6485,7 @@ impl GameState {
                 }
             }
 
-            // 2-й ряд HoI4: металлические кнопки-вкладки с иконками (СТРОЙКА | ЗАВОДЫ | АРМИЯ | ФЛОТ/АВИА)
+            // 2-й ряд HoI4: металлические кнопки-вкладки с иконками (СТРОЙ | ЗАВОДЫ | АРМИЯ | ВМФ/ВВС | НАУКА | МЕНЮ)
             let tb_y = 32.0 * s;
             let tb_h = 26.0 * s;
             let draw_hoi4_tab = |x: f32, w: f32, label: &str, active: bool, icon_id: u8| -> bool {
@@ -6489,16 +6501,17 @@ impl GameState {
                 draw_rectangle(x, tb_y, w, 2.0 * s, if active { GOLD } else { Color::from_rgba(72, 80, 94, 255) });
                 draw_rectangle_lines(x, tb_y, w, tb_h, 1.1 * s, if active { GOLD } else { Color::from_rgba(88, 96, 110, 240) });
                 match icon_id {
-                    1 => draw_build_icon(BuildKind::CivFactory, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
-                    2 => draw_equip_icon(0, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
-                    3 => draw_bat_icon(BattalionKind::Infantry, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
-                    _ => draw_topbar_icon(5, x + 13.0 * s, tb_y + tb_h * 0.5, 15.0 * s),
+                    1 => draw_build_icon(BuildKind::CivFactory, x + 12.0 * s, tb_y + tb_h * 0.5, 14.0 * s),
+                    2 => draw_equip_icon(0, x + 12.0 * s, tb_y + tb_h * 0.5, 14.0 * s),
+                    3 => draw_bat_icon(BattalionKind::Infantry, x + 12.0 * s, tb_y + tb_h * 0.5, 14.0 * s),
+                    7 => draw_flask_icon(x + 12.0 * s, tb_y + tb_h * 0.5, 14.0 * s, Color::from_rgba(110, 238, 186, 255)),
+                    _ => draw_topbar_icon(5, x + 12.0 * s, tb_y + tb_h * 0.5, 14.0 * s),
                 }
-                draw_txt(label, x + 25.0 * s, tb_y + 17.5 * s, 11.6 * s, WHITE, font);
+                draw_txt(label, x + 22.0 * s, tb_y + 17.5 * s, 10.6 * s, WHITE, font);
                 clicked
             };
 
-            if draw_hoi4_tab(74.0 * s, 96.0 * s, "СТРОЙКА", self.active_tab == 1, 1) {
+            if draw_hoi4_tab(74.0 * s, 76.0 * s, "СТРОЙ.", self.active_tab == 1, 1) {
                 if self.active_tab == 1 && self.sim.peace_conf.is_none() {
                     self.active_tab = 0;
                     self.build_brush = None;
@@ -6512,32 +6525,46 @@ impl GameState {
                 ui_hit = true;
             }
             let prod_lbl = if free_mil_top > 0 {
-                format!("ЗАВОДЫ +{}", free_mil_top)
+                format!("ЗАВ.+{}", free_mil_top)
             } else {
                 "ЗАВОДЫ".to_string()
             };
-            if draw_hoi4_tab(174.0 * s, 108.0 * s, &prod_lbl, self.active_tab == 2, 2) {
+            if draw_hoi4_tab(154.0 * s, 88.0 * s, &prod_lbl, self.active_tab == 2, 2) {
                 self.active_tab = if self.active_tab == 2 { 0 } else { 2 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
             }
-            if draw_hoi4_tab(286.0 * s, 94.0 * s, "АРМИЯ", self.active_tab == 3, 3) {
+            if draw_hoi4_tab(246.0 * s, 74.0 * s, "АРМИЯ", self.active_tab == 3, 3) {
                 self.active_tab = if self.active_tab == 3 { 0 } else { 3 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
             }
-            if draw_hoi4_tab(384.0 * s, 118.0 * s, "ФЛОТ / АВИА", self.active_tab == 4, 4) {
+            if draw_hoi4_tab(324.0 * s, 88.0 * s, "ВМФ/ВВС", self.active_tab == 4, 4) {
                 self.active_tab = if self.active_tab == 4 { 0 } else { 4 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
             }
-            // Кнопка «МЕНЮ» (x = 506..572 — чётко до блока часов sw - 262 даже при ширине 840)
-            if 572.0 * s <= right_guard + 6.0 * s {
-                let mx = 506.0 * s;
-                let mw = 66.0 * s;
+            let res_lbl = if free_res_top > 0 {
+                format!("НАУКА {}", free_res_top)
+            } else {
+                "НАУКА".to_string()
+            };
+            if draw_hoi4_tab(416.0 * s, 88.0 * s, &res_lbl, self.active_tab == 7, 7) {
+                self.active_tab = if self.active_tab == 7 { 0 } else { 7 };
+                self.build_brush = None;
+                self.rebase_wing_idx = None;
+                self.editing_tpl = false;
+                ui_hit = true;
+            }
+            if free_res_top > 0 {
+                draw_circle(497.0 * s, tb_y + 6.0 * s, 3.6 * s, Color::from_rgba(92, 232, 132, 255));
+            }
+            if 570.0 * s <= right_guard + 6.0 * s {
+                let mx = 508.0 * s;
+                let mw = 62.0 * s;
                 let clicked = tap
                     .map(|p| p.x >= mx && p.x <= mx + mw && p.y >= tb_y && p.y <= tb_y + tb_h)
                     .unwrap_or(false);
@@ -6546,9 +6573,9 @@ impl GameState {
                 draw_rectangle_lines(mx, tb_y, mw, tb_h, 1.1 * s, Color::from_rgba(128, 118, 86, 240));
                 for li in 0..3 {
                     let ly = tb_y + (8.0 + li as f32 * 5.0) * s;
-                    draw_line(mx + 6.0 * s, ly, mx + 15.0 * s, ly, 1.4 * s, GOLD);
+                    draw_line(mx + 6.0 * s, ly, mx + 14.0 * s, ly, 1.4 * s, GOLD);
                 }
-                draw_txt("МЕНЮ", mx + 20.0 * s, tb_y + 17.5 * s, 10.8 * s, WHITE, font);
+                draw_txt("МЕНЮ", mx + 18.0 * s, tb_y + 17.5 * s, 10.4 * s, WHITE, font);
                 if clicked {
                     self.menu_modal = MenuModal::PauseMenu;
                     self.modal_return_to_pause = false;
@@ -6906,6 +6933,51 @@ impl GameState {
                     } else {
                         self.selected_marshal = None;
                     }
+                }
+            }
+
+            // ===== ВКЛАДКА 7: НАУКА И ИССЛЕДОВАНИЯ =====
+            if self.active_tab == 7 && self.sim.peace_conf.is_none() {
+                let action = draw_research_panel(
+                    &self.sim.countries[self.player].research,
+                    self.sim.year,
+                    self.research_branch,
+                    self.research_selected,
+                    s,
+                    tap,
+                    font,
+                );
+                if tap
+                    .map(|p| p.x >= 10.0 * s && p.x <= 482.0 * s && p.y >= 66.0 * s && p.y <= 454.0 * s)
+                    .unwrap_or(false)
+                {
+                    ui_hit = true;
+                }
+                match action {
+                    ResearchUiAction::Close => {
+                        self.active_tab = 0;
+                        ui_hit = true;
+                    }
+                    ResearchUiAction::SelectBranch(b) => {
+                        self.research_branch = b;
+                        self.research_selected = first_tech_in_branch(b);
+                        ui_hit = true;
+                    }
+                    ResearchUiAction::SelectTech(tid) => {
+                        self.research_selected = Some(tid);
+                        self.research_branch = tech_def(tid).branch;
+                        ui_hit = true;
+                    }
+                    ResearchUiAction::Start(tid) => {
+                        self.sim.start_research(self.player, tid);
+                        self.research_selected = Some(tid);
+                        ui_hit = true;
+                    }
+                    ResearchUiAction::Cancel(tid) => {
+                        self.sim.cancel_research(self.player, tid);
+                        ui_hit = true;
+                    }
+                    ResearchUiAction::None => {}
                 }
             }
 

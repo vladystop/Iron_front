@@ -1,4 +1,5 @@
 use crate::geo_shapes::compute_coastal_provinces;
+use crate::research::*;
 use crate::world_1910::*;
 
 pub const MAX_BUILD_QUEUE: usize = 64;
@@ -1541,6 +1542,7 @@ pub struct Country {
     pub overlord: Option<usize>,
     pub autonomy: AutonomyLevel,
     pub autonomy_pts: f32,
+    pub research: ResearchState,
 }
 
 pub struct Province {
@@ -2124,7 +2126,8 @@ impl Sim {
     pub fn new() -> Self {
         let mut countries: Vec<Country> = countries_1910()
             .into_iter()
-            .map(|c| Country {
+            .enumerate()
+            .map(|(cid, c)| Country {
                 tag: c.tag,
                 name: c.name,
                 color: c.color,
@@ -2158,6 +2161,7 @@ impl Sim {
                 overlord: None,
                 autonomy: AutonomyLevel::Dominion,
                 autonomy_pts: 0.0,
+                research: ResearchState::init_for_country(cid),
             })
             .collect();
 
@@ -2910,12 +2914,41 @@ impl Sim {
         self.provinces[pid].infrastructure as u32 * 15
     }
 
+    pub fn start_research(&mut self, cid: usize, tid: TechId) -> bool {
+        let ok = self.countries[cid].research.start(tid, self.year);
+        if ok {
+            let d = tech_def(tid);
+            self.push_log(format!("Исследование: {} ({})", d.name, d.year));
+        }
+        ok
+    }
+
+    pub fn cancel_research(&mut self, cid: usize, tid: TechId) -> bool {
+        self.countries[cid].research.cancel(tid)
+    }
+
+    #[allow(dead_code)]
+    pub fn grant_research_slot(&mut self, cid: usize) -> bool {
+        let ok = self.countries[cid].research.grant_slot();
+        if ok {
+            let n = self.countries[cid].research.max_slots;
+            self.push_log(format!("Открыта новая ячейка исследований ({}/5)!", n));
+        }
+        ok
+    }
+
+    #[allow(dead_code)]
+    pub fn add_research_bonus(&mut self, cid: usize, bonus: ResearchBonus) {
+        self.countries[cid].research.add_bonus(bonus);
+    }
+
     pub fn daily_build_rate(&self, province: usize, used_civ: u32) -> f32 {
         let owner = self.provinces[province].owner;
         let infra_bonus = 1.0 + self.provinces[province].infrastructure as f32 * 0.15;
         let eco_m = self.countries[owner].economy_law.build_speed_mult();
         let tr_m = self.countries[owner].trade_law.prod_mult();
-        used_civ as f32 * 5.0 * infra_bonus * eco_m * tr_m
+        let tech_m = self.countries[owner].research.build_speed_mult();
+        used_civ as f32 * 5.0 * infra_bonus * eco_m * tr_m * tech_m
     }
 
     pub fn estimate_build_days(&self, order: &BuildOrder, used_civ: u32) -> Option<u32> {
@@ -3439,11 +3472,13 @@ impl Sim {
 
     pub fn country_naval_supremacy(&self, cid: usize) -> f32 {
         let tpls = &self.countries[cid].ship_templates;
+        let nav_m = self.countries[cid].research.naval_power_mult();
         self.fleets
             .iter()
             .filter(|f| f.owner == cid && f.patrol_active)
             .map(|f| f.naval_power_with(tpls))
-            .sum()
+            .sum::<f32>()
+            * nav_m
     }
 
     pub fn create_air_template(&mut self, cid: usize, frame: AirframeKind) -> Option<usize> {
@@ -3567,6 +3602,10 @@ impl Sim {
     pub fn air_support_for_province(&self, owner: usize, pid: usize) -> (f32, f32) {
         let mut cas = 0.0f32;
         let mut sup = 0.0f32;
+        let (air_a_m, air_g_m) = {
+            let r = &self.countries[owner].research;
+            (r.air_attack_mult(), r.air_ground_attack_mult())
+        };
         let tpls = &self.countries[owner].air_templates;
         for w in &self.air_wings {
             if w.owner != owner || w.mission == AirMission::Standby {
@@ -3590,7 +3629,7 @@ impl Sim {
                 }
             }
         }
-        (cas.min(0.50), sup.min(0.36))
+        ((cas * air_g_m).min(0.65), (sup * air_a_m).min(0.48))
     }
 
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
@@ -3842,8 +3881,9 @@ impl Sim {
             .map(|p| (p.used_slots().max(1) as f32) * p.effective_manpower_mult())
             .sum();
         let mp_m = self.countries[cid].conscription_law.manpower_mult();
+        let med_m = self.countries[cid].research.manpower_growth_mult();
         // Исправлено: было 0.16 (~+1.5M за 1.5 мес. у АВВ); теперь реалистичные ~12K–23K/мес
-        eff_mp_base * 0.005 * mp_m
+        eff_mp_base * 0.005 * mp_m * med_m
     }
 
     pub fn push_diplo_notice(
@@ -6179,13 +6219,17 @@ impl Sim {
                     let att_owner = self.divisions[i].owner;
                     let def_owner = self.divisions[def_id].owner;
 
-                    let (att_soft, att_brk, att_sup_save, att_hp_save) = {
-                        let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
-                        (t.soft_attack, t.breakthrough, t.supply_save, t.hp_save)
+                    let (att_soft, att_brk, att_sup_save, att_hp_save, att_tm_atk, att_tm_brk, att_loss_m) = {
+                        let c = &self.countries[att_owner];
+                        let t = &c.templates[self.divisions[i].template_idx];
+                        let (atk_m, _def_m, brk_m, sup_b, loss_m) = c.research.div_combat_mults(t);
+                        (t.soft_attack, t.breakthrough, (t.supply_save + sup_b).min(0.85), t.hp_save, atk_m, brk_m, loss_m)
                     };
-                    let (def_soft, def_def, def_sup_save, def_hp_save) = {
-                        let t = &self.countries[def_owner].templates[self.divisions[def_id].template_idx];
-                        (t.soft_attack, t.defense, t.supply_save, t.hp_save)
+                    let (def_soft, def_def, def_sup_save, def_hp_save, def_tm_atk, def_tm_def, def_loss_m) = {
+                        let c = &self.countries[def_owner];
+                        let t = &c.templates[self.divisions[def_id].template_idx];
+                        let (atk_m, def_m, _brk_m, sup_b, loss_m) = c.research.div_combat_mults(t);
+                        (t.soft_attack, t.defense, (t.supply_save + sup_b).min(0.85), t.hp_save, atk_m, def_m, loss_m)
                     };
 
                     let entrench_mult = 1.0 + self.divisions[def_id].entrench * 0.05;
@@ -6205,12 +6249,12 @@ impl Sim {
                     let (att_cmd_a, _) = self.commander_combat_bonus(self.divisions[i].army_id);
                     let (_, def_cmd_d) = self.commander_combat_bonus(self.divisions[def_id].army_id);
 
-                    let att_eff = (att_soft * 0.7 + att_brk * 0.3)
+                    let att_eff = (att_soft * att_tm_atk * 0.7 + att_brk * att_tm_brk * 0.3)
                         * (self.divisions[i].hp / 100.0)
                         * att_sup_mult
                         * att_overwidth_pen
                         * (1.0 + att_cas + att_air + att_cmd_a);
-                    let def_eff = (def_soft * 0.55 + def_def * 0.45)
+                    let def_eff = (def_soft * def_tm_atk * 0.55 + def_def * def_tm_def * 0.45)
                         * terrain_mult
                         * fort_mult
                         * entrench_mult
@@ -6219,8 +6263,8 @@ impl Sim {
                         * def_overwidth_pen
                         * (1.0 + def_cas + def_air + def_cmd_d);
 
-                    let dmg_to_def = (att_eff / 16.0).clamp(0.8, 7.2) * (1.0 - def_hp_save);
-                    let dmg_to_att = (def_eff / 22.0).clamp(0.4, 5.2) * (1.0 - att_hp_save);
+                    let dmg_to_def = (att_eff / 16.0).clamp(0.8, 7.2) * (1.0 - def_hp_save) * def_loss_m;
+                    let dmg_to_att = (def_eff / 22.0).clamp(0.4, 5.2) * (1.0 - att_hp_save) * att_loss_m;
                     if self.divisions[i].org > 10.0 {
                         let ratio = att_eff / def_eff.max(1.0);
                         let adv = (ratio * 2.2).clamp(0.5, 4.2);
@@ -6438,21 +6482,23 @@ impl Sim {
                     c.war_support = (c.war_support - 0.01).max(30.0);
                 }
 
+                let out_m = c.research.factory_output_mult();
+                let eff_g = c.research.factory_eff_gain_mult();
                 if c.line_rifles > 0 {
-                    c.eff_rifles = (c.eff_rifles + 0.0022).min(1.0);
-                    c.rifles += c.line_rifles as f32 * 4.5 * c.eff_rifles * tr_m;
+                    c.eff_rifles = (c.eff_rifles + 0.0022 * eff_g).min(1.0);
+                    c.rifles += c.line_rifles as f32 * 4.5 * c.eff_rifles * tr_m * out_m;
                 }
                 if c.line_artillery > 0 {
-                    c.eff_artillery = (c.eff_artillery + 0.0020).min(1.0);
-                    c.artillery += c.line_artillery as f32 * 0.85 * c.eff_artillery * tr_m;
+                    c.eff_artillery = (c.eff_artillery + 0.0020 * eff_g).min(1.0);
+                    c.artillery += c.line_artillery as f32 * 0.85 * c.eff_artillery * tr_m * out_m;
                 }
                 if c.line_support > 0 {
-                    c.eff_support = (c.eff_support + 0.0020).min(1.0);
-                    c.support += c.line_support as f32 * 1.4 * c.eff_support * tr_m;
+                    c.eff_support = (c.eff_support + 0.0020 * eff_g).min(1.0);
+                    c.support += c.line_support as f32 * 1.4 * c.eff_support * tr_m * out_m;
                 }
                 if c.line_planes > 0 {
-                    c.eff_planes = (c.eff_planes + 0.0018).min(1.0);
-                    c.planes += c.line_planes as f32 * 0.45 * c.eff_planes * tr_m;
+                    c.eff_planes = (c.eff_planes + 0.0018 * eff_g).min(1.0);
+                    c.planes += c.line_planes as f32 * 0.45 * c.eff_planes * tr_m * out_m;
                 }
             }
 
@@ -6660,6 +6706,24 @@ impl Sim {
                 nq.retain(|o| o.count > 0);
                 self.countries[cid].naval_queue = nq;
             }
+
+            let done_techs = self.countries[cid].research.tick_day();
+            for tid in done_techs {
+                let bonus_add = industry_bonus_slots_gain(tid);
+                if bonus_add > 0 {
+                    for p in &mut self.provinces {
+                        if p.owner == cid && p.is_core(cid) && p.max_slots >= 3 {
+                            p.bonus_slots += bonus_add;
+                        }
+                    }
+                }
+                if cid == player {
+                    completed_logs.push(format!(
+                        "{:04}-{:02}-{:02}: Изучено — {} ({})",
+                        self.year, self.month, self.day, tech_def(tid).name, tech_def(tid).year
+                    ));
+                }
+            }
         }
 
         // Ежедневный расчёт гарнизонов, сопротивления и подчинения на ненациональных территориях (HoI4)
@@ -6732,15 +6796,22 @@ impl Sim {
         }
 
         for d in &mut self.divisions {
-            let (max_org, sup_save) = {
-                let t = &self.countries[d.owner].templates[d.template_idx];
-                (t.max_org, t.supply_save)
+            let (max_org, sup_save, sig_org, log_save) = {
+                let c = &self.countries[d.owner];
+                let t = &c.templates[d.template_idx];
+                (
+                    t.max_org + c.research.max_org_bonus(),
+                    t.supply_save,
+                    c.research.signal_org_regen_mult(),
+                    c.research.support_log_bonus() + c.research.cargo_air_supply_save(),
+                )
             };
+            let tot_sup_save = (sup_save + log_save).min(0.85);
             if !d.supplied {
-                d.org = (d.org - 2.2 * (1.0 - sup_save)).max(10.0);
-                d.hp = (d.hp - 0.6 * (1.0 - sup_save)).max(15.0);
+                d.org = (d.org - 2.2 * (1.0 - tot_sup_save)).max(10.0);
+                d.hp = (d.hp - 0.6 * (1.0 - tot_sup_save)).max(15.0);
             } else if d.moving_to.is_none() {
-                d.org = (d.org + 5.0).min(max_org);
+                d.org = (d.org + 5.0 * sig_org).min(max_org);
                 if d.hp < 100.0 && self.countries[d.owner].manpower >= 0.5 && self.countries[d.owner].rifles >= 2.0 {
                     d.hp = (d.hp + 2.0).min(100.0);
                     self.countries[d.owner].manpower -= 0.2;
@@ -6767,8 +6838,10 @@ impl Sim {
                     if !self.is_at_war(a, b) {
                         continue;
                     }
-                    let pa = self.fleets[i].naval_power_with(&self.countries[a].ship_templates);
-                    let pb = self.fleets[j].naval_power_with(&self.countries[b].ship_templates);
+                    let pa = self.fleets[i].naval_power_with(&self.countries[a].ship_templates)
+                        * self.countries[a].research.naval_power_mult();
+                    let pb = self.fleets[j].naval_power_with(&self.countries[b].ship_templates)
+                        * self.countries[b].research.naval_power_mult();
                     if pa > pb * 1.15 && self.fleets[j].destroyers > 0 {
                         dd_loss[j] = 1;
                         nav_ws.push((a, b, 15.0));
@@ -7828,6 +7901,7 @@ impl Sim {
                 aut_to_u8(c.autonomy),
                 ifs_f32(c.autonomy_pts),
             );
+            let _ = writeln!(s, "RES|{cid}|{}", c.research.serialize_res_fields());
             for b in &c.build_queue {
                 let _ = writeln!(
                     s,
@@ -8238,6 +8312,14 @@ impl Sim {
                                 c.autonomy = aut_from_u8(ifs_parse_u8(p[24], 0));
                                 c.autonomy_pts = ifs_parse_f32(p[25], 0.0).clamp(0.0, 1000.0);
                             }
+                        }
+                    }
+                }
+                "RES" => {
+                    if p.len() >= 6 {
+                        let cid = ifs_parse_usize(p[1], num_c);
+                        if cid < num_c {
+                            sim.countries[cid].research.apply_res_fields(&p);
                         }
                     }
                 }
