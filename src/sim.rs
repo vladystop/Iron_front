@@ -3401,24 +3401,101 @@ impl Sim {
             self.push_log("Нужно 5 опыта для модернизации корабля!".to_string());
             return false;
         }
-        let c = &mut self.countries[cid];
-        c.army_xp -= 5.0;
-        let t = &mut c.ship_templates[tpl_idx];
-        match slot {
-            0 => {
-                t.hull = match t.hull {
-                    ShipKind::Destroyer => ShipKind::Cruiser,
-                    ShipKind::Cruiser => ShipKind::Battleship,
-                    ShipKind::Battleship => ShipKind::Destroyer,
-                };
+        let changed = {
+            let c = &mut self.countries[cid];
+            let res = c.research.clone();
+            let t = &mut c.ship_templates[tpl_idx];
+            let mut ch = false;
+            match slot {
+                0 => {
+                    t.hull = match t.hull {
+                        ShipKind::Destroyer => ShipKind::Cruiser,
+                        ShipKind::Cruiser => ShipKind::Battleship,
+                        ShipKind::Battleship => ShipKind::Destroyer,
+                    };
+                    ch = true;
+                }
+                1 => {
+                    let start = t.gun;
+                    let mut nxt = t.gun.next();
+                    for _ in 0..3 {
+                        if res.is_ship_gun_unlocked(nxt) {
+                            if nxt != start {
+                                t.gun = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                2 => {
+                    let start = t.aux;
+                    let mut nxt = t.aux.next();
+                    for _ in 0..4 {
+                        if res.is_ship_aux_unlocked(nxt) {
+                            if nxt != start {
+                                t.aux = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                3 => {
+                    let start = t.armor;
+                    let mut nxt = t.armor.next();
+                    for _ in 0..3 {
+                        if res.is_ship_armor_unlocked(nxt) {
+                            if nxt != start {
+                                t.armor = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                4 => {
+                    let start = t.engine;
+                    let mut nxt = t.engine.next();
+                    for _ in 0..3 {
+                        if res.is_ship_engine_unlocked(nxt) {
+                            if nxt != start {
+                                t.engine = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                _ => {
+                    let start = t.spec;
+                    let mut nxt = t.spec.next();
+                    for _ in 0..4 {
+                        if res.is_ship_spec_unlocked(nxt) {
+                            if nxt != start {
+                                t.spec = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
             }
-            1 => t.gun = t.gun.next(),
-            2 => t.aux = t.aux.next(),
-            3 => t.armor = t.armor.next(),
-            4 => t.engine = t.engine.next(),
-            _ => t.spec = t.spec.next(),
+            if ch {
+                c.army_xp -= 5.0;
+                t.recompute();
+            }
+            ch
+        };
+        if !changed {
+            self.push_log("Нет других изученных модулей! Исследуйте: ФЛОТ -> МОДУЛИ.".to_string());
+            return false;
         }
-        t.recompute();
         true
     }
 
@@ -3517,16 +3594,69 @@ impl Sim {
             self.push_log("Нужно 5 опыта для модернизации самолёта!".to_string());
             return false;
         }
-        let c = &mut self.countries[cid];
-        c.army_xp -= 5.0;
-        let t = &mut c.air_templates[tpl_idx];
-        match slot {
-            0 => t.frame = t.frame.next(),
-            1 => t.weapon = t.weapon.next(),
-            2 => t.engine = t.engine.next(),
-            _ => t.defense = t.defense.next(),
+        let changed = {
+            let c = &mut self.countries[cid];
+            let res = c.research.clone();
+            let t = &mut c.air_templates[tpl_idx];
+            let mut ch = false;
+            match slot {
+                0 => {
+                    t.frame = t.frame.next();
+                    ch = true;
+                }
+                1 => {
+                    let start = t.weapon;
+                    let mut nxt = t.weapon.next();
+                    for _ in 0..4 {
+                        if res.is_air_weapon_unlocked(nxt) {
+                            if nxt != start {
+                                t.weapon = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                2 => {
+                    let start = t.engine;
+                    let mut nxt = t.engine.next();
+                    for _ in 0..3 {
+                        if res.is_air_engine_unlocked(nxt) {
+                            if nxt != start {
+                                t.engine = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                _ => {
+                    let start = t.defense;
+                    let mut nxt = t.defense.next();
+                    for _ in 0..4 {
+                        if res.is_air_defense_unlocked(nxt) {
+                            if nxt != start {
+                                t.defense = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+            }
+            if ch {
+                c.army_xp -= 5.0;
+                t.recompute();
+            }
+            ch
+        };
+        if !changed {
+            self.push_log("Нет других изученных модулей! Исследуйте: АВИА -> МОДУЛИ.".to_string());
+            return false;
         }
-        t.recompute();
         true
     }
 

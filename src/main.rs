@@ -745,6 +745,7 @@ struct GameState {
     selected_ship_tpl: usize,
     selected_air_tpl: usize,
     research_branch: TechBranch,
+    research_subtab: u8,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4296,6 +4297,7 @@ impl GameState {
             selected_ship_tpl: 0,
             selected_air_tpl: 0,
             research_branch: TechBranch::Infantry,
+            research_subtab: 0,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -7572,6 +7574,7 @@ impl GameState {
                     &self.sim.countries[self.player].research,
                     self.sim.year,
                     self.research_branch,
+                    self.research_subtab,
                     self.research_selected,
                     s,
                     tap,
@@ -7590,12 +7593,26 @@ impl GameState {
                     }
                     ResearchUiAction::SelectBranch(b) => {
                         self.research_branch = b;
+                        self.research_subtab = 0;
                         self.research_selected = first_tech_in_branch(b);
                         ui_hit = true;
                     }
+                    ResearchUiAction::SelectSubtab(st) => {
+                        self.research_subtab = st;
+                        self.research_selected = ALL_TECHS
+                            .iter()
+                            .find(|t| {
+                                t.branch == self.research_branch
+                                    && if st == 1 { t.row >= 5 } else { t.row < 5 }
+                            })
+                            .map(|t| t.id);
+                        ui_hit = true;
+                    }
                     ResearchUiAction::SelectTech(tid) => {
+                        let td = tech_def(tid);
                         self.research_selected = Some(tid);
-                        self.research_branch = tech_def(tid).branch;
+                        self.research_branch = td.branch;
+                        self.research_subtab = if td.branch.has_modules_subtab() && td.row >= 5 { 1 } else { 0 };
                         ui_hit = true;
                     }
                     ResearchUiAction::Start(tid) => {
@@ -8761,7 +8778,8 @@ impl GameState {
                         draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(72, 164, 198, 235));
                         draw_txt(title, sx + 5.0 * s, sy + 12.0 * s, 9.6 * s, Color::from_rgba(125, 224, 240, 255), font);
                         draw_txt(val, sx + 5.0 * s, sy + 35.0 * s, 11.2 * s, WHITE, font);
-                        draw_txt("Сменить (5 оп.)", sx + 5.0 * s, sy + 52.0 * s, 9.0 * s, GOLD, font);
+                        let (unl, tot) = self.sim.countries[self.player].research.ship_module_unlocked_count(*slot_id);
+                        draw_txt(&format!("Откр. {}/{} (5 оп.)", unl, tot), sx + 5.0 * s, sy + 52.0 * s, 9.0 * s, GOLD, font);
                         if clicked {
                             mod_click = Some(*slot_id);
                             ui_hit = true;
@@ -8851,7 +8869,8 @@ impl GameState {
                         draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(176, 134, 242, 235));
                         draw_txt(title, sx + 6.0 * s, sy + 12.0 * s, 9.8 * s, Color::from_rgba(208, 178, 255, 255), font);
                         draw_txt(val, sx + 6.0 * s, sy + 33.0 * s, 11.8 * s, WHITE, font);
-                        draw_txt("Нажмите (5 оп.)", sx + 6.0 * s, sy + 49.0 * s, 9.2 * s, GOLD, font);
+                        let (unl, tot) = self.sim.countries[self.player].research.air_module_unlocked_count(*slot_id);
+                        draw_txt(&format!("Открыто {}/{} (5 оп.)", unl, tot), sx + 6.0 * s, sy + 49.0 * s, 9.2 * s, GOLD, font);
                         if clicked {
                             mod_click = Some(*slot_id);
                             ui_hit = true;
