@@ -2841,7 +2841,7 @@ pub fn draw_research_panel(
     current_year: i32,
     active_branch: TechBranch,
     subtab: u8,
-    mod_page: u8,
+    scroll: &mut Vec2,
     selected: Option<TechId>,
     s: f32,
     tap: Option<Vec2>,
@@ -2994,22 +2994,12 @@ pub fn draw_research_panel(
                 act = ResearchUiAction::SelectSubtab(si);
             }
         }
-        let hint = match (active_branch, is_mod_view) {
-            (B::Armor, true) => "От Ромб-танка: Лёгкие / Средние / Тяжёлые",
-            (B::Armor, false) => "Броневики и мотопехота / БТР",
-            (_, true) => "Листайте страницы ▲ / ▼",
-            (_, false) => "Корпуса / планеры по годам",
-        };
-        let hint_max_w = if is_mod_view && matches!(active_branch, B::Navy | B::Air) {
-            gw - 306.0 * s
-        } else {
-            gw - 214.0 * s
-        };
+        let hint = "Листайте пальцем / мышкой ↔ ↕";
         r_txt_fit(
             hint,
             gx_base + 206.0 * s,
             gy + 13.4 * s,
-            hint_max_w,
+            gw - 214.0 * s,
             8.2 * s,
             7.0 * s,
             Color::from_rgba(164, 184, 200, 225),
@@ -3025,75 +3015,50 @@ pub fn draw_research_panel(
         draw_line(gx_base + 4.0 * s, grid_top, gx_base + gw - 4.0 * s, grid_top, 0.8 * s, Color::from_rgba(62, 70, 80, 180));
     }
 
-    let has_pages = is_mod_view && matches!(active_branch, B::Navy | B::Air);
-    let page = if has_pages { mod_page.min(1) } else { 0 };
-    let (page_row_min, page_row_max): (u8, u8) = match (active_branch, is_mod_view, page) {
-        (B::Navy, true, 0) => (5, 8),   // ОРУД, ТОРП, ПВО, ПЛО (4 крупных ряда)
-        (B::Navy, true, 1) => (9, 11),  // БРОН, СПЕЦ, ДВИГ (3 крупных ряда)
-        (B::Air, true, 0) => (5, 7),    // ПУЛ., БОМБ, ДВИГ (3 крупных ряда)
-        (B::Air, true, 1) => (8, 10),   // ЗАЩ., БАКИ, КАМ. (3 крупных ряда)
-        (B::Armor, true, _) => (5, 7),  // ЛЁГК, СРЕД, ТЯЖ
-        (_, true, _) => (5, 11),
-        _ => (0, 4),
+    let is_ind = active_branch == B::Industry;
+    let row_min: u8 = if is_mod_view { 5 } else { 0 };
+    let row_max: u8 = match (active_branch, is_mod_view) {
+        (B::Navy, true) => 11,  // ОРУД..ДВИГ (7 рядов, листаются пальцем!)
+        (B::Air, true) => 10,   // ПУЛ..КАМ. (6 рядов, листаются пальцем!)
+        (B::Armor, true) => 7,  // ЛЁГК, СРЕД, ТЯЖ (3 ряда)
+        (B::Armor, false) => 1, // АВТО, БТР (2 ряда)
+        _ => active_branch.rows().saturating_sub(1),
     };
 
     let show_row_labels = is_mod_view || active_branch == B::Armor;
-    let row_lbl_w = if show_row_labels { 36.0 * s } else { 0.0 };
+    let row_lbl_w = if show_row_labels { 38.0 * s } else { 0.0 };
 
-    if has_pages {
-        // Кнопки листания страниц ▲ / 1/2 / ▼ прямо в шапке подвкладки
-        let px_right = gx_base + gw - 7.0 * s;
-        let btn_w = 24.0 * s;
-        let btn_h = 16.0 * s;
-        let by_p = gy + 2.0 * s;
-        let bx_dn = px_right - btn_w;
-        let bx_lbl = bx_dn - 34.0 * s;
-        let bx_up = bx_lbl - btn_w - 2.0 * s;
-
-        let up_en = page > 0;
-        let dn_en = page < 1;
-        draw_rectangle(bx_up, by_p, btn_w, btn_h, if up_en { Color::from_rgba(48, 56, 40, 248) } else { Color::from_rgba(24, 28, 34, 220) });
-        draw_rectangle_lines(bx_up, by_p, btn_w, btn_h, 1.0 * s, if up_en { GOLD } else { DARKGRAY });
-        r_txt_c("▲", bx_up + btn_w * 0.5, by_p + 11.4 * s, 8.2 * s, if up_en { GOLD } else { GRAY }, font);
-        if up_en && hit(tap, bx_up, by_p, btn_w, btn_h) {
-            act = ResearchUiAction::SelectModPage(page - 1);
-        }
-
-        r_txt_c(&format!("{}/2", page + 1), bx_lbl + 17.0 * s, by_p + 11.6 * s, 8.6 * s, WHITE, font);
-
-        draw_rectangle(bx_dn, by_p, btn_w, btn_h, if dn_en { Color::from_rgba(48, 56, 40, 248) } else { Color::from_rgba(24, 28, 34, 220) });
-        draw_rectangle_lines(bx_dn, by_p, btn_w, btn_h, 1.0 * s, if dn_en { GOLD } else { DARKGRAY });
-        r_txt_c("▼", bx_dn + btn_w * 0.5, by_p + 11.4 * s, 8.2 * s, if dn_en { GOLD } else { GRAY }, font);
-        if dn_en && hit(tap, bx_dn, by_p, btn_w, btn_h) {
-            act = ResearchUiAction::SelectModPage(page + 1);
-        }
-    }
-
-    let rows = match (active_branch, is_mod_view) {
-        (B::Navy, true) => (page_row_max - page_row_min + 1) as usize,
-        (B::Air, true) => (page_row_max - page_row_min + 1) as usize,
-        (B::Armor, true) => 3usize,
-        (B::Armor, false) => 2usize,
-        _ => active_branch.rows() as usize,
-    };
+    let rows = (row_max - row_min + 1) as usize;
     let cols = match (active_branch, is_mod_view) {
         (B::Navy, true) | (B::Air, true) | (B::Armor, _) => 5usize,
         _ => active_branch.cols() as usize,
     };
-    let cgap = 5.0 * s;
-    let rgap = 4.5 * s;
-    let inner_x = gx_base + 7.0 * s + row_lbl_w;
-    let inner_w = gw - 14.0 * s - row_lbl_w;
-    let card_w = (inner_w - (cols - 1) as f32 * cgap) / cols as f32;
-
-    let is_ind = active_branch == B::Industry;
-    let card_h = if is_ind {
-        33.0 * s
+    let cgap = if is_ind { 4.0 * s } else { 10.0 * s };
+    let rgap = if is_ind { 4.5 * s } else { 8.0 * s };
+    let pad_l = 7.0 * s;
+    let card_w = if is_ind {
+        (gw - 14.0 * s - (cols - 1) as f32 * cgap) / cols as f32
     } else {
-        ((grid_h - 10.0 * s - (rows - 1) as f32 * rgap) / rows as f32).min(56.0 * s)
+        // Крупные, чёткие карточки во всех ветках — всё, что не влезает, плавно листается пальцем/мышкой!
+        92.0 * s
     };
+    let card_h = if is_ind { 33.0 * s } else { 52.0 * s };
+
+    let content_w = row_lbl_w + pad_l * 2.0 + cols as f32 * card_w + (cols - 1) as f32 * cgap;
+    let content_h = 10.0 * s + rows as f32 * card_h + (rows - 1) as f32 * rgap;
+    let max_scroll_x = if is_ind { 0.0 } else { (content_w - gw).max(0.0) };
+    let max_scroll_y = if is_ind { 0.0 } else { (content_h - grid_h).max(0.0) };
+    scroll.x = scroll.x.clamp(0.0, max_scroll_x);
+    scroll.y = scroll.y.clamp(0.0, max_scroll_y);
+
+    let inner_x = gx_base + pad_l + row_lbl_w - scroll.x;
+    let inner_w = gw - 14.0 * s - row_lbl_w;
     let total_rows_h = rows as f32 * card_h + (rows - 1) as f32 * rgap;
-    let start_y = grid_top + (grid_h - total_rows_h) * 0.5;
+    let start_y = if max_scroll_y > 0.5 {
+        grid_top + 6.0 * s - scroll.y
+    } else {
+        grid_top + (grid_h - total_rows_h) * 0.5
+    };
     let ind_row_y = [
         grid_top + 4.0 * s,
         grid_top + 41.0 * s,
@@ -3102,22 +3067,23 @@ pub fn draw_research_panel(
         grid_top + 163.0 * s,
     ];
 
-    // Подписи строк слева (теперь все карточки крупные и чёткие!)
+    // Подписи строк слева (листаются по вертикали вместе с рядами, но всегда закреплены слева!)
     if show_row_labels {
-        let labels: &[&str] = match (active_branch, is_mod_view, page) {
-            (B::Navy, true, 0) => &["ОРУД", "ТОРП", "ПВО", "ПЛО"],
-            (B::Navy, true, 1) => &["БРОН", "СПЕЦ", "ДВИГ"],
-            (B::Air, true, 0) => &["ПУЛ.", "БОМБ", "ДВИГ"],
-            (B::Air, true, 1) => &["ЗАЩ.", "БАКИ", "КАМ."],
-            (B::Armor, true, _) => &["ЛЁГК", "СРЕД", "ТЯЖ"],
-            (B::Armor, false, _) => &["АВТО", "БТР"],
+        let labels: &[&str] = match (active_branch, is_mod_view) {
+            (B::Navy, true) => &["ОРУД", "ТОРП", "ПВО", "ПЛО", "БРОН", "СПЕЦ", "ДВИГ"],
+            (B::Air, true) => &["ПУЛ.", "БОМБ", "ДВИГ", "ЗАЩ.", "БАКИ", "КАМ."],
+            (B::Armor, true) => &["ЛЁГК", "СРЕД", "ТЯЖ"],
+            (B::Armor, false) => &["АВТО", "БТР"],
             _ => &[],
         };
         for (ri, rlbl) in labels.iter().enumerate() {
             let ry = start_y + ri as f32 * (card_h + rgap);
-            draw_rectangle(gx_base + 4.0 * s, ry, row_lbl_w - 2.0 * s, card_h, Color::from_rgba(24, 30, 38, 220));
-            draw_rectangle_lines(gx_base + 4.0 * s, ry, row_lbl_w - 2.0 * s, card_h, 0.8 * s, Color::from_rgba(68, 80, 94, 190));
-            r_txt_c(rlbl, gx_base + 4.0 * s + (row_lbl_w - 2.0 * s) * 0.5, ry + card_h * 0.5 + 3.0 * s, 8.0 * s, GOLD, font);
+            if ry + card_h < grid_top || ry > grid_top + grid_h {
+                continue;
+            }
+            draw_rectangle(gx_base + 3.0 * s, ry, row_lbl_w - 2.0 * s, card_h, Color::from_rgba(24, 30, 38, 240));
+            draw_rectangle_lines(gx_base + 3.0 * s, ry, row_lbl_w - 2.0 * s, card_h, 0.9 * s, Color::from_rgba(68, 80, 94, 210));
+            r_txt_c(rlbl, gx_base + 3.0 * s + (row_lbl_w - 2.0 * s) * 0.5, ry + card_h * 0.5 + 3.0 * s, 8.2 * s, GOLD, font);
         }
     }
 
@@ -3212,12 +3178,12 @@ pub fn draw_research_panel(
             return false;
         }
         if has_mods {
-            t.row >= page_row_min && t.row <= page_row_max
+            t.row >= row_min && t.row <= row_max
         } else {
             true
         }
     }) {
-        let disp_row = if is_mod_view { d.row - page_row_min } else { d.row };
+        let disp_row = if is_mod_view { d.row - row_min } else { d.row };
         let is_ind_r2 = is_ind && disp_row == 2;
         let (cx, cy, cw, gap_here) = if is_ind_r2 {
             let cy = ind_row_y[2];
@@ -3237,10 +3203,16 @@ pub fn draw_research_panel(
             (cx, cy, card_w, cgap)
         };
 
+        // Не рисуем карточки, полностью уехавшие за пределы видимого окна сетки
+        let min_vis_x = gx_base + row_lbl_w + 1.0 * s;
+        if cx + cw < min_vis_x || cx > gx_base + gw || cy + card_h < grid_top || cy > grid_top + grid_h {
+            continue;
+        }
+
         // Связь-стрелка от предыдущей карточки (чисто в зазоре между колонками — без наложений!)
         if let Some(pre) = d.prereq {
             let pd = tech_def(pre);
-            let same_page = !has_mods || (pd.row >= page_row_min && pd.row <= page_row_max);
+            let same_page = !has_mods || (pd.row >= row_min && pd.row <= row_max);
             let same_grp = !is_ind_r2 || ((pd.col < 4) == (d.col < 4));
             if pd.branch == active_branch && same_page && same_grp {
                 let lc = if state.has(pre) {
@@ -3249,16 +3221,21 @@ pub fn draw_research_panel(
                     Color::from_rgba(92, 102, 114, 220)
                 };
                 if pd.row == d.row && pd.col + 1 == d.col {
-                    draw_arrow_h(cx - gap_here - 0.5 * s, cx + 0.5 * s, cy + card_h * 0.5, 1.6 * s, 3.0 * s, lc);
+                    let ax1 = (cx - gap_here - 0.5 * s).max(min_vis_x);
+                    if ax1 < cx + 0.5 * s {
+                        draw_arrow_h(ax1, cx + 0.5 * s, cy + card_h * 0.5, 1.6 * s, 3.0 * s, lc);
+                    }
                 } else if !is_ind {
-                    let p_disp_row = if is_mod_view { pd.row - page_row_min } else { pd.row };
+                    let p_disp_row = if is_mod_view { pd.row - row_min } else { pd.row };
                     let px_right = inner_x + pd.col as f32 * (card_w + cgap) + card_w;
                     let gx = px_right + cgap * 0.5;
-                    let py = start_y + p_disp_row as f32 * (card_h + rgap) + card_h * 0.5;
-                    let my = cy + card_h * 0.5;
-                    draw_line(px_right, py, gx, py, 1.4 * s, lc);
-                    draw_line(gx, py, gx, my, 1.4 * s, lc);
-                    draw_arrow_h(gx, cx + 0.5 * s, my, 1.4 * s, 3.0 * s, lc);
+                    let py = (start_y + p_disp_row as f32 * (card_h + rgap) + card_h * 0.5).clamp(grid_top, grid_top + grid_h);
+                    let my = (cy + card_h * 0.5).clamp(grid_top, grid_top + grid_h);
+                    if gx >= min_vis_x {
+                        draw_line(px_right.max(min_vis_x), py, gx, py, 1.4 * s, lc);
+                        draw_line(gx, py, gx, my, 1.4 * s, lc);
+                        draw_arrow_h(gx, cx + 0.5 * s, my, 1.4 * s, 3.0 * s, lc);
+                    }
                 }
             }
         }
@@ -3366,10 +3343,27 @@ pub fn draw_research_panel(
             draw_rectangle(cx + 2.0 * s, bar_y, (cw - 4.0 * s) * pct, bar_h, GOLD);
         }
 
-        if hit(tap, cx, cy, cw, card_h) {
+        if hit(tap, cx, cy, cw, card_h) && hit(tap, gx_base + row_lbl_w, grid_top, gw - row_lbl_w, grid_h) {
             act = ResearchUiAction::SelectTech(d.id);
         }
     }
+
+    // Аккуратные индикаторы прокрутки (показывают, что дерево можно листать ↔ ↕)
+    if max_scroll_y > 1.0 {
+        let track_h = grid_h - 8.0 * s;
+        let thumb_h = (track_h * (grid_h / content_h)).clamp(18.0 * s, track_h);
+        let ty_s = grid_top + 4.0 * s + (track_h - thumb_h) * (scroll.y / max_scroll_y);
+        draw_rectangle(gx_base + gw - 4.0 * s, grid_top + 4.0 * s, 2.5 * s, track_h, Color::from_rgba(40, 48, 58, 150));
+        draw_rectangle(gx_base + gw - 4.0 * s, ty_s, 2.5 * s, thumb_h, Color::from_rgba(218, 178, 86, 210));
+    }
+    if max_scroll_x > 1.0 {
+        let track_w = gw - row_lbl_w - 10.0 * s;
+        let thumb_w = (track_w * (gw / content_w)).clamp(24.0 * s, track_w);
+        let tx_s = gx_base + row_lbl_w + 4.0 * s + (track_w - thumb_w) * (scroll.x / max_scroll_x);
+        draw_rectangle(gx_base + row_lbl_w + 4.0 * s, grid_top + grid_h - 4.0 * s, track_w, 2.5 * s, Color::from_rgba(40, 48, 58, 150));
+        draw_rectangle(tx_s, grid_top + grid_h - 4.0 * s, thumb_w, 2.5 * s, Color::from_rgba(218, 178, 86, 210));
+    }
+    draw_rectangle_lines(gx_base, gy, gw, gh, 1.0 * s, Color::from_rgba(78, 88, 102, 230));
 
     // Нижняя плашка выбранной технологии с витриной иконки
     let by = dy + 332.0 * s;
