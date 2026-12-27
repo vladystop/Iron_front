@@ -3181,7 +3181,7 @@ pub fn draw_research_panel(
     {
         let dpi = screen_dpi_scale().max(1.0);
         let sc_x = (clip_x * dpi).round().max(0.0) as i32;
-        let sc_y = ((screen_height() - (clip_y + clip_h)) * dpi).round().max(0.0) as i32;
+        let sc_y = (clip_y * dpi).round().max(0.0) as i32;
         let sc_w = (clip_w * dpi).round().max(1.0) as i32;
         let sc_h = (clip_h * dpi).round().max(1.0) as i32;
         let mut gl = unsafe { get_internal_gl() };
