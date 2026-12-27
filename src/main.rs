@@ -746,7 +746,8 @@ struct GameState {
     selected_air_tpl: usize,
     research_branch: TechBranch,
     research_subtab: u8,
-    research_mod_page: u8,
+    research_scroll: Vec2,
+    research_dragging: bool,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4504,7 +4505,8 @@ impl GameState {
             selected_air_tpl: 0,
             research_branch: TechBranch::Infantry,
             research_subtab: 0,
-            research_mod_page: 0,
+            research_scroll: Vec2::ZERO,
+            research_dragging: false,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -5034,8 +5036,15 @@ impl GameState {
             if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) { self.cam_x -= pan_speed * dt; }
             if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) { self.cam_x += pan_speed * dt; }
 
+            let m_now = vec2(mouse_position().0, mouse_position().1);
+            let over_res_grid = self.active_tab == 7
+                && self.sim.peace_conf.is_none()
+                && m_now.x >= 18.0 * s
+                && m_now.x <= 474.0 * s
+                && m_now.y >= 180.0 * s
+                && m_now.y <= 394.0 * s;
             let (_, wy) = mouse_wheel();
-            if wy != 0.0 {
+            if wy != 0.0 && !over_res_grid {
                 self.zoom = (self.zoom * if wy > 0.0 { 1.15 } else { 0.87 }).clamp(min_zoom, max_zoom);
             }
             if is_key_pressed(KeyCode::Equal) { self.zoom = (self.zoom * 1.2).clamp(min_zoom, max_zoom); }
@@ -5091,6 +5100,12 @@ impl GameState {
                     self.drag_last = t.position;
                     if t.phase == TouchPhase::Started {
                         self.drag_started_on_ui = self.is_over_ui(t.position);
+                        self.research_dragging = self.active_tab == 7
+                            && self.sim.peace_conf.is_none()
+                            && t.position.x >= 18.0 * s
+                            && t.position.x <= 474.0 * s
+                            && t.position.y >= 180.0 * s
+                            && t.position.y <= 394.0 * s;
                         self.is_panning = false;
                     }
                 } else {
@@ -5098,6 +5113,14 @@ impl GameState {
                     let max_step = screen_width().max(screen_height()) * 0.25;
                     if delta.length() > max_step {
                         // Защита от выброса координат тачскрина в одном кадре
+                        self.drag_last = t.position;
+                    } else if self.research_dragging {
+                        if !self.is_panning && t.position.distance(self.drag_start) > 8.0 * s {
+                            self.is_panning = true;
+                        }
+                        if self.is_panning {
+                            self.research_scroll -= delta;
+                        }
                         self.drag_last = t.position;
                     } else {
                         if !self.drag_started_on_ui
@@ -5124,6 +5147,7 @@ impl GameState {
                 self.pinch_dist = None;
                 self.pinch_mid = None;
                 self.is_panning = false;
+                self.research_dragging = false;
                 self.drag_started_on_ui = false;
             }
         } else {
@@ -5163,16 +5187,31 @@ impl GameState {
                 self.drag_start = m;
                 self.drag_last = m;
                 self.drag_started_on_ui = self.is_over_ui(m);
+                self.research_dragging = self.active_tab == 7
+                    && self.sim.peace_conf.is_none()
+                    && m.x >= 18.0 * s
+                    && m.x <= 474.0 * s
+                    && m.y >= 180.0 * s
+                    && m.y <= 394.0 * s;
                 self.is_panning = false;
             }
             if self.mouse_down && is_mouse_button_down(MouseButton::Left) {
                 let delta = m - self.drag_last;
-                if !self.drag_started_on_ui && !self.is_panning && m.distance(self.drag_start) > 8.0 {
-                    self.is_panning = true;
-                }
-                if self.is_panning {
-                    self.cam_x -= delta.x / self.zoom;
-                    self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                if self.research_dragging {
+                    if !self.is_panning && m.distance(self.drag_start) > 6.0 {
+                        self.is_panning = true;
+                    }
+                    if self.is_panning {
+                        self.research_scroll -= delta;
+                    }
+                } else {
+                    if !self.drag_started_on_ui && !self.is_panning && m.distance(self.drag_start) > 8.0 {
+                        self.is_panning = true;
+                    }
+                    if self.is_panning {
+                        self.cam_x -= delta.x / self.zoom;
+                        self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                    }
                 }
                 self.drag_last = m;
             }
@@ -5181,7 +5220,21 @@ impl GameState {
                     self.tap_pos = Some(m);
                 }
                 self.mouse_down = false;
+                self.research_dragging = false;
                 self.is_panning = false;
+            }
+            if self.active_tab == 7
+                && self.sim.peace_conf.is_none()
+                && m.x >= 18.0 * s
+                && m.x <= 474.0 * s
+                && m.y >= 180.0 * s
+                && m.y <= 394.0 * s
+            {
+                let (wx, wy) = mouse_wheel();
+                if wy != 0.0 || wx != 0.0 {
+                    self.research_scroll.y -= wy * 26.0 * s;
+                    self.research_scroll.x -= wx * 26.0 * s;
+                }
             }
             if is_mouse_button_pressed(MouseButton::Right) {
                 self.right_click_pos = Some(m);
@@ -7808,7 +7861,7 @@ impl GameState {
                     self.sim.year,
                     self.research_branch,
                     self.research_subtab,
-                    self.research_mod_page,
+                    &mut self.research_scroll,
                     self.research_selected,
                     s,
                     tap,
@@ -7828,13 +7881,13 @@ impl GameState {
                     ResearchUiAction::SelectBranch(b) => {
                         self.research_branch = b;
                         self.research_subtab = 0;
-                        self.research_mod_page = 0;
+                        self.research_scroll = Vec2::ZERO;
                         self.research_selected = first_tech_in_branch(b);
                         ui_hit = true;
                     }
                     ResearchUiAction::SelectSubtab(st) => {
                         self.research_subtab = st;
-                        self.research_mod_page = 0;
+                        self.research_scroll = Vec2::ZERO;
                         self.research_selected = ALL_TECHS
                             .iter()
                             .find(|t| {
@@ -7844,8 +7897,7 @@ impl GameState {
                             .map(|t| t.id);
                         ui_hit = true;
                     }
-                    ResearchUiAction::SelectModPage(pg) => {
-                        self.research_mod_page = pg.min(1);
+                    ResearchUiAction::SelectModPage(_) => {
                         ui_hit = true;
                     }
                     ResearchUiAction::SelectTech(tid) => {
@@ -7853,11 +7905,6 @@ impl GameState {
                         self.research_selected = Some(tid);
                         self.research_branch = td.branch;
                         self.research_subtab = if td.branch.has_modules_subtab() && td.row >= 5 { 1 } else { 0 };
-                        self.research_mod_page = match (td.branch, td.row) {
-                            (TechBranch::Navy, r) if r >= 9 => 1,
-                            (TechBranch::Air, r) if r >= 8 => 1,
-                            _ => 0,
-                        };
                         ui_hit = true;
                     }
                     ResearchUiAction::Start(tid) => {
