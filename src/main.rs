@@ -796,7 +796,15 @@ struct GameState {
 fn ui_scale() -> f32 {
     let sw = screen_width();
     let sh = screen_height();
-    (sh / 460.0).min(sw / 840.0).clamp(0.75, 3.0)
+    #[cfg(target_os = "android")]
+    {
+        (sh / 460.0).min(sw / 840.0).clamp(0.75, 3.0)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        // Компактный масштаб интерфейса на ПК (как в HoI4), не меняет мобильную версию
+        (sh / 690.0).min(sw / 1240.0).clamp(0.75, 1.45)
+    }
 }
 
 fn shortest_dx(x1: f32, x2: f32) -> f32 {
