@@ -1690,6 +1690,7 @@ pub enum ResearchUiAction {
     Close,
     SelectBranch(TechBranch),
     SelectSubtab(u8),
+    SelectModPage(u8),
     SelectTech(TechId),
     Start(TechId),
     Cancel(TechId),
@@ -2158,22 +2159,32 @@ fn draw_factory_complex(cx: f32, cy: f32, sz: f32, k: f32, accent: Color) {
 }
 
 fn draw_rifle_detailed(cx: f32, cy: f32, sz: f32, k: f32, metal: Color) {
-    let wood = sc_rgb(184, 118, 58, 255, k);
-    let wood_d = sc_rgb(112, 68, 34, 255, k);
-    let brass = sc_rgb(222, 184, 92, 255, k);
+    let wood = sc_rgb(176, 114, 58, 255, k);
+    let wood_d = sc_rgb(108, 64, 30, 255, k);
+    let steel_d = sc_rgb(66, 74, 84, 255, k);
+    let steel_hi = sc_rgb(232, 240, 248, 255, k);
+    let brass = sc_rgb(226, 188, 94, 255, k);
 
-    // Приклад и цевьё
-    draw_line(cx - sz * 0.44, cy + sz * 0.28, cx - sz * 0.12, cy + sz * 0.06, (sz * 0.15).max(1.8), wood_d);
-    draw_line(cx - sz * 0.42, cy + sz * 0.24, cx + sz * 0.06, cy - sz * 0.06, (sz * 0.11).max(1.4), wood);
-    // Ствол и ствольная коробка
-    draw_line(cx - sz * 0.10, cy + sz * 0.02, cx + sz * 0.32, cy - sz * 0.24, (sz * 0.085).max(1.2), metal);
-    draw_line(cx - sz * 0.12, cy + sz * 0.03, cx + sz * 0.02, cy - sz * 0.06, (sz * 0.115).max(1.4), sc_rgb(76, 82, 92, 255, k));
-    // Магазин и затвор
-    draw_line(cx - sz * 0.04, cy + sz * 0.04, cx - sz * 0.02, cy + sz * 0.18, (sz * 0.08).max(1.0), metal);
-    draw_circle(cx - sz * 0.10, cy - sz * 0.03, sz * 0.045, brass);
-    // Латунное кольцо и штык
-    draw_circle(cx + sz * 0.14, cy - sz * 0.12, sz * 0.045, brass);
-    draw_line(cx + sz * 0.28, cy - sz * 0.21, cx + sz * 0.46, cy - sz * 0.33, (sz * 0.055).max(0.9), sc_rgb(232, 238, 246, 255, k));
+    // Приклад (трапециевидная форма)
+    draw_triangle(
+        vec2(cx - sz * 0.44, cy + sz * 0.19),
+        vec2(cx - sz * 0.40, cy + sz * 0.34),
+        vec2(cx - sz * 0.14, cy + sz * 0.11),
+        wood_d,
+    );
+    // Ложе / цевьё
+    draw_line(cx - sz * 0.22, cy + sz * 0.14, cx + sz * 0.12, cy - sz * 0.08, (sz * 0.105).max(1.4), wood);
+    // Ствольная коробка и затвор
+    draw_line(cx - sz * 0.14, cy + sz * 0.04, cx + sz * 0.04, cy - sz * 0.08, (sz * 0.105).max(1.4), steel_d);
+    draw_circle(cx - sz * 0.08, cy - sz * 0.04, sz * 0.04, brass);
+    // Ствол с прицелом и дульным срезом
+    draw_line(cx + sz * 0.02, cy - sz * 0.06, cx + sz * 0.32, cy - sz * 0.26, (sz * 0.072).max(1.2), metal);
+    draw_line(cx + sz * 0.26, cy - sz * 0.22, cx + sz * 0.23, cy - sz * 0.29, (sz * 0.042).max(0.8), steel_hi);
+    // Магазин и латунное кольцо
+    draw_line(cx - sz * 0.04, cy + sz * 0.02, cx + sz * 0.01, cy + sz * 0.17, (sz * 0.072).max(1.0), steel_d);
+    draw_circle(cx + sz * 0.12, cy - sz * 0.12, sz * 0.04, brass);
+    // Штык с бликом
+    draw_line(cx + sz * 0.31, cy - sz * 0.25, cx + sz * 0.47, cy - sz * 0.36, (sz * 0.048).max(0.9), steel_hi);
 }
 
 fn draw_tank_detailed(cx: f32, cy: f32, sz: f32, k: f32, hull_col: Color, heavy: bool) {
@@ -2368,11 +2379,18 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
     match id {
         // --- Пехота ---
         T::Helmets1915 | T::Helmets1926 => {
-            draw_circle(cx, cy - sz * 0.02, sz * 0.29, col);
-            draw_rectangle(cx - sz * 0.05, cy - sz * 0.34, sz * 0.10, sz * 0.28, sc_rgb(214, 222, 232, 255, k));
-            draw_rectangle(cx - sz * 0.42, cy + sz * 0.08, sz * 0.84, sz * 0.10, col);
-            draw_line(cx - sz * 0.32, cy + sz * 0.18, cx - sz * 0.22, cy + sz * 0.34, 1.0, sc_rgb(138, 102, 68, 255, k));
-            draw_line(cx + sz * 0.32, cy + sz * 0.18, cx + sz * 0.22, cy + sz * 0.34, 1.0, sc_rgb(138, 102, 68, 255, k));
+            // Аккуратная стальная каска (купол, козырёк, блик, ремешок)
+            let dark_rim = sc_rgb(56, 66, 74, 255, k);
+            let hi = sc_rgb(214, 224, 234, 255, k);
+            let strap = sc_rgb(138, 96, 56, 255, k);
+            draw_circle(cx, cy + sz * 0.02, sz * 0.29, col);
+            draw_rectangle(cx - sz * 0.32, cy + sz * 0.05, sz * 0.64, sz * 0.26, Color::from_rgba(18, 24, 30, 0));
+            draw_line(cx - sz * 0.36, cy + sz * 0.09, cx + sz * 0.36, cy + sz * 0.09, (sz * 0.11).max(1.5), dark_rim);
+            draw_line(cx - sz * 0.39, cy + sz * 0.12, cx + sz * 0.39, cy + sz * 0.12, (sz * 0.08).max(1.2), col);
+            draw_line(cx - sz * 0.16, cy - sz * 0.13, cx - sz * 0.02, cy - sz * 0.19, (sz * 0.06).max(1.0), hi);
+            draw_line(cx - sz * 0.23, cy + sz * 0.15, cx - sz * 0.08, cy + sz * 0.31, 1.1, strap);
+            draw_line(cx + sz * 0.23, cy + sz * 0.15, cx + sz * 0.08, cy + sz * 0.31, 1.1, strap);
+            draw_circle(cx, cy + sz * 0.31, sz * 0.04, sc_rgb(220, 186, 98, 255, k));
         }
         T::Mountaineers1914 | T::Jaegers1930 => {
             draw_triangle(vec2(cx - sz * 0.14, cy - sz * 0.30), vec2(cx - sz * 0.44, cy + sz * 0.30), vec2(cx + sz * 0.18, cy + sz * 0.30), sc_rgb(122, 134, 146, 255, k));
@@ -2701,23 +2719,55 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_rectangle(cx - sz * 0.34, cy + sz * 0.05, sz * 0.68, sz * 0.19, sc_rgb(76, 106, 128, 255, k));
                 draw_line(cx - sz * 0.44, cy + sz * 0.25, cx + sz * 0.44, cy + sz * 0.25, 1.2, Color::from_rgba(92, 168, 208, (185.0 * k) as u8));
             }
-            // Артиллерия / ПТО / ПВО
+            // Артиллерия / ПТО / ПВО (детализированные, симметричные)
             (B::Artillery, 0) => {
-                draw_line(cx - sz * 0.36, cy + sz * 0.24, cx + sz * 0.02, cy + sz * 0.14, (sz * 0.12).max(1.4), sc_rgb(138, 124, 96, 255, k));
-                draw_line(cx - sz * 0.06, cy, cx + sz * 0.38, cy - sz * 0.22, (sz * 0.15).max(1.8), col);
-                draw_circle_lines(cx + sz * 0.02, cy + sz * 0.14, sz * 0.18, 1.4, col);
+                // Полевая гаубица: станина, щит, ствол с дульным тормозом, спицованное колесо
+                let wood = sc_rgb(138, 108, 72, 255, k);
+                let steel = sc_rgb(218, 226, 236, 255, k);
+                let dark = sc_rgb(56, 64, 74, 255, k);
+                draw_line(cx - sz * 0.40, cy + sz * 0.26, cx + sz * 0.04, cy + sz * 0.10, (sz * 0.10).max(1.4), wood);
+                draw_rectangle(cx - sz * 0.43, cy + sz * 0.20, sz * 0.07, sz * 0.11, dark);
+                draw_line(cx - sz * 0.10, cy + sz * 0.02, cx + sz * 0.38, cy - sz * 0.22, (sz * 0.12).max(1.6), steel);
+                draw_line(cx - sz * 0.06, cy + sz * 0.09, cx + sz * 0.16, cy - sz * 0.02, (sz * 0.08).max(1.1), dark);
+                draw_rectangle(cx + sz * 0.35, cy - sz * 0.26, sz * 0.09, sz * 0.09, steel);
+                draw_rectangle(cx - sz * 0.07, cy - sz * 0.13, sz * 0.10, sz * 0.24, col);
+                draw_circle(cx + sz * 0.02, cy + sz * 0.14, sz * 0.17, dark);
+                draw_circle_lines(cx + sz * 0.02, cy + sz * 0.14, sz * 0.17, 1.3, col);
+                draw_circle(cx + sz * 0.02, cy + sz * 0.14, sz * 0.06, sc_rgb(228, 192, 108, 255, k));
             }
             (B::Artillery, 1) => {
-                // ПТО: длинный низкий ствол + бронещит
-                draw_line(cx - sz * 0.36, cy + sz * 0.22, cx + sz * 0.42, cy - sz * 0.04, (sz * 0.12).max(1.5), col);
-                draw_rectangle(cx - sz * 0.12, cy - sz * 0.14, sz * 0.14, sz * 0.30, sc_rgb(184, 194, 204, 255, k));
-                draw_circle(cx - sz * 0.04, cy + sz * 0.20, sz * 0.13, sc_rgb(54, 62, 70, 255, k));
+                // ПТО: длинный низкий ствол, наклонный бронещит, раздвижные станины
+                let steel = sc_rgb(222, 232, 242, 255, k);
+                let dark = sc_rgb(48, 56, 66, 255, k);
+                draw_line(cx - sz * 0.42, cy + sz * 0.24, cx - sz * 0.04, cy + sz * 0.14, (sz * 0.09).max(1.3), col);
+                draw_line(cx - sz * 0.14, cy + sz * 0.02, cx + sz * 0.44, cy - sz * 0.06, (sz * 0.095).max(1.4), steel);
+                draw_rectangle(cx + sz * 0.40, cy - sz * 0.11, sz * 0.08, sz * 0.10, steel);
+                draw_triangle(
+                    vec2(cx - sz * 0.12, cy - sz * 0.17),
+                    vec2(cx + sz * 0.04, cy - sz * 0.13),
+                    vec2(cx - sz * 0.02, cy + sz * 0.15),
+                    col,
+                );
+                draw_circle(cx - sz * 0.04, cy + sz * 0.17, sz * 0.13, dark);
+                draw_circle_lines(cx - sz * 0.04, cy + sz * 0.17, sz * 0.13, 1.2, steel);
             }
-            (B::Artillery, 2) => {
-                // ПВО: зенитные стволы под большим углом вверх
-                draw_line(cx - sz * 0.14, cy + sz * 0.18, cx + sz * 0.26, cy - sz * 0.34, (sz * 0.12).max(1.4), col);
-                draw_line(cx - sz * 0.04, cy + sz * 0.22, cx + sz * 0.36, cy - sz * 0.28, (sz * 0.11).max(1.2), col);
-                draw_rectangle(cx - sz * 0.28, cy + sz * 0.18, sz * 0.56, sz * 0.14, sc_rgb(112, 122, 134, 255, k));
+            (B::Artillery, 2) | (B::Navy, 7) => {
+                // Зенитное орудие ПВО: тренога/тумба, щит и ровная спаренная пара стволов вверх
+                let steel = sc_rgb(224, 234, 244, 255, k);
+                let dark = sc_rgb(56, 66, 78, 255, k);
+                let base_c = sc_rgb(104, 118, 134, 255, k);
+                // Устойчивая платформа и тренога
+                draw_line(cx - sz * 0.34, cy + sz * 0.30, cx, cy + sz * 0.12, (sz * 0.08).max(1.2), base_c);
+                draw_line(cx + sz * 0.34, cy + sz * 0.30, cx, cy + sz * 0.12, (sz * 0.08).max(1.2), base_c);
+                draw_rectangle(cx - sz * 0.36, cy + sz * 0.27, sz * 0.72, sz * 0.07, dark);
+                // Тумба и башенка
+                draw_rectangle(cx - sz * 0.13, cy + sz * 0.02, sz * 0.26, sz * 0.16, col);
+                draw_circle(cx, cy + sz * 0.04, sz * 0.11, dark);
+                // Ровные параллельные зенитные стволы
+                draw_line(cx - sz * 0.06, cy + sz * 0.02, cx + sz * 0.22, cy - sz * 0.30, (sz * 0.075).max(1.2), steel);
+                draw_line(cx + sz * 0.04, cy + sz * 0.07, cx + sz * 0.32, cy - sz * 0.25, (sz * 0.075).max(1.2), steel);
+                // Кольцевой прицел / вспышка
+                draw_circle(cx + sz * 0.28, cy - sz * 0.29, sz * 0.055, sc_rgb(248, 206, 98, 255, k));
             }
             // Модули флота (ряды 5..=11 — каждый тип отдельно!)
             (B::Navy, 5) => {
@@ -2732,12 +2782,6 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_triangle(vec2(cx + sz * 0.28, cy - sz * 0.08), vec2(cx + sz * 0.44, cy), vec2(cx + sz * 0.28, cy + sz * 0.08), sc_rgb(242, 118, 86, 255, k));
                 draw_line(cx - sz * 0.42, cy - sz * 0.12, cx - sz * 0.32, cy, 1.2, sc_rgb(122, 224, 248, 255, k));
                 draw_line(cx - sz * 0.42, cy + sz * 0.12, cx - sz * 0.32, cy, 1.2, sc_rgb(122, 224, 248, 255, k));
-            }
-            (B::Navy, 7) => {
-                // Корабельное ПВО
-                draw_line(cx - sz * 0.14, cy + sz * 0.20, cx + sz * 0.28, cy - sz * 0.30, (sz * 0.11).max(1.4), col);
-                draw_line(cx - sz * 0.02, cy + sz * 0.22, cx + sz * 0.36, cy - sz * 0.24, (sz * 0.10).max(1.2), col);
-                draw_rectangle(cx - sz * 0.28, cy + sz * 0.16, sz * 0.56, sz * 0.14, sc_rgb(112, 122, 134, 255, k));
             }
             (B::Navy, 8) => {
                 // ПЛО: глубинная бомба
@@ -2797,6 +2841,7 @@ pub fn draw_research_panel(
     current_year: i32,
     active_branch: TechBranch,
     subtab: u8,
+    mod_page: u8,
     selected: Option<TechId>,
     s: f32,
     tap: Option<Vec2>,
@@ -2952,14 +2997,19 @@ pub fn draw_research_panel(
         let hint = match (active_branch, is_mod_view) {
             (B::Armor, true) => "От Ромб-танка: Лёгкие / Средние / Тяжёлые",
             (B::Armor, false) => "Броневики и мотопехота / БТР",
-            (_, true) => "Каждая строка — отдельный тип модулей",
+            (_, true) => "Листайте страницы ▲ / ▼",
             (_, false) => "Корпуса / планеры по годам",
+        };
+        let hint_max_w = if is_mod_view && matches!(active_branch, B::Navy | B::Air) {
+            gw - 306.0 * s
+        } else {
+            gw - 214.0 * s
         };
         r_txt_fit(
             hint,
             gx_base + 206.0 * s,
             gy + 13.4 * s,
-            gw - 214.0 * s,
+            hint_max_w,
             8.2 * s,
             7.0 * s,
             Color::from_rgba(164, 184, 200, 225),
@@ -2975,12 +3025,53 @@ pub fn draw_research_panel(
         draw_line(gx_base + 4.0 * s, grid_top, gx_base + gw - 4.0 * s, grid_top, 0.8 * s, Color::from_rgba(62, 70, 80, 180));
     }
 
+    let has_pages = is_mod_view && matches!(active_branch, B::Navy | B::Air);
+    let page = if has_pages { mod_page.min(1) } else { 0 };
+    let (page_row_min, page_row_max): (u8, u8) = match (active_branch, is_mod_view, page) {
+        (B::Navy, true, 0) => (5, 8),   // ОРУД, ТОРП, ПВО, ПЛО (4 крупных ряда)
+        (B::Navy, true, 1) => (9, 11),  // БРОН, СПЕЦ, ДВИГ (3 крупных ряда)
+        (B::Air, true, 0) => (5, 7),    // ПУЛ., БОМБ, ДВИГ (3 крупных ряда)
+        (B::Air, true, 1) => (8, 10),   // ЗАЩ., БАКИ, КАМ. (3 крупных ряда)
+        (B::Armor, true, _) => (5, 7),  // ЛЁГК, СРЕД, ТЯЖ
+        (_, true, _) => (5, 11),
+        _ => (0, 4),
+    };
+
     let show_row_labels = is_mod_view || active_branch == B::Armor;
-    let row_lbl_w = if show_row_labels { 35.0 * s } else { 0.0 };
+    let row_lbl_w = if show_row_labels { 36.0 * s } else { 0.0 };
+
+    if has_pages {
+        // Кнопки листания страниц ▲ / 1/2 / ▼ прямо в шапке подвкладки
+        let px_right = gx_base + gw - 7.0 * s;
+        let btn_w = 24.0 * s;
+        let btn_h = 16.0 * s;
+        let by_p = gy + 2.0 * s;
+        let bx_dn = px_right - btn_w;
+        let bx_lbl = bx_dn - 34.0 * s;
+        let bx_up = bx_lbl - btn_w - 2.0 * s;
+
+        let up_en = page > 0;
+        let dn_en = page < 1;
+        draw_rectangle(bx_up, by_p, btn_w, btn_h, if up_en { Color::from_rgba(48, 56, 40, 248) } else { Color::from_rgba(24, 28, 34, 220) });
+        draw_rectangle_lines(bx_up, by_p, btn_w, btn_h, 1.0 * s, if up_en { GOLD } else { DARKGRAY });
+        r_txt_c("▲", bx_up + btn_w * 0.5, by_p + 11.4 * s, 8.2 * s, if up_en { GOLD } else { GRAY }, font);
+        if up_en && hit(tap, bx_up, by_p, btn_w, btn_h) {
+            act = ResearchUiAction::SelectModPage(page - 1);
+        }
+
+        r_txt_c(&format!("{}/2", page + 1), bx_lbl + 17.0 * s, by_p + 11.6 * s, 8.6 * s, WHITE, font);
+
+        draw_rectangle(bx_dn, by_p, btn_w, btn_h, if dn_en { Color::from_rgba(48, 56, 40, 248) } else { Color::from_rgba(24, 28, 34, 220) });
+        draw_rectangle_lines(bx_dn, by_p, btn_w, btn_h, 1.0 * s, if dn_en { GOLD } else { DARKGRAY });
+        r_txt_c("▼", bx_dn + btn_w * 0.5, by_p + 11.4 * s, 8.2 * s, if dn_en { GOLD } else { GRAY }, font);
+        if dn_en && hit(tap, bx_dn, by_p, btn_w, btn_h) {
+            act = ResearchUiAction::SelectModPage(page + 1);
+        }
+    }
 
     let rows = match (active_branch, is_mod_view) {
-        (B::Navy, true) => 7usize,
-        (B::Air, true) => 6usize,
+        (B::Navy, true) => (page_row_max - page_row_min + 1) as usize,
+        (B::Air, true) => (page_row_max - page_row_min + 1) as usize,
         (B::Armor, true) => 3usize,
         (B::Armor, false) => 2usize,
         _ => active_branch.rows() as usize,
@@ -2989,8 +3080,8 @@ pub fn draw_research_panel(
         (B::Navy, true) | (B::Air, true) | (B::Armor, _) => 5usize,
         _ => active_branch.cols() as usize,
     };
-    let cgap = 4.0 * s;
-    let rgap = if rows >= 6 { 2.5 * s } else { 4.0 * s };
+    let cgap = 5.0 * s;
+    let rgap = 4.5 * s;
     let inner_x = gx_base + 7.0 * s + row_lbl_w;
     let inner_w = gw - 14.0 * s - row_lbl_w;
     let card_w = (inner_w - (cols - 1) as f32 * cgap) / cols as f32;
@@ -2999,7 +3090,7 @@ pub fn draw_research_panel(
     let card_h = if is_ind {
         33.0 * s
     } else {
-        ((grid_h - 8.0 * s - (rows - 1) as f32 * rgap) / rows as f32).min(58.0 * s)
+        ((grid_h - 10.0 * s - (rows - 1) as f32 * rgap) / rows as f32).min(56.0 * s)
     };
     let total_rows_h = rows as f32 * card_h + (rows - 1) as f32 * rgap;
     let start_y = grid_top + (grid_h - total_rows_h) * 0.5;
@@ -3011,20 +3102,22 @@ pub fn draw_research_panel(
         grid_top + 163.0 * s,
     ];
 
-    // Подписи строк слева (ОРУД, ТОРП, ПВО, ПЛО, БРОН, СПЕЦ, ДВИГ / ЛЁГК, СРЕД, ТЯЖ)
+    // Подписи строк слева (теперь все карточки крупные и чёткие!)
     if show_row_labels {
-        let labels: &[&str] = match (active_branch, is_mod_view) {
-            (B::Navy, true) => &["ОРУД", "ТОРП", "ПВО", "ПЛО", "БРОН", "СПЕЦ", "ДВИГ"],
-            (B::Air, true) => &["ПУЛ.", "БОМБ", "ДВИГ", "ЗАЩ.", "БАКИ", "КАМ."],
-            (B::Armor, true) => &["ЛЁГК", "СРЕД", "ТЯЖ"],
-            (B::Armor, false) => &["АВТО", "БТР"],
+        let labels: &[&str] = match (active_branch, is_mod_view, page) {
+            (B::Navy, true, 0) => &["ОРУД", "ТОРП", "ПВО", "ПЛО"],
+            (B::Navy, true, 1) => &["БРОН", "СПЕЦ", "ДВИГ"],
+            (B::Air, true, 0) => &["ПУЛ.", "БОМБ", "ДВИГ"],
+            (B::Air, true, 1) => &["ЗАЩ.", "БАКИ", "КАМ."],
+            (B::Armor, true, _) => &["ЛЁГК", "СРЕД", "ТЯЖ"],
+            (B::Armor, false, _) => &["АВТО", "БТР"],
             _ => &[],
         };
         for (ri, rlbl) in labels.iter().enumerate() {
             let ry = start_y + ri as f32 * (card_h + rgap);
             draw_rectangle(gx_base + 4.0 * s, ry, row_lbl_w - 2.0 * s, card_h, Color::from_rgba(24, 30, 38, 220));
             draw_rectangle_lines(gx_base + 4.0 * s, ry, row_lbl_w - 2.0 * s, card_h, 0.8 * s, Color::from_rgba(68, 80, 94, 190));
-            r_txt_c(rlbl, gx_base + 4.0 * s + (row_lbl_w - 2.0 * s) * 0.5, ry + card_h * 0.5 + 3.0 * s, 7.6 * s, GOLD, font);
+            r_txt_c(rlbl, gx_base + 4.0 * s + (row_lbl_w - 2.0 * s) * 0.5, ry + card_h * 0.5 + 3.0 * s, 8.0 * s, GOLD, font);
         }
     }
 
@@ -3119,12 +3212,12 @@ pub fn draw_research_panel(
             return false;
         }
         if has_mods {
-            if is_mod_view { t.row >= 5 } else { t.row < 5 }
+            t.row >= page_row_min && t.row <= page_row_max
         } else {
             true
         }
     }) {
-        let disp_row = if is_mod_view { d.row - 5 } else { d.row };
+        let disp_row = if is_mod_view { d.row - page_row_min } else { d.row };
         let is_ind_r2 = is_ind && disp_row == 2;
         let (cx, cy, cw, gap_here) = if is_ind_r2 {
             let cy = ind_row_y[2];
@@ -3144,12 +3237,12 @@ pub fn draw_research_panel(
             (cx, cy, card_w, cgap)
         };
 
-        // Связь-стрелка от предыдущей карточки (включая вертикальные связи HoI4)
+        // Связь-стрелка от предыдущей карточки (чисто в зазоре между колонками — без наложений!)
         if let Some(pre) = d.prereq {
             let pd = tech_def(pre);
-            let same_sub = !has_mods || ((pd.row >= 5) == is_mod_view);
+            let same_page = !has_mods || (pd.row >= page_row_min && pd.row <= page_row_max);
             let same_grp = !is_ind_r2 || ((pd.col < 4) == (d.col < 4));
-            if pd.branch == active_branch && same_sub && same_grp {
+            if pd.branch == active_branch && same_page && same_grp {
                 let lc = if state.has(pre) {
                     Color::from_rgba(116, 214, 130, 240)
                 } else {
@@ -3158,12 +3251,14 @@ pub fn draw_research_panel(
                 if pd.row == d.row && pd.col + 1 == d.col {
                     draw_arrow_h(cx - gap_here - 0.5 * s, cx + 0.5 * s, cy + card_h * 0.5, 1.6 * s, 3.0 * s, lc);
                 } else if !is_ind {
-                    let p_disp_row = if is_mod_view { pd.row - 5 } else { pd.row };
-                    let px = inner_x + pd.col as f32 * (card_w + cgap) + card_w * 0.5;
+                    let p_disp_row = if is_mod_view { pd.row - page_row_min } else { pd.row };
+                    let px_right = inner_x + pd.col as f32 * (card_w + cgap) + card_w;
+                    let gx = px_right + cgap * 0.5;
                     let py = start_y + p_disp_row as f32 * (card_h + rgap) + card_h * 0.5;
                     let my = cy + card_h * 0.5;
-                    draw_line(px, py, px, my, 1.3 * s, lc);
-                    draw_arrow_h(px, cx + 0.5 * s, my, 1.3 * s, 3.0 * s, lc);
+                    draw_line(px_right, py, gx, py, 1.4 * s, lc);
+                    draw_line(gx, py, gx, my, 1.4 * s, lc);
+                    draw_arrow_h(gx, cx + 0.5 * s, my, 1.4 * s, 3.0 * s, lc);
                 }
             }
         }

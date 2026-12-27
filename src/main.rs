@@ -746,6 +746,7 @@ struct GameState {
     selected_air_tpl: usize,
     research_branch: TechBranch,
     research_subtab: u8,
+    research_mod_page: u8,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4299,6 +4300,7 @@ impl GameState {
             selected_air_tpl: 0,
             research_branch: TechBranch::Infantry,
             research_subtab: 0,
+            research_mod_page: 0,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -7602,6 +7604,7 @@ impl GameState {
                     self.sim.year,
                     self.research_branch,
                     self.research_subtab,
+                    self.research_mod_page,
                     self.research_selected,
                     s,
                     tap,
@@ -7621,11 +7624,13 @@ impl GameState {
                     ResearchUiAction::SelectBranch(b) => {
                         self.research_branch = b;
                         self.research_subtab = 0;
+                        self.research_mod_page = 0;
                         self.research_selected = first_tech_in_branch(b);
                         ui_hit = true;
                     }
                     ResearchUiAction::SelectSubtab(st) => {
                         self.research_subtab = st;
+                        self.research_mod_page = 0;
                         self.research_selected = ALL_TECHS
                             .iter()
                             .find(|t| {
@@ -7635,11 +7640,20 @@ impl GameState {
                             .map(|t| t.id);
                         ui_hit = true;
                     }
+                    ResearchUiAction::SelectModPage(pg) => {
+                        self.research_mod_page = pg.min(1);
+                        ui_hit = true;
+                    }
                     ResearchUiAction::SelectTech(tid) => {
                         let td = tech_def(tid);
                         self.research_selected = Some(tid);
                         self.research_branch = td.branch;
                         self.research_subtab = if td.branch.has_modules_subtab() && td.row >= 5 { 1 } else { 0 };
+                        self.research_mod_page = match (td.branch, td.row) {
+                            (TechBranch::Navy, r) if r >= 9 => 1,
+                            (TechBranch::Air, r) if r >= 8 => 1,
+                            _ => 0,
+                        };
                         ui_hit = true;
                     }
                     ResearchUiAction::Start(tid) => {
