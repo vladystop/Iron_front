@@ -1,7 +1,7 @@
 use crate::sim::{BattalionKind, DivisionTemplate, SupportKind};
 use macroquad::prelude::*;
 
-pub const TECH_COUNT: usize = 102;
+pub const TECH_COUNT: usize = 165;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -62,10 +62,10 @@ impl TechBranch {
 
     pub fn cols(self) -> u8 {
         match self {
-            TechBranch::Infantry => 6,
-            TechBranch::Armor | TechBranch::Industry => 5,
-            TechBranch::Air | TechBranch::Navy | TechBranch::Science => 4,
-            TechBranch::Support => 3,
+            TechBranch::Infantry => 8,
+            TechBranch::Armor => 7,
+            TechBranch::Air | TechBranch::Navy | TechBranch::Science | TechBranch::Industry => 6,
+            TechBranch::Support => 5,
         }
     }
 }
@@ -188,6 +188,84 @@ pub enum TechId {
     Excav1936 = 99,
     Refinery1914 = 100,
     SynRubber1936 = 101,
+
+    // === Новые межвоенные технологии (102..=164), старые индексы 0..=101 сохранены для совместимости сохранений ===
+    // Пехота (+7)
+    Smg1924 = 102,
+    SemiAuto1931 = 103,
+    Lmg1924 = 104,
+    HeavyMortar1930 = 105,
+    Helmets1926 = 106,
+    Stormtroop1924 = 107,
+    Jaegers1930 = 108,
+
+    // Поддержка (+10)
+    Eng1922 = 109,
+    Eng1929 = 110,
+    Recon1923 = 111,
+    Recon1930 = 112,
+    Hosp1924 = 113,
+    Hosp1931 = 114,
+    Log1924 = 115,
+    Log1930 = 116,
+    Sig1925 = 117,
+    Sig1931 = 118,
+
+    // Бронетехника (+6)
+    ArmCar1921 = 119,
+    ArmCar1935 = 120,
+    Tractor1920 = 121,
+    Trucks1926 = 122,
+    Tank1923 = 123,
+    TankCruiser1928 = 124,
+
+    // Авиация (+10)
+    Zepp1922 = 125,
+    Zepp1930 = 126,
+    Fight1924 = 127,
+    Fight1930 = 128,
+    Cas1922 = 129,
+    Cas1929 = 130,
+    Bomb1921 = 131,
+    Bomb1928 = 132,
+    CargoAir1925 = 133,
+    CargoAir1931 = 134,
+
+    // Флот (+9)
+    Dd1924 = 135,
+    Dd1930 = 136,
+    Cl1916 = 137,
+    Cl1929 = 138,
+    Bb1921 = 139,
+    Bb1929 = 140,
+    Sub1921 = 141,
+    Sub1928 = 142,
+    Cv1929 = 143,
+
+    // Наука и медицина (+8)
+    VacuumTubes1927 = 144,
+    EarlyRadar1934 = 145,
+    BloodTransf1917 = 146,
+    Vitamins1924 = 147,
+    Sulfonamides1931 = 148,
+    ChemInd1916 = 149,
+    Rangefinder1923 = 150,
+    Polymers1930 = 151,
+
+    // Промышленность и ресурсы (+13)
+    Tools1924 = 152,
+    Tools1930 = 153,
+    Constr1924 = 154,
+    Constr1930 = 155,
+    ConcInd1919 = 156,
+    ConcInd1928 = 157,
+    DispInd1919 = 158,
+    DispInd1928 = 159,
+    Excav1912 = 160,
+    Excav1923 = 161,
+    Excav1929 = 162,
+    Cracking1921 = 163,
+    Hydrog1928 = 164,
 }
 
 const ALL_TECH_IDS: [TechId; TECH_COUNT] = [
@@ -198,27 +276,41 @@ const ALL_TECH_IDS: [TechId; TECH_COUNT] = [
     TechId::Eng1895, TechId::Eng1914, TechId::Eng1936, TechId::Recon1900,
     TechId::Recon1916, TechId::Recon1936, TechId::Hosp1900, TechId::Hosp1916,
     TechId::Hosp1938, TechId::Log1900, TechId::Log1918, TechId::Log1936,
-    TechId::Sig1905, TechId::Sig1918, TechId::Sig1938,
-    TechId::ArmCar1904, TechId::ArmCar1914, TechId::ArmCar1928, TechId::Trucks1914,
-    TechId::MotorInf1932, TechId::MechApc1940, TechId::TankRhomb1916, TechId::TankLight1918,
-    TechId::TankEarlyMed1934, TechId::TankMed1939, TechId::TankHeavy1942,
-    TechId::Zepp1900, TechId::Zepp1914, TechId::Fight1909, TechId::Fight1918,
-    TechId::Fight1936, TechId::Fight1942, TechId::Cas1915, TechId::Cas1936,
-    TechId::Cas1942, TechId::Bomb1914, TechId::Bomb1936, TechId::Bomb1942,
-    TechId::CargoAir1918, TechId::CargoAir1936,
+    TechId::Sig1905, TechId::Sig1918, TechId::Sig1938, TechId::ArmCar1904,
+    TechId::ArmCar1914, TechId::ArmCar1928, TechId::Trucks1914, TechId::MotorInf1932,
+    TechId::MechApc1940, TechId::TankRhomb1916, TechId::TankLight1918, TechId::TankEarlyMed1934,
+    TechId::TankMed1939, TechId::TankHeavy1942, TechId::Zepp1900, TechId::Zepp1914,
+    TechId::Fight1909, TechId::Fight1918, TechId::Fight1936, TechId::Fight1942,
+    TechId::Cas1915, TechId::Cas1936, TechId::Cas1942, TechId::Bomb1914,
+    TechId::Bomb1936, TechId::Bomb1942, TechId::CargoAir1918, TechId::CargoAir1936,
     TechId::Dd1895, TechId::Dd1910, TechId::Dd1918, TechId::Dd1936,
     TechId::Cl1895, TechId::Cl1910, TechId::Cl1922, TechId::Cl1936,
     TechId::Bb1895, TechId::Bb1906, TechId::Bb1914, TechId::Bb1936,
     TechId::Sub1900, TechId::Sub1914, TechId::Sub1936, TechId::Sub1942,
-    TechId::Cv1914, TechId::Cv1922, TechId::Cv1936,
-    TechId::Lightbulb1890, TechId::PowerGrid1910, TechId::RadioPhys1920, TechId::Computers1940,
-    TechId::Antiseptics1895, TechId::Vaccines1910, TechId::Penicillin1938, TechId::Explosives1895,
-    TechId::Optics1910, TechId::SyntheticsChem1936,
-    TechId::Tools1895, TechId::Tools1910, TechId::Tools1918, TechId::Tools1936,
-    TechId::Constr1895, TechId::Constr1910, TechId::Constr1918, TechId::Constr1936,
-    TechId::ConcInd1910, TechId::ConcInd1936, TechId::DispInd1910, TechId::DispInd1936,
-    TechId::Excav1900, TechId::Excav1916, TechId::Excav1936, TechId::Refinery1914,
-    TechId::SynRubber1936,
+    TechId::Cv1914, TechId::Cv1922, TechId::Cv1936, TechId::Lightbulb1890,
+    TechId::PowerGrid1910, TechId::RadioPhys1920, TechId::Computers1940, TechId::Antiseptics1895,
+    TechId::Vaccines1910, TechId::Penicillin1938, TechId::Explosives1895, TechId::Optics1910,
+    TechId::SyntheticsChem1936, TechId::Tools1895, TechId::Tools1910, TechId::Tools1918,
+    TechId::Tools1936, TechId::Constr1895, TechId::Constr1910, TechId::Constr1918,
+    TechId::Constr1936, TechId::ConcInd1910, TechId::ConcInd1936, TechId::DispInd1910,
+    TechId::DispInd1936, TechId::Excav1900, TechId::Excav1916, TechId::Excav1936,
+    TechId::Refinery1914, TechId::SynRubber1936, TechId::Smg1924, TechId::SemiAuto1931,
+    TechId::Lmg1924, TechId::HeavyMortar1930, TechId::Helmets1926, TechId::Stormtroop1924,
+    TechId::Jaegers1930, TechId::Eng1922, TechId::Eng1929, TechId::Recon1923,
+    TechId::Recon1930, TechId::Hosp1924, TechId::Hosp1931, TechId::Log1924,
+    TechId::Log1930, TechId::Sig1925, TechId::Sig1931, TechId::ArmCar1921,
+    TechId::ArmCar1935, TechId::Tractor1920, TechId::Trucks1926, TechId::Tank1923,
+    TechId::TankCruiser1928, TechId::Zepp1922, TechId::Zepp1930, TechId::Fight1924,
+    TechId::Fight1930, TechId::Cas1922, TechId::Cas1929, TechId::Bomb1921,
+    TechId::Bomb1928, TechId::CargoAir1925, TechId::CargoAir1931, TechId::Dd1924,
+    TechId::Dd1930, TechId::Cl1916, TechId::Cl1929, TechId::Bb1921,
+    TechId::Bb1929, TechId::Sub1921, TechId::Sub1928, TechId::Cv1929,
+    TechId::VacuumTubes1927, TechId::EarlyRadar1934, TechId::BloodTransf1917, TechId::Vitamins1924,
+    TechId::Sulfonamides1931, TechId::ChemInd1916, TechId::Rangefinder1923, TechId::Polymers1930,
+    TechId::Tools1924, TechId::Tools1930, TechId::Constr1924, TechId::Constr1930,
+    TechId::ConcInd1919, TechId::ConcInd1928, TechId::DispInd1919, TechId::DispInd1928,
+    TechId::Excav1912, TechId::Excav1923, TechId::Excav1929, TechId::Cracking1921,
+    TechId::Hydrog1928,
 ];
 
 impl TechId {
@@ -259,121 +351,171 @@ use TechBranch as B;
 use TechId as T;
 
 pub const ALL_TECHS: [TechDef; TECH_COUNT] = [
-    // 0: Пехота (0..=15)
-    td(T::Rifles1890,       B::Infantry, 0, 0, 1890,  60, None,                   None, "Винтовки 1890",    "Атк+4% Защ+4%"),
-    td(T::Rifles1900,       B::Infantry, 0, 1, 1900,  75, Some(T::Rifles1890),    None, "Винтовки 1900",    "Атк+6% Защ+5%"),
-    td(T::Rifles1910,       B::Infantry, 0, 2, 1910,  90, Some(T::Rifles1900),    None, "Винтовки 1910",    "Атк+8% Защ+7%"),
-    td(T::Rifles1918,       B::Infantry, 0, 3, 1918, 105, Some(T::Rifles1910),    None, "Стрелковое 1918",  "Атк+10% Защ+8%"),
-    td(T::Smg1936,          B::Infantry, 0, 4, 1936, 120, Some(T::Rifles1918),    None, "ПП и ранн. авт.",  "Атк+14% Прр+10%"),
-    td(T::AssaultRifle1942, B::Infantry, 0, 5, 1942, 135, Some(T::Smg1936),       None, "Автоматы WW2",     "Атк+18% Защ+12% Прр+12%"),
-    td(T::Mg1895,           B::Infantry, 1, 0, 1895,  75, None,                   None, "Пулемёт Максима",  "Защ+5% Атк+4%"),
-    td(T::Mg1914,           B::Infantry, 1, 1, 1914,  95, Some(T::Mg1895),        None, "Пулемёты 1914",    "Защ+8% Атк+6%"),
-    td(T::Mortars1915,      B::Infantry, 1, 2, 1915,  95, Some(T::Mg1914),        None, "Миномёты",         "Атк+6% Прр+6%"),
-    td(T::AtRifle1918,      B::Infantry, 1, 3, 1918, 100, Some(T::Mortars1915),   None, "ПТ-ружья 1918",    "Атк+5% Защ+8%"),
-    td(T::Mg1936,           B::Infantry, 1, 4, 1936, 115, Some(T::AtRifle1918),   None, "Единый пулемёт",   "Защ+10% Атк+8%"),
-    td(T::Rpg1942,          B::Infantry, 1, 5, 1942, 130, Some(T::Mg1936),        None, "Гранатомёты WW2",  "Атк+12% Прр+10%"),
-    td(T::Helmets1915,      B::Infantry, 2, 0, 1915,  80, None,                   None, "Стальные каски",   "Защ+5% Пот-4%"),
-    td(T::Mountaineers1914, B::Infantry, 2, 1, 1914,  95, None,                   None, "Горнострелки",     "Спец.бат. Защ+3% Орг+2"),
-    td(T::Marines1918,      B::Infantry, 2, 2, 1918, 105, Some(T::Mountaineers1914), None, "Морская пехота", "Спец.бат. Прр+4% Орг+2"),
-    td(T::Paratroopers1936, B::Infantry, 2, 3, 1936, 125, Some(T::Marines1918),   None, "ВДВ (десант)",     "Спец.бат. Прр+5% Орг+3"),
-
-    // 1: Вспомогательные роты (16..=30)
-    td(T::Eng1895,          B::Support, 0, 0, 1895,  70, None,                  None, "Сапёры I",          "Рота сап. Защ+10%"),
-    td(T::Eng1914,          B::Support, 0, 1, 1914,  90, Some(T::Eng1895),      None, "Сапёры II",         "Рота сап. Защ+12%"),
-    td(T::Eng1936,          B::Support, 0, 2, 1936, 115, Some(T::Eng1914),      None, "Сапёры III",        "Рота сап. Защ+15%"),
-    td(T::Recon1900,        B::Support, 1, 0, 1900,  75, None,                  None, "Разведка I",        "Рота разв. Прр+10%"),
-    td(T::Recon1916,        B::Support, 1, 1, 1916,  95, Some(T::Recon1900),    None, "Разведка II",       "Рота разв. Прр+12%"),
-    td(T::Recon1936,        B::Support, 1, 2, 1936, 115, Some(T::Recon1916),    None, "Разведка III",      "Рота разв. Прр+15%"),
-    td(T::Hosp1900,         B::Support, 2, 0, 1900,  75, None,                  None, "Госпиталь I",       "Рота госп. Пот-4%"),
-    td(T::Hosp1916,         B::Support, 2, 1, 1916,  95, Some(T::Hosp1900),     None, "Госпиталь II",      "Рота госп. Пот-6%"),
-    td(T::Hosp1938,         B::Support, 2, 2, 1938, 120, Some(T::Hosp1916),     None, "Госпиталь III",     "Рота госп. Пот-8%"),
-    td(T::Log1900,          B::Support, 3, 0, 1900,  75, None,                  None, "Снабжение I",       "Снабж.+10%"),
-    td(T::Log1918,          B::Support, 3, 1, 1918,  95, Some(T::Log1900),      None, "Снабжение II",      "Снабж.+12%"),
-    td(T::Log1936,          B::Support, 3, 2, 1936, 115, Some(T::Log1918),      None, "Снабжение III",     "Снабж.+15%"),
-    td(T::Sig1905,          B::Support, 4, 0, 1905,  80, None,                  None, "Полевая связь I",   "Восст.орг+8% Коорд+4%"),
-    td(T::Sig1918,          B::Support, 4, 1, 1918, 100, Some(T::Sig1905),      None, "Полевая связь II",  "Восст.орг+10% Коорд+5%"),
-    td(T::Sig1938,          B::Support, 4, 2, 1938, 120, Some(T::Sig1918),      None, "Полевая связь III", "Восст.орг+12% Коорд+6%"),
-
-    // 2: Танки, машины и броневики (31..=41)
-    td(T::ArmCar1904,       B::Armor, 0, 0, 1904,  80, None,                    None, "Броневики I",       "Броня: Атк+10% Прр+10%"),
-    td(T::ArmCar1914,       B::Armor, 0, 1, 1914,  95, Some(T::ArmCar1904),     None, "Броневики II",      "Броня: Атк+14% Прр+14%"),
-    td(T::ArmCar1928,       B::Armor, 0, 2, 1928, 110, Some(T::ArmCar1914),     None, "Броневики III",     "Броня: Атк+18% Прр+16%"),
-    td(T::Trucks1914,       B::Armor, 1, 0, 1914,  90, None,                    None, "Грузовики 1914",    "Арм: Прр+5% Снабж+5%"),
-    td(T::MotorInf1932,     B::Armor, 1, 1, 1932, 115, Some(T::Trucks1914),     None, "Мотопехота 1932",   "Откр.мото Прр+8%"),
-    td(T::MechApc1940,      B::Armor, 1, 2, 1940, 130, Some(T::MotorInf1932),   None, "БТР 1940",          "Откр.БТР Атк+10% Прр+10%"),
-    td(T::TankRhomb1916,    B::Armor, 2, 0, 1916, 120, None,                    None, "Ромб-танк 1916",    "Танк I Прр+12% Атк+8%"),
-    td(T::TankLight1918,    B::Armor, 2, 1, 1918, 120, Some(T::TankRhomb1916),  None, "Лёгкий танк 1918",  "Танк II Прр+14% Атк+10%"),
-    td(T::TankEarlyMed1934, B::Armor, 2, 2, 1934, 130, Some(T::TankLight1918),  None, "Ранн. сред. танк",  "Танк III Прр+16% Атк+14%"),
-    td(T::TankMed1939,      B::Armor, 2, 3, 1939, 140, Some(T::TankEarlyMed1934), None, "Средний танк 1939", "Танк IV Прр+20% Атк+18%"),
-    td(T::TankHeavy1942,    B::Armor, 2, 4, 1942, 150, Some(T::TankMed1939),    None, "Тяжёлый танк 1942", "Танк V Прр+24% Атк+20%"),
-
-    // 3: Авиация (42..=55)
-    td(T::Zepp1900,         B::Air, 0, 0, 1900,  80, None,                    None, "Дирижабль I",      "Бомб+8% Дальн+1"),
-    td(T::Zepp1914,         B::Air, 0, 1, 1914, 100, Some(T::Zepp1900),       None, "Дирижабль II",     "Бомб+12% Дальн+1"),
-    td(T::Fight1909,        B::Air, 1, 0, 1909,  85, None,                    None, "Биплан 1909",      "Возд.+10%"),
-    td(T::Fight1918,        B::Air, 1, 1, 1918, 100, Some(T::Fight1909),      None, "Моноплан 1918",    "Возд.+14%"),
-    td(T::Fight1936,        B::Air, 1, 2, 1936, 120, Some(T::Fight1918),      None, "Истребитель 1936", "Возд.+18%"),
-    td(T::Fight1942,        B::Air, 1, 3, 1942, 135, Some(T::Fight1936),      None, "Истребитель 1942", "Возд.+22%"),
-    td(T::Cas1915,          B::Air, 2, 0, 1915,  95, None,                    None, "Штурмовик 1915",   "Штурм+12%"),
-    td(T::Cas1936,          B::Air, 2, 1, 1936, 120, Some(T::Cas1915),        None, "Штурмовик 1936",   "Штурм+18%"),
-    td(T::Cas1942,          B::Air, 2, 2, 1942, 135, Some(T::Cas1936),        None, "Штурмовик 1942",   "Штурм+22%"),
-    td(T::Bomb1914,         B::Air, 3, 0, 1914,  95, None,                    None, "Бомбардир. 1914",  "Бомб+10%"),
-    td(T::Bomb1936,         B::Air, 3, 1, 1936, 120, Some(T::Bomb1914),       None, "Бомбардир. 1936",  "Бомб+15%"),
-    td(T::Bomb1942,         B::Air, 3, 2, 1942, 135, Some(T::Bomb1936),       None, "Бомбардир. 1942",  "Бомб+20%"),
-    td(T::CargoAir1918,     B::Air, 4, 0, 1918, 100, None,                    None, "Груз. авиа 1918",  "Возд.снабж.+10%"),
-    td(T::CargoAir1936,     B::Air, 4, 1, 1936, 120, Some(T::CargoAir1918),   None, "Груз. авиа 1936",  "Возд.снабж.+15%"),
-
-    // 4: Флот (56..=74)
-    td(T::Dd1895,           B::Navy, 0, 0, 1895,  75, None,              None, "Эсминец 1895",     "Флот+4%"),
-    td(T::Dd1910,           B::Navy, 0, 1, 1910,  90, Some(T::Dd1895),   None, "Эсминец 1910",     "Флот+6%"),
-    td(T::Dd1918,           B::Navy, 0, 2, 1918, 105, Some(T::Dd1910),   None, "Эсминец 1918",     "Флот+8%"),
-    td(T::Dd1936,           B::Navy, 0, 3, 1936, 120, Some(T::Dd1918),   None, "Эсминец 1936",     "Флот+10%"),
-    td(T::Cl1895,           B::Navy, 1, 0, 1895,  80, None,              None, "Бронепал. крейс.", "Флот+5%"),
-    td(T::Cl1910,           B::Navy, 1, 1, 1910,  95, Some(T::Cl1895),   None, "Крейсер 1910",     "Флот+7%"),
-    td(T::Cl1922,           B::Navy, 1, 2, 1922, 110, Some(T::Cl1910),   None, "Крейсер 1922",     "Флот+9%"),
-    td(T::Cl1936,           B::Navy, 1, 3, 1936, 125, Some(T::Cl1922),   None, "Крейсер 1936",     "Флот+11%"),
-    td(T::Bb1895,           B::Navy, 2, 0, 1895,  85, None,              None, "Броненосец 1895",  "Флот+6%"),
-    td(T::Bb1906,           B::Navy, 2, 1, 1906, 105, Some(T::Bb1895),   None, "Дредноут 1906",    "Флот+10%"),
-    td(T::Bb1914,           B::Navy, 2, 2, 1914, 120, Some(T::Bb1906),   None, "Сверхдредноут",    "Флот+12%"),
-    td(T::Bb1936,           B::Navy, 2, 3, 1936, 140, Some(T::Bb1914),   None, "Линкор 1936",      "Флот+16%"),
-    td(T::Sub1900,          B::Navy, 3, 0, 1900,  85, None,              None, "Подлодка 1900",    "Флот+4% (ПЛ I)"),
-    td(T::Sub1914,          B::Navy, 3, 1, 1914, 105, Some(T::Sub1900),  None, "Подлодка 1914",    "Флот+6% (ПЛ II)"),
-    td(T::Sub1936,          B::Navy, 3, 2, 1936, 125, Some(T::Sub1914),  None, "Подлодка 1936",    "Флот+8% (ПЛ III)"),
-    td(T::Sub1942,          B::Navy, 3, 3, 1942, 140, Some(T::Sub1936),  None, "Подлодка 1942",    "Флот+10% (ПЛ IV)"),
-    td(T::Cv1914,           B::Navy, 4, 0, 1914, 110, None,              None, "Гидроавиатрансп.", "Флот+5% (АВ I)"),
-    td(T::Cv1922,           B::Navy, 4, 1, 1922, 125, Some(T::Cv1914),   None, "Авианосец 1922",   "Флот+9% (АВ II)"),
-    td(T::Cv1936,           B::Navy, 4, 2, 1936, 140, Some(T::Cv1922),   None, "Авианосец 1936",   "Флот+13% (АВ III)"),
-
-    // 5: Наука и медицина (75..=84)
-    td(T::Lightbulb1890,      B::Science, 0, 0, 1890,  75, None,                    None, "Лампочка",         "Наука+4%"),
-    td(T::PowerGrid1910,      B::Science, 0, 1, 1910,  95, Some(T::Lightbulb1890),  None, "Электросети",      "Наука+5%"),
-    td(T::RadioPhys1920,      B::Science, 0, 2, 1920, 110, Some(T::PowerGrid1910),  None, "Радиофизика",      "Наука+6%"),
-    td(T::Computers1940,      B::Science, 0, 3, 1940, 130, Some(T::RadioPhys1920),  None, "Вычислители",      "Наука+8%"),
-    td(T::Antiseptics1895,    B::Science, 1, 0, 1895,  75, None,                    None, "Антисептика",      "Пот-5% Нас+3%"),
-    td(T::Vaccines1910,       B::Science, 1, 1, 1910,  95, Some(T::Antiseptics1895),None, "Вакцины",          "Пот-6% Нас+5%"),
-    td(T::Penicillin1938,     B::Science, 1, 2, 1938, 125, Some(T::Vaccines1910),   None, "Пенициллин",       "Пот-12% Нас+12%"),
-    td(T::Explosives1895,     B::Science, 2, 0, 1895,  80, None,                    None, "Взрывчатка",       "Арт.атк+8%"),
-    td(T::Optics1910,         B::Science, 2, 1, 1910,  95, Some(T::Explosives1895), None, "Оптика/дальн.",    "Флот+8% Арт+5%"),
-    td(T::SyntheticsChem1936, B::Science, 2, 2, 1936, 120, Some(T::Optics1910),     None, "Синтетика/химия",  "Вып+10% Атк+6%"),
-
-    // 6: Промышленность и ресурсы (85..=101)
-    td(T::Tools1895,          B::Industry, 0, 0, 1895,  80, None,                   None,                 "Станки I",          "Выпуск+6% · Эфф.+10%"),
-    td(T::Tools1910,          B::Industry, 0, 1, 1910,  95, Some(T::Tools1895),     None,                 "Станки II",         "Выпуск+7% · Эфф.+12%"),
-    td(T::Tools1918,          B::Industry, 0, 2, 1918, 110, Some(T::Tools1910),     None,                 "Станки III",        "Выпуск+8% · Эфф.+15%"),
-    td(T::Tools1936,          B::Industry, 0, 3, 1936, 125, Some(T::Tools1918),     None,                 "Станки IV",         "Выпуск+10% · Эфф.+18%"),
-    td(T::Constr1895,         B::Industry, 1, 0, 1895,  80, None,                   None,                 "Стройка I",         "Скорость стройки +8%"),
-    td(T::Constr1910,         B::Industry, 1, 1, 1910,  95, Some(T::Constr1895),    None,                 "Стройка II",        "Скорость стройки +10%"),
-    td(T::Constr1918,         B::Industry, 1, 2, 1918, 110, Some(T::Constr1910),    None,                 "Стройка III",       "Скорость стройки +10%"),
-    td(T::Constr1936,         B::Industry, 1, 3, 1936, 125, Some(T::Constr1918),    None,                 "Стройка IV",        "Скорость стройки +12%"),
-    td(T::ConcInd1910,        B::Industry, 2, 0, 1910, 100, None,                   Some(T::DispInd1910), "Концентр. пром. I", "Яч.+1 · Выпуск+8%"),
-    td(T::ConcInd1936,        B::Industry, 2, 1, 1936, 125, Some(T::ConcInd1910),   None,                 "Концентр. пром. II","Яч.+1 · Выпуск+12%"),
-    td(T::DispInd1910,        B::Industry, 2, 3, 1910, 100, None,                   Some(T::ConcInd1910), "Рассред. пром. I",  "Яч.+1 · Вып.+4% · Бомб.защ.+25%"),
-    td(T::DispInd1936,        B::Industry, 2, 4, 1936, 125, Some(T::DispInd1910),   None,                 "Рассред. пром. II", "Яч.+1 · Вып.+6% · Бомб.защ.+25%"),
-    td(T::Excav1900,          B::Industry, 3, 0, 1900,  80, None,                   None,                 "Добыча I",          "Добыча ресурсов +15%"),
-    td(T::Excav1916,          B::Industry, 3, 1, 1916, 100, Some(T::Excav1900),     None,                 "Добыча II",         "Добыча ресурсов +20%"),
-    td(T::Excav1936,          B::Industry, 3, 2, 1936, 120, Some(T::Excav1916),     None,                 "Добыча III",        "Добыча ресурсов +25%"),
-    td(T::Refinery1914,       B::Industry, 4, 0, 1914, 105, None,                   None,                 "Нефтедобыча и НПЗ", "Открывает НПЗ (нефть)"),
-    td(T::SynRubber1936,      B::Industry, 4, 1, 1936, 125, Some(T::Refinery1914),  None,                 "Синтетика и каучук","Открывает синт. каучук"),
+    td(T::Rifles1890,       B::Infantry, 0, 0, 1890,  60, None,                       None, "Винтовки 1890",     "Атк+4% Защ+4%"), // 0
+    td(T::Rifles1900,       B::Infantry, 0, 1, 1900,  75, Some(T::Rifles1890),        None, "Винтовки 1900",     "Атк+6% Защ+5%"), // 1
+    td(T::Rifles1910,       B::Infantry, 0, 2, 1910,  90, Some(T::Rifles1900),        None, "Винтовки 1910",     "Атк+8% Защ+7%"), // 2
+    td(T::Rifles1918,       B::Infantry, 0, 3, 1918, 100, Some(T::Rifles1910),        None, "Стрелковое 1918",   "Атк+10% Защ+8%"), // 3
+    td(T::Smg1936,          B::Infantry, 0, 6, 1936, 120, Some(T::SemiAuto1931),      None, "ПП и ранн. авт.",   "Атк+12% Прр+8%"), // 4
+    td(T::AssaultRifle1942, B::Infantry, 0, 7, 1942, 135, Some(T::Smg1936),           None, "Автоматы WW2",      "Атк+16% Защ+10% Прр+10%"), // 5
+    td(T::Mg1895,           B::Infantry, 1, 0, 1895,  75, None,                       None, "Пулемёт Максима",   "Защ+5% Атк+4%"), // 6
+    td(T::Mg1914,           B::Infantry, 1, 1, 1914,  90, Some(T::Mg1895),            None, "Пулемёты 1914",     "Защ+8% Атк+6%"), // 7
+    td(T::Mortars1915,      B::Infantry, 1, 2, 1915,  95, Some(T::Mg1914),            None, "Миномёты",          "Атк+6% Прр+6%"), // 8
+    td(T::AtRifle1918,      B::Infantry, 1, 3, 1918, 100, Some(T::Mortars1915),       None, "ПТ-ружья 1918",     "Атк+5% Защ+8%"), // 9
+    td(T::Mg1936,           B::Infantry, 1, 6, 1936, 115, Some(T::HeavyMortar1930),   None, "Единый пулемёт",    "Защ+10% Атк+8%"), // 10
+    td(T::Rpg1942,          B::Infantry, 1, 7, 1942, 130, Some(T::Mg1936),            None, "Гранатомёты WW2",   "Атк+12% Прр+10%"), // 11
+    td(T::Helmets1915,      B::Infantry, 2, 0, 1915,  80, None,                       None, "Стальные каски",    "Защ+5% Пот-4%"), // 12
+    td(T::Mountaineers1914, B::Infantry, 2, 2, 1914,  95, None,                       None, "Горнострелки",      "Спец.бат. Защ+3% Орг+2"), // 13
+    td(T::Marines1918,      B::Infantry, 2, 3, 1918, 105, Some(T::Mountaineers1914),   None, "Морская пехота",    "Спец.бат. Прр+4% Орг+2"), // 14
+    td(T::Paratroopers1936, B::Infantry, 2, 6, 1936, 125, Some(T::Jaegers1930),       None, "ВДВ (десант)",      "Спец.бат. Прр+5% Орг+3"), // 15
+    td(T::Eng1895,          B::Support, 0, 0, 1895,  70, None,                  None, "Сапёры I",          "Рота сап. Защ+10%"), // 16
+    td(T::Eng1914,          B::Support, 0, 1, 1914,  90, Some(T::Eng1895),      None, "Сапёры II",         "Рота сап. Защ+12%"), // 17
+    td(T::Eng1936,          B::Support, 0, 4, 1936, 115, Some(T::Eng1929),      None, "Сапёры V",          "Рота сап. Защ+14%"), // 18
+    td(T::Recon1900,        B::Support, 1, 0, 1900,  75, None,                  None, "Разведка I",        "Рота разв. Прр+10%"), // 19
+    td(T::Recon1916,        B::Support, 1, 1, 1916,  90, Some(T::Recon1900),    None, "Разведка II",       "Рота разв. Прр+12%"), // 20
+    td(T::Recon1936,        B::Support, 1, 4, 1936, 115, Some(T::Recon1930),    None, "Разведка V",        "Рота разв. Прр+14%"), // 21
+    td(T::Hosp1900,         B::Support, 2, 0, 1900,  75, None,                  None, "Госпиталь I",       "Рота госп. Пот-4%"), // 22
+    td(T::Hosp1916,         B::Support, 2, 1, 1916,  90, Some(T::Hosp1900),     None, "Госпиталь II",      "Рота госп. Пот-5%"), // 23
+    td(T::Hosp1938,         B::Support, 2, 4, 1938, 120, Some(T::Hosp1931),     None, "Госпиталь V",       "Рота госп. Пот-7%"), // 24
+    td(T::Log1900,          B::Support, 3, 0, 1900,  75, None,                  None, "Снабжение I",       "Снабж.+10%"), // 25
+    td(T::Log1918,          B::Support, 3, 1, 1918,  90, Some(T::Log1900),      None, "Снабжение II",      "Снабж.+12%"), // 26
+    td(T::Log1936,          B::Support, 3, 4, 1936, 115, Some(T::Log1930),      None, "Снабжение V",       "Снабж.+14%"), // 27
+    td(T::Sig1905,          B::Support, 4, 0, 1905,  80, None,                  None, "Полевая связь I",   "Восст.орг+8% Коорд+4%"), // 28
+    td(T::Sig1918,          B::Support, 4, 1, 1918,  95, Some(T::Sig1905),      None, "Полевая связь II",  "Восст.орг+10% Коорд+4%"), // 29
+    td(T::Sig1938,          B::Support, 4, 4, 1938, 120, Some(T::Sig1931),      None, "Полевая связь V",   "Восст.орг+12% Коорд+5%"), // 30
+    td(T::ArmCar1904,       B::Armor, 0, 0, 1904,  80, None,                       None, "Броневики I",       "Броня: Атк+10% Прр+10%"), // 31
+    td(T::ArmCar1914,       B::Armor, 0, 1, 1914,  95, Some(T::ArmCar1904),        None, "Броневики II",      "Броня: Атк+12% Прр+12%"), // 32
+    td(T::ArmCar1928,       B::Armor, 0, 3, 1928, 110, Some(T::ArmCar1921),        None, "Броневики IV",      "Броня: Атк+14% Прр+12%"), // 33
+    td(T::Trucks1914,       B::Armor, 1, 0, 1914,  90, None,                       None, "Грузовики 1914",    "Арм: Прр+5% Снабж+5%"), // 34
+    td(T::MotorInf1932,     B::Armor, 1, 3, 1932, 115, Some(T::Trucks1926),        None, "Мотопехота 1932",   "Откр.мото Прр+8%"), // 35
+    td(T::MechApc1940,      B::Armor, 1, 4, 1940, 130, Some(T::MotorInf1932),      None, "БТР 1940",          "Откр.БТР Атк+10% Прр+10%"), // 36
+    td(T::TankRhomb1916,    B::Armor, 2, 0, 1916, 115, None,                       None, "Ромб-танк 1916",    "Танк I Прр+12% Атк+8%"), // 37
+    td(T::TankLight1918,    B::Armor, 2, 1, 1918, 115, Some(T::TankRhomb1916),     None, "Лёгкий танк 1918",  "Танк II Прр+12% Атк+10%"), // 38
+    td(T::TankEarlyMed1934, B::Armor, 2, 4, 1934, 130, Some(T::TankCruiser1928),   None, "Ранн. сред. танк",  "Танк V Прр+14% Атк+12%"), // 39
+    td(T::TankMed1939,      B::Armor, 2, 5, 1939, 140, Some(T::TankEarlyMed1934),  None, "Средний танк 1939", "Танк VI Прр+18% Атк+16%"), // 40
+    td(T::TankHeavy1942,    B::Armor, 2, 6, 1942, 150, Some(T::TankMed1939),       None, "Тяжёлый танк 1942", "Танк VII Прр+22% Атк+18%"), // 41
+    td(T::Zepp1900,         B::Air, 0, 0, 1900,  80, None,                       None, "Дирижабль I",      "Бомб+8% Дальн+1"), // 42
+    td(T::Zepp1914,         B::Air, 0, 1, 1914,  95, Some(T::Zepp1900),          None, "Дирижабль II",     "Бомб+10% Дальн+1"), // 43
+    td(T::Fight1909,        B::Air, 1, 0, 1909,  85, None,                       None, "Биплан 1909",      "Возд.+10%"), // 44
+    td(T::Fight1918,        B::Air, 1, 1, 1918, 100, Some(T::Fight1909),         None, "Моноплан 1918",    "Возд.+12%"), // 45
+    td(T::Fight1936,        B::Air, 1, 4, 1936, 120, Some(T::Fight1930),         None, "Истребитель 1936", "Возд.+16%"), // 46
+    td(T::Fight1942,        B::Air, 1, 5, 1942, 135, Some(T::Fight1936),         None, "Истребитель 1942", "Возд.+20%"), // 47
+    td(T::Cas1915,          B::Air, 2, 0, 1915,  95, None,                       None, "Штурмовик 1915",   "Штурм+10%"), // 48
+    td(T::Cas1936,          B::Air, 2, 3, 1936, 120, Some(T::Cas1929),           None, "Штурмовик 1936",   "Штурм+16%"), // 49
+    td(T::Cas1942,          B::Air, 2, 4, 1942, 135, Some(T::Cas1936),           None, "Штурмовик 1942",   "Штурм+20%"), // 50
+    td(T::Bomb1914,         B::Air, 3, 0, 1914,  95, None,                       None, "Бомбардир. 1914",  "Бомб+10%"), // 51
+    td(T::Bomb1936,         B::Air, 3, 3, 1936, 120, Some(T::Bomb1928),          None, "Бомбардир. 1936",  "Бомб+14%"), // 52
+    td(T::Bomb1942,         B::Air, 3, 4, 1942, 135, Some(T::Bomb1936),          None, "Бомбардир. 1942",  "Бомб+18%"), // 53
+    td(T::CargoAir1918,     B::Air, 4, 0, 1918, 100, None,                       None, "Груз. авиа 1918",  "Возд.снабж.+8%"), // 54
+    td(T::CargoAir1936,     B::Air, 4, 3, 1936, 120, Some(T::CargoAir1931),      None, "Груз. авиа 1936",  "Возд.снабж.+12%"), // 55
+    td(T::Dd1895,           B::Navy, 0, 0, 1895,  75, None,              None, "Эсминец 1895",     "Флот+4%"), // 56
+    td(T::Dd1910,           B::Navy, 0, 1, 1910,  90, Some(T::Dd1895),   None, "Эсминец 1910",     "Флот+6%"), // 57
+    td(T::Dd1918,           B::Navy, 0, 2, 1918, 100, Some(T::Dd1910),   None, "Эсминец 1918",     "Флот+7%"), // 58
+    td(T::Dd1936,           B::Navy, 0, 5, 1936, 120, Some(T::Dd1930),   None, "Эсминец 1936",     "Флот+9%"), // 59
+    td(T::Cl1895,           B::Navy, 1, 0, 1895,  80, None,              None, "Бронепал. крейс.", "Флот+5%"), // 60
+    td(T::Cl1910,           B::Navy, 1, 1, 1910,  95, Some(T::Cl1895),   None, "Крейсер 1910",     "Флот+6%"), // 61
+    td(T::Cl1922,           B::Navy, 1, 3, 1922, 105, Some(T::Cl1916),   None, "Крейсер 1922",     "Флот+8%"), // 62
+    td(T::Cl1936,           B::Navy, 1, 5, 1936, 125, Some(T::Cl1929),   None, "Крейсер 1936",     "Флот+10%"), // 63
+    td(T::Bb1895,           B::Navy, 2, 0, 1895,  85, None,              None, "Броненосец 1895",  "Флот+6%"), // 64
+    td(T::Bb1906,           B::Navy, 2, 1, 1906, 100, Some(T::Bb1895),   None, "Дредноут 1906",    "Флот+9%"), // 65
+    td(T::Bb1914,           B::Navy, 2, 2, 1914, 115, Some(T::Bb1906),   None, "Сверхдредноут",    "Флот+11%"), // 66
+    td(T::Bb1936,           B::Navy, 2, 5, 1936, 140, Some(T::Bb1929),   None, "Линкор 1936",      "Флот+14%"), // 67
+    td(T::Sub1900,          B::Navy, 3, 0, 1900,  85, None,              None, "Подлодка 1900",    "Флот+4% (ПЛ I)"), // 68
+    td(T::Sub1914,          B::Navy, 3, 1, 1914, 100, Some(T::Sub1900),  None, "Подлодка 1914",    "Флот+5% (ПЛ II)"), // 69
+    td(T::Sub1936,          B::Navy, 3, 4, 1936, 125, Some(T::Sub1928),  None, "Подлодка 1936",    "Флот+7% (ПЛ V)"), // 70
+    td(T::Sub1942,          B::Navy, 3, 5, 1942, 140, Some(T::Sub1936),  None, "Подлодка 1942",    "Флот+9% (ПЛ VI)"), // 71
+    td(T::Cv1914,           B::Navy, 4, 0, 1914, 110, None,              None, "Гидроавиатрансп.", "Флот+5% (АВ I)"), // 72
+    td(T::Cv1922,           B::Navy, 4, 1, 1922, 120, Some(T::Cv1914),   None, "Авианосец 1922",   "Флот+8% (АВ II)"), // 73
+    td(T::Cv1936,           B::Navy, 4, 3, 1936, 140, Some(T::Cv1929),   None, "Авианосец 1936",   "Флот+12% (АВ IV)"), // 74
+    td(T::Lightbulb1890,      B::Science, 0, 0, 1890,  75, None,                      None, "Лампочка",         "Наука+4%"), // 75
+    td(T::PowerGrid1910,      B::Science, 0, 1, 1910,  90, Some(T::Lightbulb1890),    None, "Электросети",      "Наука+5%"), // 76
+    td(T::RadioPhys1920,      B::Science, 0, 2, 1920, 105, Some(T::PowerGrid1910),    None, "Радиофизика",      "Наука+5%"), // 77
+    td(T::Computers1940,      B::Science, 0, 5, 1940, 130, Some(T::EarlyRadar1934),   None, "Вычислители",      "Наука+8%"), // 78
+    td(T::Antiseptics1895,    B::Science, 1, 0, 1895,  75, None,                      None, "Антисептика",      "Пот-4% Нас+3%"), // 79
+    td(T::Vaccines1910,       B::Science, 1, 1, 1910,  90, Some(T::Antiseptics1895),  None, "Вакцины",          "Пот-5% Нас+4%"), // 80
+    td(T::Penicillin1938,     B::Science, 1, 5, 1938, 125, Some(T::Sulfonamides1931), None, "Пенициллин",       "Пот-10% Нас+10%"), // 81
+    td(T::Explosives1895,     B::Science, 2, 0, 1895,  80, None,                      None, "Взрывчатка",       "Арт.атк+8%"), // 82
+    td(T::Optics1910,         B::Science, 2, 1, 1910,  95, Some(T::Explosives1895),   None, "Оптика/дальн.",    "Флот+6% Арт+4%"), // 83
+    td(T::SyntheticsChem1936, B::Science, 2, 5, 1936, 120, Some(T::Polymers1930),     None, "Синтетика/химия",  "Вып+8% Атк+5%"), // 84
+    td(T::Tools1895,     B::Industry, 0, 0, 1895,  80, None,                   None,                 "Станки I",          "Выпуск+5% · Эфф.+8%"), // 85
+    td(T::Tools1910,     B::Industry, 0, 1, 1910,  90, Some(T::Tools1895),     None,                 "Станки II",         "Выпуск+6% · Эфф.+10%"), // 86
+    td(T::Tools1918,     B::Industry, 0, 2, 1918, 100, Some(T::Tools1910),     None,                 "Станки III",        "Выпуск+7% · Эфф.+12%"), // 87
+    td(T::Tools1936,     B::Industry, 0, 5, 1936, 125, Some(T::Tools1930),     None,                 "Станки VI",         "Выпуск+8% · Эфф.+14%"), // 88
+    td(T::Constr1895,    B::Industry, 1, 0, 1895,  80, None,                   None,                 "Стройка I",         "Скорость стройки +7%"), // 89
+    td(T::Constr1910,    B::Industry, 1, 1, 1910,  90, Some(T::Constr1895),    None,                 "Стройка II",        "Скорость стройки +8%"), // 90
+    td(T::Constr1918,    B::Industry, 1, 2, 1918, 100, Some(T::Constr1910),    None,                 "Стройка III",       "Скорость стройки +9%"), // 91
+    td(T::Constr1936,    B::Industry, 1, 5, 1936, 125, Some(T::Constr1930),    None,                 "Стройка VI",        "Скорость стройки +10%"), // 92
+    td(T::ConcInd1910,   B::Industry, 2, 0, 1910,  95, None,                   Some(T::DispInd1910), "Концентр. пром. I",  "Яч.+1 · Выпуск+7%"), // 93
+    td(T::ConcInd1936,   B::Industry, 2, 3, 1936, 125, Some(T::ConcInd1928),   None,                 "Концентр. пром. IV", "Яч.+1 · Выпуск+10%"), // 94
+    td(T::DispInd1910,   B::Industry, 2, 4, 1910,  95, None,                   Some(T::ConcInd1910), "Рассред. пром. I",   "Яч.+1 · Вып.+3% · Бомб.защ.+15%"), // 95
+    td(T::DispInd1936,   B::Industry, 2, 7, 1936, 125, Some(T::DispInd1928),   None,                 "Рассред. пром. IV",  "Яч.+1 · Вып.+5% · Бомб.защ.+20%"), // 96
+    td(T::Excav1900,     B::Industry, 3, 0, 1900,  80, None,                   None,                 "Добыча I",          "Добыча ресурсов +12%"), // 97
+    td(T::Excav1916,     B::Industry, 3, 2, 1916,  95, Some(T::Excav1912),     None,                 "Добыча III",        "Добыча ресурсов +15%"), // 98
+    td(T::Excav1936,     B::Industry, 3, 5, 1936, 120, Some(T::Excav1929),     None,                 "Добыча VI",         "Добыча ресурсов +18%"), // 99
+    td(T::Refinery1914,  B::Industry, 4, 0, 1914, 100, None,                   None,                 "Нефтедобыча и НПЗ", "Открывает НПЗ (нефть)"), // 100
+    td(T::SynRubber1936, B::Industry, 4, 3, 1936, 125, Some(T::Hydrog1928),    None,                 "Синтетика и каучук","Открывает синт. каучук"), // 101
+    td(T::Smg1924,         B::Infantry, 0, 4, 1924, 105, Some(T::Rifles1918),      None, "Ранние ПП 1924",     "Атк+6% Прр+5%"), // 102
+    td(T::SemiAuto1931,    B::Infantry, 0, 5, 1931, 112, Some(T::Smg1924),         None, "Самозарядки 1931",   "Атк+8% Защ+5%"), // 103
+    td(T::Lmg1924,         B::Infantry, 1, 4, 1924, 105, Some(T::AtRifle1918),     None, "Ручной пулемёт",     "Защ+7% Атк+5%"), // 104
+    td(T::HeavyMortar1930, B::Infantry, 1, 5, 1930, 110, Some(T::Lmg1924),         None, "Тяжёлый миномёт",    "Атк+7% Прр+6%"), // 105
+    td(T::Helmets1926,     B::Infantry, 2, 1, 1926,  90, Some(T::Helmets1915),     None, "Каски II 1926",      "Защ+5% Пот-3%"), // 106
+    td(T::Stormtroop1924,  B::Infantry, 2, 4, 1924, 110, Some(T::Marines1918),     None, "Штурмовые отряды",   "Спец.бат. Атк+4% Прр+4%"), // 107
+    td(T::Jaegers1930,     B::Infantry, 2, 5, 1930, 115, Some(T::Stormtroop1924),  None, "Егеря / рейдеры",    "Спец.бат. Защ+4% Орг+2"), // 108
+    td(T::Eng1922,   B::Support, 0, 2, 1922,  95, Some(T::Eng1914),   None, "Сапёры III",        "Рота сап. Защ+9%"), // 109
+    td(T::Eng1929,   B::Support, 0, 3, 1929, 105, Some(T::Eng1922),   None, "Сапёры IV",         "Рота сап. Защ+11%"), // 110
+    td(T::Recon1923, B::Support, 1, 2, 1923,  95, Some(T::Recon1916), None, "Разведка III",      "Рота разв. Прр+9%"), // 111
+    td(T::Recon1930, B::Support, 1, 3, 1930, 105, Some(T::Recon1923), None, "Разведка IV",       "Рота разв. Прр+11%"), // 112
+    td(T::Hosp1924,  B::Support, 2, 2, 1924,  95, Some(T::Hosp1916),  None, "Госпиталь III",     "Рота госп. Пот-4%"), // 113
+    td(T::Hosp1931,  B::Support, 2, 3, 1931, 105, Some(T::Hosp1924),  None, "Госпиталь IV",      "Рота госп. Пот-5%"), // 114
+    td(T::Log1924,   B::Support, 3, 2, 1924,  95, Some(T::Log1918),   None, "Снабжение III",     "Снабж.+9%"), // 115
+    td(T::Log1930,   B::Support, 3, 3, 1930, 105, Some(T::Log1924),   None, "Снабжение IV",      "Снабж.+11%"), // 116
+    td(T::Sig1925,   B::Support, 4, 2, 1925, 100, Some(T::Sig1918),   None, "Полевая связь III", "Восст.орг+8% Коорд+3%"), // 117
+    td(T::Sig1931,   B::Support, 4, 3, 1931, 110, Some(T::Sig1925),   None, "Полевая связь IV",  "Восст.орг+9% Коорд+4%"), // 118
+    td(T::ArmCar1921,      B::Armor, 0, 2, 1921, 100, Some(T::ArmCar1914),    None, "Броневики III",    "Броня: Атк+10% Прр+10%"), // 119
+    td(T::ArmCar1935,      B::Armor, 0, 4, 1935, 118, Some(T::ArmCar1928),    None, "Броневики V",      "Броня: Атк+14% Прр+12%"), // 120
+    td(T::Tractor1920,     B::Armor, 1, 1, 1920,  95, Some(T::Trucks1914),    None, "Арт. тягачи 1920", "Арм: Прр+4% Снабж+4%"), // 121
+    td(T::Trucks1926,      B::Armor, 1, 2, 1926, 105, Some(T::Tractor1920),   None, "Грузовики 1926",   "Арм: Прр+5% Снабж+5%"), // 122
+    td(T::Tank1923,        B::Armor, 2, 2, 1923, 120, Some(T::TankLight1918), None, "Сред. танк 1923",  "Танк III Прр+10% Атк+8%"), // 123
+    td(T::TankCruiser1928, B::Armor, 2, 3, 1928, 125, Some(T::Tank1923),      None, "Крейс. танк 1928", "Танк IV Прр+12% Атк+10%"), // 124
+    td(T::Zepp1922,     B::Air, 0, 2, 1922, 105, Some(T::Zepp1914),     None, "Дирижабль III",    "Бомб+8% Дальн+1"), // 125
+    td(T::Zepp1930,     B::Air, 0, 3, 1930, 115, Some(T::Zepp1922),     None, "Дирижабль IV",     "Бомб+10% Дальн+1"), // 126
+    td(T::Fight1924,    B::Air, 1, 2, 1924, 108, Some(T::Fight1918),    None, "Истребитель 1924", "Возд.+12%"), // 127
+    td(T::Fight1930,    B::Air, 1, 3, 1930, 114, Some(T::Fight1924),    None, "Истребитель 1930", "Возд.+14%"), // 128
+    td(T::Cas1922,      B::Air, 2, 1, 1922, 105, Some(T::Cas1915),      None, "Штурмовик 1922",   "Штурм+10%"), // 129
+    td(T::Cas1929,      B::Air, 2, 2, 1929, 112, Some(T::Cas1922),      None, "Штурмовик 1929",   "Штурм+12%"), // 130
+    td(T::Bomb1921,     B::Air, 3, 1, 1921, 105, Some(T::Bomb1914),     None, "Бомбардир. 1921",  "Бомб+10%"), // 131
+    td(T::Bomb1928,     B::Air, 3, 2, 1928, 112, Some(T::Bomb1921),     None, "Бомбардир. 1928",  "Бомб+12%"), // 132
+    td(T::CargoAir1925, B::Air, 4, 1, 1925, 108, Some(T::CargoAir1918), None, "Груз. авиа 1925",  "Возд.снабж.+8%"), // 133
+    td(T::CargoAir1931, B::Air, 4, 2, 1931, 114, Some(T::CargoAir1925), None, "Груз. авиа 1931",  "Возд.снабж.+10%"), // 134
+    td(T::Dd1924,  B::Navy, 0, 3, 1924, 108, Some(T::Dd1918),  None, "Эсминец 1924",     "Флот+6%"), // 135
+    td(T::Dd1930,  B::Navy, 0, 4, 1930, 114, Some(T::Dd1924),  None, "Эсминец 1930",     "Флот+7%"), // 136
+    td(T::Cl1916,  B::Navy, 1, 2, 1916, 100, Some(T::Cl1910),  None, "Крейсер 1916",     "Флот+6%"), // 137
+    td(T::Cl1929,  B::Navy, 1, 4, 1929, 116, Some(T::Cl1922),  None, "Тяж. крейс. 1929", "Флот+8%"), // 138
+    td(T::Bb1921,  B::Navy, 2, 3, 1921, 122, Some(T::Bb1914),  None, "Линкор 1921",      "Флот+9%"), // 139
+    td(T::Bb1929,  B::Navy, 2, 4, 1929, 130, Some(T::Bb1921),  None, "Линкор 1929",      "Флот+11%"), // 140
+    td(T::Sub1921, B::Navy, 3, 2, 1921, 108, Some(T::Sub1914), None, "Подлодка 1921",    "Флот+5% (ПЛ III)"), // 141
+    td(T::Sub1928, B::Navy, 3, 3, 1928, 116, Some(T::Sub1921), None, "Подлодка 1928",    "Флот+6% (ПЛ IV)"), // 142
+    td(T::Cv1929,  B::Navy, 4, 2, 1929, 130, Some(T::Cv1922),  None, "Авианосец 1929",   "Флот+10% (АВ III)"), // 143
+    td(T::VacuumTubes1927,  B::Science, 0, 3, 1927, 112, Some(T::RadioPhys1920),   None, "Радиолампы",      "Наука+5%"), // 144
+    td(T::EarlyRadar1934,   B::Science, 0, 4, 1934, 120, Some(T::VacuumTubes1927), None, "Ранний радар",    "Наука+6% Возд.+4%"), // 145
+    td(T::BloodTransf1917,  B::Science, 1, 2, 1917,  95, Some(T::Vaccines1910),    None, "Переливание",     "Пот-5% Нас+4%"), // 146
+    td(T::Vitamins1924,     B::Science, 1, 3, 1924, 105, Some(T::BloodTransf1917), None, "Витамины",        "Пот-4% Нас+5%"), // 147
+    td(T::Sulfonamides1931, B::Science, 1, 4, 1931, 115, Some(T::Vitamins1924),    None, "Сульфаниламиды",  "Пот-6% Нас+6%"), // 148
+    td(T::ChemInd1916,      B::Science, 2, 2, 1916,  98, Some(T::Optics1910),      None, "Химпром",         "Вып+4% Арт.атк+4%"), // 149
+    td(T::Rangefinder1923,  B::Science, 2, 3, 1923, 106, Some(T::ChemInd1916),     None, "Дальномеры",      "Флот+6% Арт.атк+4%"), // 150
+    td(T::Polymers1930,     B::Science, 2, 4, 1930, 114, Some(T::Rangefinder1923), None, "Полимеры",        "Вып+5% Атк+3%"), // 151
+    td(T::Tools1924,    B::Industry, 0, 3, 1924, 108, Some(T::Tools1918),    None, "Станки IV",          "Выпуск+6% · Эфф.+10%"), // 152
+    td(T::Tools1930,    B::Industry, 0, 4, 1930, 116, Some(T::Tools1924),    None, "Станки V",           "Выпуск+7% · Эфф.+12%"), // 153
+    td(T::Constr1924,   B::Industry, 1, 3, 1924, 108, Some(T::Constr1918),   None, "Стройка IV",         "Скорость стройки +8%"), // 154
+    td(T::Constr1930,   B::Industry, 1, 4, 1930, 116, Some(T::Constr1924),   None, "Стройка V",          "Скорость стройки +9%"), // 155
+    td(T::ConcInd1919,  B::Industry, 2, 1, 1919, 105, Some(T::ConcInd1910),  None, "Концентр. пром. II", "Выпуск+6%"), // 156
+    td(T::ConcInd1928,  B::Industry, 2, 2, 1928, 115, Some(T::ConcInd1919),  None, "Концентр. пром. III","Выпуск+8%"), // 157
+    td(T::DispInd1919,  B::Industry, 2, 5, 1919, 105, Some(T::DispInd1910),  None, "Рассред. пром. II",  "Вып.+3% · Бомб.защ.+15%"), // 158
+    td(T::DispInd1928,  B::Industry, 2, 6, 1928, 115, Some(T::DispInd1919),  None, "Рассред. пром. III", "Вып.+4% · Бомб.защ.+15%"), // 159
+    td(T::Excav1912,    B::Industry, 3, 1, 1912,  88, Some(T::Excav1900),    None, "Добыча II",          "Добыча ресурсов +12%"), // 160
+    td(T::Excav1923,    B::Industry, 3, 3, 1923, 104, Some(T::Excav1916),    None, "Добыча IV",          "Добыча ресурсов +15%"), // 161
+    td(T::Excav1929,    B::Industry, 3, 4, 1929, 112, Some(T::Excav1923),    None, "Добыча V",           "Добыча ресурсов +16%"), // 162
+    td(T::Cracking1921, B::Industry, 4, 1, 1921, 110, Some(T::Refinery1914), None, "Крекинг нефти",      "Улучш. НПЗ (топливо)"), // 163
+    td(T::Hydrog1928,   B::Industry, 4, 2, 1928, 118, Some(T::Cracking1921), None, "Гидрогенизация угля","Улучш. НПЗ (синтез)"), // 164
 ];
 
 pub fn tech_def(id: TechId) -> &'static TechDef {
@@ -418,16 +560,23 @@ pub struct ResearchSlot {
 pub struct ResearchState {
     pub max_slots: u8,
     pub unlocked: u128,
+    pub unlocked_hi: u128,
     pub slots: Vec<ResearchSlot>,
     pub bonuses: Vec<ResearchBonus>,
 }
 
-fn mask_of(list: &[TechId]) -> u128 {
-    let mut m = 0u128;
+fn masks_of(list: &[TechId]) -> (u128, u128) {
+    let mut lo = 0u128;
+    let mut hi = 0u128;
     for &id in list {
-        m |= 1u128 << (id as u8);
+        let v = id as u8;
+        if v < 128 {
+            lo |= 1u128 << v;
+        } else {
+            hi |= 1u128 << (v - 128);
+        }
     }
-    m
+    (lo, hi)
 }
 
 impl ResearchState {
@@ -471,7 +620,7 @@ impl ResearchState {
                     T::Tools1895,
                 ],
             ),
-            // Развитые миноры и доминионы (3 ячейки): ИСП, ПОР, БЕЛ, НИД, ШВЕ, БРА, АРГ, НОР, ЧИЛ, ДАН, ИНД, КАН, АВС, ЮАС, НЗЛ, ФИН
+            // Развитые миноры и доминионы (3 ячейки)
             10 | 11 | 12 | 13 | 14 | 19 | 20 | 23 | 26 | 35 | 49 | 50 | 51 | 52 | 53 | 55 => (
                 3,
                 &[
@@ -491,9 +640,11 @@ impl ResearchState {
             _ => (2, &[T::Rifles1890, T::Antiseptics1895]),
         };
 
+        let (unlocked, unlocked_hi) = masks_of(techs);
         Self {
             max_slots,
-            unlocked: mask_of(techs),
+            unlocked,
+            unlocked_hi,
             slots: Vec::new(),
             bonuses: Vec::new(),
         }
@@ -501,7 +652,22 @@ impl ResearchState {
 
     #[inline]
     pub fn has(&self, id: TechId) -> bool {
-        (self.unlocked & (1u128 << (id as u8))) != 0
+        let v = id as u8;
+        if v < 128 {
+            (self.unlocked & (1u128 << v)) != 0
+        } else {
+            (self.unlocked_hi & (1u128 << (v - 128))) != 0
+        }
+    }
+
+    #[inline]
+    fn set_unlocked(&mut self, id: TechId) {
+        let v = id as u8;
+        if v < 128 {
+            self.unlocked |= 1u128 << v;
+        } else {
+            self.unlocked_hi |= 1u128 << (v - 128);
+        }
     }
 
     #[inline]
@@ -649,20 +815,22 @@ impl ResearchState {
         }
         if !completed.is_empty() {
             for &tid in &completed {
-                self.unlocked |= 1u128 << (tid as u8);
+                self.set_unlocked(tid);
             }
             self.slots.retain(|s| !completed.contains(&s.tech));
         }
         completed
     }
 
-    // ===== ИГРОВЫЕ МОДИФИКАТОРЫ =====
+    // ===== ИГРОВЫЕ МОДИФИКАТОРЫ (сбалансированы под 165 технологий) =====
     pub fn research_speed_bonus(&self) -> f32 {
         let mut b = 0.0f32;
-        if self.has(T::Lightbulb1890) { b += 0.04; }
-        if self.has(T::PowerGrid1910) { b += 0.05; }
-        if self.has(T::RadioPhys1920) { b += 0.06; }
-        if self.has(T::Computers1940) { b += 0.08; }
+        for (t, v) in [
+            (T::Lightbulb1890, 0.04), (T::PowerGrid1910, 0.05), (T::RadioPhys1920, 0.05),
+            (T::VacuumTubes1927, 0.05), (T::EarlyRadar1934, 0.06), (T::Computers1940, 0.08),
+        ] {
+            if self.has(t) { b += v; }
+        }
         b
     }
 
@@ -670,10 +838,12 @@ impl ResearchState {
         let mut m = 1.0f32;
         for (t, v) in [
             (T::Rifles1890, 0.04), (T::Rifles1900, 0.06), (T::Rifles1910, 0.08),
-            (T::Rifles1918, 0.10), (T::Smg1936, 0.14), (T::AssaultRifle1942, 0.18),
+            (T::Rifles1918, 0.10), (T::Smg1924, 0.06), (T::SemiAuto1931, 0.08),
+            (T::Smg1936, 0.12), (T::AssaultRifle1942, 0.16),
             (T::Mg1895, 0.04), (T::Mg1914, 0.06), (T::Mortars1915, 0.06),
-            (T::AtRifle1918, 0.05), (T::Mg1936, 0.08), (T::Rpg1942, 0.12),
-            (T::SyntheticsChem1936, 0.06),
+            (T::AtRifle1918, 0.05), (T::Lmg1924, 0.05), (T::HeavyMortar1930, 0.07),
+            (T::Mg1936, 0.08), (T::Rpg1942, 0.12),
+            (T::Stormtroop1924, 0.04), (T::Polymers1930, 0.03), (T::SyntheticsChem1936, 0.05),
         ] {
             if self.has(t) { m += v; }
         }
@@ -684,9 +854,11 @@ impl ResearchState {
         let mut m = 1.0f32;
         for (t, v) in [
             (T::Rifles1890, 0.04), (T::Rifles1900, 0.05), (T::Rifles1910, 0.07),
-            (T::Rifles1918, 0.08), (T::AssaultRifle1942, 0.12),
+            (T::Rifles1918, 0.08), (T::SemiAuto1931, 0.05), (T::AssaultRifle1942, 0.10),
             (T::Mg1895, 0.05), (T::Mg1914, 0.08), (T::AtRifle1918, 0.08),
-            (T::Mg1936, 0.10), (T::Helmets1915, 0.05), (T::Mountaineers1914, 0.03),
+            (T::Lmg1924, 0.07), (T::Mg1936, 0.10),
+            (T::Helmets1915, 0.05), (T::Helmets1926, 0.05),
+            (T::Mountaineers1914, 0.03), (T::Jaegers1930, 0.04),
         ] {
             if self.has(t) { m += v; }
         }
@@ -696,8 +868,9 @@ impl ResearchState {
     pub fn inf_breakthrough_mult(&self) -> f32 {
         let mut m = 1.0f32;
         for (t, v) in [
-            (T::Smg1936, 0.10), (T::AssaultRifle1942, 0.12), (T::Mortars1915, 0.06),
-            (T::Rpg1942, 0.10), (T::Marines1918, 0.04), (T::Paratroopers1936, 0.05),
+            (T::Smg1924, 0.05), (T::Smg1936, 0.08), (T::AssaultRifle1942, 0.10),
+            (T::Mortars1915, 0.06), (T::HeavyMortar1930, 0.06), (T::Rpg1942, 0.10),
+            (T::Marines1918, 0.04), (T::Stormtroop1924, 0.04), (T::Paratroopers1936, 0.05),
         ] {
             if self.has(t) { m += v; }
         }
@@ -707,17 +880,21 @@ impl ResearchState {
     pub fn artillery_bonus_mult(&self) -> f32 {
         let mut m = 1.0f32;
         if self.has(T::Explosives1895) { m += 0.08; }
-        if self.has(T::Optics1910) { m += 0.05; }
+        if self.has(T::Optics1910) { m += 0.04; }
+        if self.has(T::ChemInd1916) { m += 0.04; }
+        if self.has(T::Rangefinder1923) { m += 0.04; }
         m
     }
 
     pub fn armor_attack_mult(&self) -> f32 {
         let mut m = 1.0f32;
         for (t, v) in [
-            (T::ArmCar1904, 0.10), (T::ArmCar1914, 0.14), (T::ArmCar1928, 0.18),
+            (T::ArmCar1904, 0.10), (T::ArmCar1914, 0.12), (T::ArmCar1921, 0.10),
+            (T::ArmCar1928, 0.14), (T::ArmCar1935, 0.14),
             (T::MechApc1940, 0.10),
-            (T::TankRhomb1916, 0.08), (T::TankLight1918, 0.10), (T::TankEarlyMed1934, 0.14),
-            (T::TankMed1939, 0.18), (T::TankHeavy1942, 0.20),
+            (T::TankRhomb1916, 0.08), (T::TankLight1918, 0.10),
+            (T::Tank1923, 0.08), (T::TankCruiser1928, 0.10),
+            (T::TankEarlyMed1934, 0.12), (T::TankMed1939, 0.16), (T::TankHeavy1942, 0.18),
         ] {
             if self.has(t) { m += v; }
         }
@@ -727,10 +904,13 @@ impl ResearchState {
     pub fn armor_breakthrough_mult(&self) -> f32 {
         let mut m = 1.0f32;
         for (t, v) in [
-            (T::ArmCar1904, 0.10), (T::ArmCar1914, 0.14), (T::ArmCar1928, 0.16),
-            (T::Trucks1914, 0.05), (T::MotorInf1932, 0.08), (T::MechApc1940, 0.10),
-            (T::TankRhomb1916, 0.12), (T::TankLight1918, 0.14), (T::TankEarlyMed1934, 0.16),
-            (T::TankMed1939, 0.20), (T::TankHeavy1942, 0.24),
+            (T::ArmCar1904, 0.10), (T::ArmCar1914, 0.12), (T::ArmCar1921, 0.10),
+            (T::ArmCar1928, 0.12), (T::ArmCar1935, 0.12),
+            (T::Trucks1914, 0.05), (T::Tractor1920, 0.04), (T::Trucks1926, 0.05),
+            (T::MotorInf1932, 0.08), (T::MechApc1940, 0.10),
+            (T::TankRhomb1916, 0.12), (T::TankLight1918, 0.12),
+            (T::Tank1923, 0.10), (T::TankCruiser1928, 0.12),
+            (T::TankEarlyMed1934, 0.14), (T::TankMed1939, 0.18), (T::TankHeavy1942, 0.22),
         ] {
             if self.has(t) { m += v; }
         }
@@ -739,50 +919,68 @@ impl ResearchState {
 
     pub fn support_eng_bonus(&self) -> f32 {
         let mut b = 0.0f32;
-        if self.has(T::Eng1895) { b += 0.10; }
-        if self.has(T::Eng1914) { b += 0.12; }
-        if self.has(T::Eng1936) { b += 0.15; }
+        for (t, v) in [
+            (T::Eng1895, 0.10), (T::Eng1914, 0.12), (T::Eng1922, 0.09),
+            (T::Eng1929, 0.11), (T::Eng1936, 0.14),
+        ] {
+            if self.has(t) { b += v; }
+        }
         b
     }
 
     pub fn support_recon_bonus(&self) -> f32 {
         let mut b = 0.0f32;
-        if self.has(T::Recon1900) { b += 0.10; }
-        if self.has(T::Recon1916) { b += 0.12; }
-        if self.has(T::Recon1936) { b += 0.15; }
+        for (t, v) in [
+            (T::Recon1900, 0.10), (T::Recon1916, 0.12), (T::Recon1923, 0.09),
+            (T::Recon1930, 0.11), (T::Recon1936, 0.14),
+        ] {
+            if self.has(t) { b += v; }
+        }
         b
     }
 
     pub fn support_hosp_save(&self) -> f32 {
         let mut s = 0.0f32;
-        if self.has(T::Hosp1900) { s += 0.04; }
-        if self.has(T::Hosp1916) { s += 0.06; }
-        if self.has(T::Hosp1938) { s += 0.08; }
+        for (t, v) in [
+            (T::Hosp1900, 0.04), (T::Hosp1916, 0.05), (T::Hosp1924, 0.04),
+            (T::Hosp1931, 0.05), (T::Hosp1938, 0.07),
+        ] {
+            if self.has(t) { s += v; }
+        }
         s
     }
 
     pub fn support_log_bonus(&self) -> f32 {
         let mut b = 0.0f32;
-        if self.has(T::Log1900) { b += 0.10; }
-        if self.has(T::Log1918) { b += 0.12; }
-        if self.has(T::Log1936) { b += 0.15; }
-        if self.has(T::Trucks1914) { b += 0.05; }
+        for (t, v) in [
+            (T::Log1900, 0.10), (T::Log1918, 0.12), (T::Log1924, 0.09),
+            (T::Log1930, 0.11), (T::Log1936, 0.14),
+            (T::Trucks1914, 0.05), (T::Tractor1920, 0.04), (T::Trucks1926, 0.05),
+        ] {
+            if self.has(t) { b += v; }
+        }
         b
     }
 
     pub fn signal_org_regen_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Sig1905) { m += 0.08; }
-        if self.has(T::Sig1918) { m += 0.10; }
-        if self.has(T::Sig1938) { m += 0.12; }
+        for (t, v) in [
+            (T::Sig1905, 0.08), (T::Sig1918, 0.10), (T::Sig1925, 0.08),
+            (T::Sig1931, 0.09), (T::Sig1938, 0.12),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
     pub fn signal_coord_bonus(&self) -> f32 {
         let mut b = 0.0f32;
-        if self.has(T::Sig1905) { b += 0.04; }
-        if self.has(T::Sig1918) { b += 0.05; }
-        if self.has(T::Sig1938) { b += 0.06; }
+        for (t, v) in [
+            (T::Sig1905, 0.04), (T::Sig1918, 0.04), (T::Sig1925, 0.03),
+            (T::Sig1931, 0.04), (T::Sig1938, 0.05),
+        ] {
+            if self.has(t) { b += v; }
+        }
         b
     }
 
@@ -790,24 +988,33 @@ impl ResearchState {
         let mut o = 0.0f32;
         if self.has(T::Mountaineers1914) { o += 2.0; }
         if self.has(T::Marines1918) { o += 2.0; }
+        if self.has(T::Jaegers1930) { o += 2.0; }
         if self.has(T::Paratroopers1936) { o += 3.0; }
         o
     }
 
     pub fn medicine_loss_save(&self) -> f32 {
         let mut s = 0.0f32;
-        if self.has(T::Helmets1915) { s += 0.04; }
-        if self.has(T::Antiseptics1895) { s += 0.05; }
-        if self.has(T::Vaccines1910) { s += 0.06; }
-        if self.has(T::Penicillin1938) { s += 0.12; }
+        for (t, v) in [
+            (T::Helmets1915, 0.04), (T::Helmets1926, 0.03),
+            (T::Antiseptics1895, 0.04), (T::Vaccines1910, 0.05),
+            (T::BloodTransf1917, 0.05), (T::Vitamins1924, 0.04),
+            (T::Sulfonamides1931, 0.06), (T::Penicillin1938, 0.10),
+        ] {
+            if self.has(t) { s += v; }
+        }
         s
     }
 
     pub fn manpower_growth_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Antiseptics1895) { m += 0.03; }
-        if self.has(T::Vaccines1910) { m += 0.05; }
-        if self.has(T::Penicillin1938) { m += 0.12; }
+        for (t, v) in [
+            (T::Antiseptics1895, 0.03), (T::Vaccines1910, 0.04),
+            (T::BloodTransf1917, 0.04), (T::Vitamins1924, 0.05),
+            (T::Sulfonamides1931, 0.06), (T::Penicillin1938, 0.10),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
@@ -848,47 +1055,53 @@ impl ResearchState {
         if tpl.grid.iter().any(|b| b.is_some()) {
             atk = atk.max(0.5);
         }
-        (atk, def.max(0.5), brk.max(0.5), sup_bonus.min(0.65), (1.0 - loss_save).clamp(0.45, 1.0))
+        (atk, def.max(0.5), brk.max(0.5), sup_bonus.min(0.65), (1.0 - loss_save).clamp(0.42, 1.0))
     }
 
     pub fn air_attack_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Fight1909) { m += 0.10; }
-        if self.has(T::Fight1918) { m += 0.14; }
-        if self.has(T::Fight1936) { m += 0.18; }
-        if self.has(T::Fight1942) { m += 0.22; }
+        for (t, v) in [
+            (T::Fight1909, 0.10), (T::Fight1918, 0.12), (T::Fight1924, 0.12),
+            (T::Fight1930, 0.14), (T::Fight1936, 0.16), (T::Fight1942, 0.20),
+            (T::EarlyRadar1934, 0.04),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
     pub fn air_ground_attack_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Zepp1900) { m += 0.08; }
-        if self.has(T::Zepp1914) { m += 0.12; }
-        if self.has(T::Cas1915) { m += 0.12; }
-        if self.has(T::Cas1936) { m += 0.18; }
-        if self.has(T::Cas1942) { m += 0.22; }
-        if self.has(T::Bomb1914) { m += 0.10; }
-        if self.has(T::Bomb1936) { m += 0.15; }
-        if self.has(T::Bomb1942) { m += 0.20; }
+        for (t, v) in [
+            (T::Zepp1900, 0.08), (T::Zepp1914, 0.10), (T::Zepp1922, 0.08), (T::Zepp1930, 0.10),
+            (T::Cas1915, 0.10), (T::Cas1922, 0.10), (T::Cas1929, 0.12), (T::Cas1936, 0.16), (T::Cas1942, 0.20),
+            (T::Bomb1914, 0.10), (T::Bomb1921, 0.10), (T::Bomb1928, 0.12), (T::Bomb1936, 0.14), (T::Bomb1942, 0.18),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
     pub fn cargo_air_supply_save(&self) -> f32 {
         let mut s = 0.0f32;
-        if self.has(T::CargoAir1918) { s += 0.10; }
-        if self.has(T::CargoAir1936) { s += 0.15; }
+        for (t, v) in [
+            (T::CargoAir1918, 0.08), (T::CargoAir1925, 0.08),
+            (T::CargoAir1931, 0.10), (T::CargoAir1936, 0.12),
+        ] {
+            if self.has(t) { s += v; }
+        }
         s
     }
 
     pub fn naval_power_mult(&self) -> f32 {
         let mut m = 1.0f32;
         for (t, v) in [
-            (T::Dd1895, 0.04), (T::Dd1910, 0.06), (T::Dd1918, 0.08), (T::Dd1936, 0.10),
-            (T::Cl1895, 0.05), (T::Cl1910, 0.07), (T::Cl1922, 0.09), (T::Cl1936, 0.11),
-            (T::Bb1895, 0.06), (T::Bb1906, 0.10), (T::Bb1914, 0.12), (T::Bb1936, 0.16),
-            (T::Sub1900, 0.04), (T::Sub1914, 0.06), (T::Sub1936, 0.08), (T::Sub1942, 0.10),
-            (T::Cv1914, 0.05), (T::Cv1922, 0.09), (T::Cv1936, 0.13),
-            (T::Optics1910, 0.08),
+            (T::Dd1895, 0.04), (T::Dd1910, 0.06), (T::Dd1918, 0.07), (T::Dd1924, 0.06), (T::Dd1930, 0.07), (T::Dd1936, 0.09),
+            (T::Cl1895, 0.05), (T::Cl1910, 0.06), (T::Cl1916, 0.06), (T::Cl1922, 0.08), (T::Cl1929, 0.08), (T::Cl1936, 0.10),
+            (T::Bb1895, 0.06), (T::Bb1906, 0.09), (T::Bb1914, 0.11), (T::Bb1921, 0.09), (T::Bb1929, 0.11), (T::Bb1936, 0.14),
+            (T::Sub1900, 0.04), (T::Sub1914, 0.05), (T::Sub1921, 0.05), (T::Sub1928, 0.06), (T::Sub1936, 0.07), (T::Sub1942, 0.09),
+            (T::Cv1914, 0.05), (T::Cv1922, 0.08), (T::Cv1929, 0.10), (T::Cv1936, 0.12),
+            (T::Optics1910, 0.06), (T::Rangefinder1923, 0.06),
         ] {
             if self.has(t) { m += v; }
         }
@@ -898,10 +1111,11 @@ impl ResearchState {
     pub fn factory_output_mult(&self) -> f32 {
         let mut m = 1.0f32;
         for (t, v) in [
-            (T::Tools1895, 0.06), (T::Tools1910, 0.07), (T::Tools1918, 0.08), (T::Tools1936, 0.10),
-            (T::ConcInd1910, 0.08), (T::ConcInd1936, 0.12),
-            (T::DispInd1910, 0.04), (T::DispInd1936, 0.06),
-            (T::SyntheticsChem1936, 0.10),
+            (T::Tools1895, 0.05), (T::Tools1910, 0.06), (T::Tools1918, 0.07),
+            (T::Tools1924, 0.06), (T::Tools1930, 0.07), (T::Tools1936, 0.08),
+            (T::ConcInd1910, 0.07), (T::ConcInd1919, 0.06), (T::ConcInd1928, 0.08), (T::ConcInd1936, 0.10),
+            (T::DispInd1910, 0.03), (T::DispInd1919, 0.03), (T::DispInd1928, 0.04), (T::DispInd1936, 0.05),
+            (T::ChemInd1916, 0.04), (T::Polymers1930, 0.05), (T::SyntheticsChem1936, 0.08),
         ] {
             if self.has(t) { m += v; }
         }
@@ -910,19 +1124,23 @@ impl ResearchState {
 
     pub fn factory_eff_gain_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Tools1895) { m += 0.10; }
-        if self.has(T::Tools1910) { m += 0.12; }
-        if self.has(T::Tools1918) { m += 0.15; }
-        if self.has(T::Tools1936) { m += 0.18; }
+        for (t, v) in [
+            (T::Tools1895, 0.08), (T::Tools1910, 0.10), (T::Tools1918, 0.12),
+            (T::Tools1924, 0.10), (T::Tools1930, 0.12), (T::Tools1936, 0.14),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
     pub fn build_speed_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Constr1895) { m += 0.08; }
-        if self.has(T::Constr1910) { m += 0.10; }
-        if self.has(T::Constr1918) { m += 0.10; }
-        if self.has(T::Constr1936) { m += 0.12; }
+        for (t, v) in [
+            (T::Constr1895, 0.07), (T::Constr1910, 0.08), (T::Constr1918, 0.09),
+            (T::Constr1924, 0.08), (T::Constr1930, 0.09), (T::Constr1936, 0.10),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
@@ -930,22 +1148,31 @@ impl ResearchState {
     #[allow(dead_code)]
     pub fn resource_yield_mult(&self) -> f32 {
         let mut m = 1.0f32;
-        if self.has(T::Excav1900) { m += 0.15; }
-        if self.has(T::Excav1916) { m += 0.20; }
-        if self.has(T::Excav1936) { m += 0.25; }
+        for (t, v) in [
+            (T::Excav1900, 0.12), (T::Excav1912, 0.12), (T::Excav1916, 0.15),
+            (T::Excav1923, 0.15), (T::Excav1929, 0.16), (T::Excav1936, 0.18),
+        ] {
+            if self.has(t) { m += v; }
+        }
         m
     }
 
     #[allow(dead_code)]
     pub fn refinery_tier(&self) -> u8 {
-        if self.has(T::SynRubber1936) { 2 } else if self.has(T::Refinery1914) { 1 } else { 0 }
+        if self.has(T::SynRubber1936) { 4 }
+        else if self.has(T::Hydrog1928) { 3 }
+        else if self.has(T::Cracking1921) { 2 }
+        else if self.has(T::Refinery1914) { 1 }
+        else { 0 }
     }
 
     #[allow(dead_code)]
     pub fn tank_tier(&self) -> u8 {
-        if self.has(T::TankHeavy1942) { 5 }
-        else if self.has(T::TankMed1939) { 4 }
-        else if self.has(T::TankEarlyMed1934) { 3 }
+        if self.has(T::TankHeavy1942) { 7 }
+        else if self.has(T::TankMed1939) { 6 }
+        else if self.has(T::TankEarlyMed1934) { 5 }
+        else if self.has(T::TankCruiser1928) { 4 }
+        else if self.has(T::Tank1923) { 3 }
         else if self.has(T::TankLight1918) { 2 }
         else if self.has(T::TankRhomb1916) { 1 }
         else { 0 }
@@ -954,12 +1181,14 @@ impl ResearchState {
     #[allow(dead_code)]
     pub fn factory_bomb_resist(&self) -> f32 {
         let mut r = 0.0f32;
-        if self.has(T::DispInd1910) { r += 0.25; }
-        if self.has(T::DispInd1936) { r += 0.25; }
+        if self.has(T::DispInd1910) { r += 0.15; }
+        if self.has(T::DispInd1919) { r += 0.15; }
+        if self.has(T::DispInd1928) { r += 0.15; }
+        if self.has(T::DispInd1936) { r += 0.20; }
         r
     }
 
-    // ===== СЕРИАЛИЗАЦИЯ В IFS2 (строка RES|{cid}|...) =====
+    // ===== СЕРИАЛИЗАЦИЯ В IFS2 (обратно совместимо: lo или lo:hi) =====
     pub fn serialize_res_fields(&self) -> String {
         let slots_s = if self.slots.is_empty() {
             "-".to_string()
@@ -986,7 +1215,7 @@ impl ResearchState {
                 .collect::<Vec<_>>()
                 .join(",")
         };
-        format!("{}|{:x}|{}|{}", self.max_slots, self.unlocked, slots_s, bonus_s)
+        format!("{}|{:x}:{:x}|{}|{}", self.max_slots, self.unlocked, self.unlocked_hi, slots_s, bonus_s)
     }
 
     pub fn apply_res_fields(&mut self, p: &[&str]) {
@@ -994,8 +1223,16 @@ impl ResearchState {
             return;
         }
         self.max_slots = p[2].parse::<u8>().unwrap_or(self.max_slots).clamp(2, 5);
-        if let Ok(mask) = u128::from_str_radix(p[3], 16) {
+        if let Some((lo_s, hi_s)) = p[3].split_once(':') {
+            if let Ok(lo) = u128::from_str_radix(lo_s, 16) {
+                self.unlocked = lo;
+            }
+            if let Ok(hi) = u128::from_str_radix(hi_s, 16) {
+                self.unlocked_hi = hi;
+            }
+        } else if let Ok(mask) = u128::from_str_radix(p[3], 16) {
             self.unlocked = mask;
+            self.unlocked_hi = 0;
         }
         self.slots.clear();
         if p[4] != "-" && !p[4].is_empty() {
@@ -1056,6 +1293,7 @@ impl ResearchState {
     }
 }
 
+// =====================================================================
 // =====================================================================
 // ВЕКТОРНЫЕ ИКОНКИ И МОБИЛЬНЫЙ UI ОКНА «НАУКА» (БЕЗ ЭМОДЗИ!)
 // =====================================================================
@@ -1203,92 +1441,134 @@ fn draw_gear_icon(
     draw_circle_lines(cx, cy, r * 0.30, (r * 0.08).max(0.7), outer_col);
 }
 
+
 fn tech_card_label(id: TechId) -> &'static str {
     match id {
-        // Пехота
-        T::Rifles1890 | T::Rifles1900 | T::Rifles1910 => "Винтовки",
+        // Пехота (8 колонок)
+        T::Rifles1890 | T::Rifles1900 | T::Rifles1910 => "Винт.",
         T::Rifles1918 => "Стрелк.",
-        T::Smg1936 => "ПП/Авт.",
-        T::AssaultRifle1942 => "Автомат",
-        T::Mg1895 | T::Mg1914 | T::Mg1936 => "Пулемёт",
-        T::Mortars1915 => "Миномёт",
-        T::AtRifle1918 => "ПТ-ружьё",
-        T::Rpg1942 => "Гранатом.",
+        T::Smg1924 => "ПП 24",
+        T::SemiAuto1931 => "Самоз.",
+        T::Smg1936 => "ПП 36",
+        T::AssaultRifle1942 => "Автом.",
+        T::Mg1895 | T::Mg1914 | T::Mg1936 => "Пулем.",
+        T::Mortars1915 => "Мином.",
+        T::AtRifle1918 => "ПТ-р.",
+        T::Lmg1924 => "Руч.П.",
+        T::HeavyMortar1930 => "Т.Мин.",
+        T::Rpg1942 => "Гран.",
         T::Helmets1915 => "Каски",
+        T::Helmets1926 => "Каск.II",
         T::Mountaineers1914 => "Горные",
         T::Marines1918 => "Морпех",
+        T::Stormtroop1924 => "Штурм.",
+        T::Jaegers1930 => "Егеря",
         T::Paratroopers1936 => "ВДВ",
-        // Промышленность
-        T::Tools1895 => "Станки I",
-        T::Tools1910 => "Станки II",
-        T::Tools1918 => "Станки III",
-        T::Tools1936 => "Станки IV",
-        T::Constr1895 => "Стройка I",
-        T::Constr1910 => "Стройка II",
-        T::Constr1918 => "Стройка III",
-        T::Constr1936 => "Стройка IV",
-        T::ConcInd1910 => "Конц. I",
-        T::ConcInd1936 => "Конц. II",
-        T::DispInd1910 => "Расср. I",
-        T::DispInd1936 => "Расср. II",
-        T::Excav1900 => "Добыча I",
-        T::Excav1916 => "Добыча II",
-        T::Excav1936 => "Добыча III",
-        T::Refinery1914 => "Нефть",
-        T::SynRubber1936 => "Синтетика",
-        // Поддержка
+        // Промышленность (6 колонок, Row 2 — 4+4)
+        T::Tools1895 => "Ст.I",
+        T::Tools1910 => "Ст.II",
+        T::Tools1918 => "Ст.III",
+        T::Tools1924 => "Ст.IV",
+        T::Tools1930 => "Ст.V",
+        T::Tools1936 => "Ст.VI",
+        T::Constr1895 => "Стр.I",
+        T::Constr1910 => "Стр.II",
+        T::Constr1918 => "Стр.III",
+        T::Constr1924 => "Стр.IV",
+        T::Constr1930 => "Стр.V",
+        T::Constr1936 => "Стр.VI",
+        T::ConcInd1910 => "I",
+        T::ConcInd1919 => "II",
+        T::ConcInd1928 => "III",
+        T::ConcInd1936 => "IV",
+        T::DispInd1910 => "I",
+        T::DispInd1919 => "II",
+        T::DispInd1928 => "III",
+        T::DispInd1936 => "IV",
+        T::Excav1900 => "Доб.I",
+        T::Excav1912 => "Доб.II",
+        T::Excav1916 => "Доб.III",
+        T::Excav1923 => "Доб.IV",
+        T::Excav1929 => "Доб.V",
+        T::Excav1936 => "Доб.VI",
+        T::Refinery1914 => "НПЗ",
+        T::Cracking1921 => "Крекинг",
+        T::Hydrog1928 => "Гидрог.",
+        T::SynRubber1936 => "Каучук",
+        // Поддержка (5x5)
         T::Eng1895 => "Сапёры I",
         T::Eng1914 => "Сапёры II",
-        T::Eng1936 => "Сапёры III",
-        T::Recon1900 => "Разведка I",
-        T::Recon1916 => "Разведка II",
-        T::Recon1936 => "Разведка III",
-        T::Hosp1900 => "Госпиталь I",
-        T::Hosp1916 => "Госпиталь II",
-        T::Hosp1938 => "Госпиталь III",
+        T::Eng1922 => "Сапёры III",
+        T::Eng1929 => "Сапёры IV",
+        T::Eng1936 => "Сапёры V",
+        T::Recon1900 => "Разв. I",
+        T::Recon1916 => "Разв. II",
+        T::Recon1923 => "Разв. III",
+        T::Recon1930 => "Разв. IV",
+        T::Recon1936 => "Разв. V",
+        T::Hosp1900 => "Госп. I",
+        T::Hosp1916 => "Госп. II",
+        T::Hosp1924 => "Госп. III",
+        T::Hosp1931 => "Госп. IV",
+        T::Hosp1938 => "Госп. V",
         T::Log1900 => "Снабж. I",
         T::Log1918 => "Снабж. II",
-        T::Log1936 => "Снабж. III",
+        T::Log1924 => "Снабж. III",
+        T::Log1930 => "Снабж. IV",
+        T::Log1936 => "Снабж. V",
         T::Sig1905 => "Связь I",
         T::Sig1918 => "Связь II",
-        T::Sig1938 => "Связь III",
-        // Бронетехника
-        T::ArmCar1904 | T::ArmCar1914 | T::ArmCar1928 => "Броневик",
-        T::Trucks1914 => "Грузовик",
-        T::MotorInf1932 => "Мотопех.",
+        T::Sig1925 => "Связь III",
+        T::Sig1931 => "Связь IV",
+        T::Sig1938 => "Связь V",
+        // Бронетехника (7 колонок)
+        T::ArmCar1904 | T::ArmCar1914 | T::ArmCar1921 | T::ArmCar1928 | T::ArmCar1935 => "Бронев.",
+        T::Trucks1914 | T::Trucks1926 => "Грузов.",
+        T::Tractor1920 => "Тягачи",
+        T::MotorInf1932 => "Мотоп.",
         T::MechApc1940 => "БТР",
-        T::TankRhomb1916 => "Ромб-танк",
-        T::TankLight1918 => "Лёгк. танк",
-        T::TankEarlyMed1934 | T::TankMed1939 => "Ср. танк",
-        T::TankHeavy1942 => "Тяж. танк",
-        // Авиация
-        T::Zepp1900 | T::Zepp1914 => "Дирижабль",
+        T::TankRhomb1916 => "Ромб",
+        T::TankLight1918 => "Лёгк.",
+        T::Tank1923 => "Танк 23",
+        T::TankCruiser1928 => "Крейс.",
+        T::TankEarlyMed1934 | T::TankMed1939 => "Ср.танк",
+        T::TankHeavy1942 => "Тяж.",
+        // Авиация (6 колонок)
+        T::Zepp1900 | T::Zepp1914 | T::Zepp1922 | T::Zepp1930 => "Дириж.",
         T::Fight1909 => "Биплан",
-        T::Fight1918 => "Моноплан",
-        T::Fight1936 | T::Fight1942 => "Истребит.",
-        T::Cas1915 | T::Cas1936 | T::Cas1942 => "Штурмовик",
-        T::Bomb1914 | T::Bomb1936 | T::Bomb1942 => "Бомбард.",
-        T::CargoAir1918 | T::CargoAir1936 => "Груз. авиа",
-        // Флот
-        T::Dd1895 | T::Dd1910 | T::Dd1918 | T::Dd1936 => "Эсминец",
-        T::Cl1895 | T::Cl1910 | T::Cl1922 | T::Cl1936 => "Крейсер",
-        T::Bb1895 => "Броненосец",
-        T::Bb1906 => "Дредноут",
-        T::Bb1914 => "Сверхдредн.",
-        T::Bb1936 => "Линкор",
-        T::Sub1900 | T::Sub1914 | T::Sub1936 | T::Sub1942 => "Подлодка",
-        T::Cv1914 => "Гидроавиа",
-        T::Cv1922 | T::Cv1936 => "Авианосец",
-        // Наука
-        T::Lightbulb1890 => "Лампочка",
+        T::Fight1918 => "Монопл.",
+        T::Fight1924 | T::Fight1930 | T::Fight1936 | T::Fight1942 => "Истреб.",
+        T::Cas1915 | T::Cas1922 | T::Cas1929 | T::Cas1936 | T::Cas1942 => "Штурм.",
+        T::Bomb1914 | T::Bomb1921 | T::Bomb1928 | T::Bomb1936 | T::Bomb1942 => "Бомб.",
+        T::CargoAir1918 | T::CargoAir1925 | T::CargoAir1931 | T::CargoAir1936 => "Груз.",
+        // Флот (6 колонок)
+        T::Dd1895 | T::Dd1910 | T::Dd1918 | T::Dd1924 | T::Dd1930 | T::Dd1936 => "Эсмин.",
+        T::Cl1895 | T::Cl1910 | T::Cl1916 | T::Cl1922 | T::Cl1929 | T::Cl1936 => "Крейс.",
+        T::Bb1895 => "Брон.",
+        T::Bb1906 => "Дредн.",
+        T::Bb1914 => "Св.др.",
+        T::Bb1921 | T::Bb1929 | T::Bb1936 => "Линкор",
+        T::Sub1900 | T::Sub1914 | T::Sub1921 | T::Sub1928 | T::Sub1936 | T::Sub1942 => "Подл.",
+        T::Cv1914 => "Гидро",
+        T::Cv1922 | T::Cv1929 | T::Cv1936 => "Авиан.",
+        // Наука (6x3)
+        T::Lightbulb1890 => "Лампа",
         T::PowerGrid1910 => "Электро",
-        T::RadioPhys1920 => "Радиофиз.",
-        T::Computers1940 => "Вычислит.",
-        T::Antiseptics1895 => "Антисепт.",
-        T::Vaccines1910 => "Вакцины",
-        T::Penicillin1938 => "Пеницилл.",
+        T::RadioPhys1920 => "Радио",
+        T::VacuumTubes1927 => "Лампы",
+        T::EarlyRadar1934 => "Радар",
+        T::Computers1940 => "Вычисл.",
+        T::Antiseptics1895 => "Антис.",
+        T::Vaccines1910 => "Вакц.",
+        T::BloodTransf1917 => "Кровь",
+        T::Vitamins1924 => "Витам.",
+        T::Sulfonamides1931 => "Сульф.",
+        T::Penicillin1938 => "Пениц.",
         T::Explosives1895 => "Взрывч.",
         T::Optics1910 => "Оптика",
+        T::ChemInd1916 => "Химпр.",
+        T::Rangefinder1923 => "Дальн.",
+        T::Polymers1930 => "Полим.",
         T::SyntheticsChem1936 => "Химия",
     }
 }
@@ -1619,19 +1899,20 @@ fn draw_branch_icon(branch: TechBranch, cx: f32, cy: f32, sz: f32, col: Color) {
     }
 }
 
+
 fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
     let k = shade_k(col);
     let d = tech_def(id);
     match id {
         // --- Пехота ---
-        T::Helmets1915 => {
+        T::Helmets1915 | T::Helmets1926 => {
             draw_circle(cx, cy - sz * 0.02, sz * 0.29, col);
             draw_rectangle(cx - sz * 0.05, cy - sz * 0.34, sz * 0.10, sz * 0.28, sc_rgb(214, 222, 232, 255, k));
             draw_rectangle(cx - sz * 0.42, cy + sz * 0.08, sz * 0.84, sz * 0.10, col);
             draw_line(cx - sz * 0.32, cy + sz * 0.18, cx - sz * 0.22, cy + sz * 0.34, 1.0, sc_rgb(138, 102, 68, 255, k));
             draw_line(cx + sz * 0.32, cy + sz * 0.18, cx + sz * 0.22, cy + sz * 0.34, 1.0, sc_rgb(138, 102, 68, 255, k));
         }
-        T::Mountaineers1914 => {
+        T::Mountaineers1914 | T::Jaegers1930 => {
             draw_triangle(vec2(cx - sz * 0.14, cy - sz * 0.30), vec2(cx - sz * 0.44, cy + sz * 0.30), vec2(cx + sz * 0.18, cy + sz * 0.30), sc_rgb(122, 134, 146, 255, k));
             draw_triangle(vec2(cx + sz * 0.12, cy - sz * 0.34), vec2(cx - sz * 0.18, cy + sz * 0.30), vec2(cx + sz * 0.44, cy + sz * 0.30), col);
             // Снежные шапки
@@ -1650,7 +1931,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_line(cx + sz * 0.28, cy - sz * 0.11, cx, cy + sz * 0.28, 0.9, sc_rgb(220, 224, 214, 255, k));
             draw_circle(cx, cy + sz * 0.28, sz * 0.07, sc_rgb(232, 198, 134, 255, k));
         }
-        T::Mortars1915 => {
+        T::Mortars1915 | T::HeavyMortar1930 => {
             draw_rectangle(cx - sz * 0.28, cy + sz * 0.26, sz * 0.34, sz * 0.09, sc_rgb(96, 102, 110, 255, k));
             draw_line(cx - sz * 0.16, cy + sz * 0.26, cx + sz * 0.22, cy - sz * 0.22, (sz * 0.16).max(1.8), col);
             draw_line(cx + sz * 0.06, cy - sz * 0.02, cx + sz * 0.28, cy + sz * 0.32, 1.3, sc_rgb(164, 172, 180, 255, k));
@@ -1658,20 +1939,20 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_circle(cx + sz * 0.32, cy - sz * 0.32, sz * 0.07, sc_rgb(244, 194, 92, 255, k));
         }
         // --- Промышленность (детализированные отдельные иконки) ---
-        T::Tools1895 | T::Tools1910 | T::Tools1918 | T::Tools1936 => {
+        T::Tools1895 | T::Tools1910 | T::Tools1918 | T::Tools1924 | T::Tools1930 | T::Tools1936 => {
             let brass = sc_rgb(214, 166, 78, 255, k);
             let steel = sc_rgb(208, 218, 228, 255, k);
             let dark = Color::from_rgba(18, 24, 30, 255);
             let main_col = match id {
                 T::Tools1895 => brass,
                 T::Tools1910 => sc_rgb(226, 194, 112, 255, k),
-                T::Tools1918 => steel,
+                T::Tools1918 | T::Tools1924 => steel,
                 _ => sc_rgb(156, 226, 232, 255, k),
             };
             draw_gear_icon(cx - sz * 0.12, cy + sz * 0.08, sz * 0.26, 8, 0.2, main_col, sc_rgb(92, 98, 108, 255, k), dark);
             draw_gear_icon(cx + sz * 0.21, cy - sz * 0.16, sz * 0.17, 6, 0.5, steel, sc_rgb(76, 84, 92, 255, k), dark);
         }
-        T::Constr1895 | T::Constr1910 | T::Constr1918 | T::Constr1936 => {
+        T::Constr1895 | T::Constr1910 | T::Constr1918 | T::Constr1924 | T::Constr1930 | T::Constr1936 => {
             let crane = sc_rgb(228, 178, 72, 255, k);
             let bldg = sc_rgb(104, 112, 122, 255, k);
             let win = sc_rgb(246, 196, 98, 255, k);
@@ -1690,7 +1971,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_line(cx - sz * 0.24, cy - sz * 0.22, cx - sz * 0.24, cy - sz * 0.05, 1.0, WHITE);
             draw_rectangle(cx - sz * 0.34, cy - sz * 0.06, sz * 0.20, sz * 0.05, sc_rgb(198, 206, 216, 255, k));
         }
-        T::ConcInd1910 | T::ConcInd1936 => {
+        T::ConcInd1910 | T::ConcInd1919 | T::ConcInd1928 | T::ConcInd1936 => {
             let accent = sc_rgb(242, 184, 84, 255, k);
             let brick = sc_rgb(162, 88, 60, 255, k);
             let win = sc_rgb(252, 208, 102, 255, k);
@@ -1708,7 +1989,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_rectangle(wx, cy + sz * 0.22, sz * 0.09, sz * 0.08, win);
             }
         }
-        T::DispInd1910 | T::DispInd1936 => {
+        T::DispInd1910 | T::DispInd1919 | T::DispInd1928 | T::DispInd1936 => {
             let steel_blue = sc_rgb(112, 184, 224, 255, k);
             let wall = sc_rgb(88, 102, 118, 255, k);
             let win = sc_rgb(232, 212, 128, 255, k);
@@ -1730,7 +2011,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_triangle(vec2(cx, cy + sz * 0.22), vec2(cx - sz * 0.09, cy + sz * 0.04), vec2(cx + sz * 0.09, cy + sz * 0.04), steel_blue);
             draw_rectangle(cx - sz * 0.09, cy - sz * 0.06, sz * 0.18, sz * 0.11, steel_blue);
         }
-        T::Excav1900 | T::Excav1916 | T::Excav1936 => {
+        T::Excav1900 | T::Excav1912 | T::Excav1916 | T::Excav1923 | T::Excav1929 | T::Excav1936 => {
             let rock = sc_rgb(92, 98, 108, 255, k);
             let ore = sc_rgb(232, 178, 78, 255, k);
             let wood = sc_rgb(184, 122, 62, 255, k);
@@ -1744,7 +2025,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_triangle(vec2(cx - sz * 0.18, cy - sz * 0.26), vec2(cx - sz * 0.06, cy - sz * 0.33), vec2(cx - sz * 0.08, cy - sz * 0.18), steel);
             draw_triangle(vec2(cx + sz * 0.34, cy + sz * 0.10), vec2(cx + sz * 0.24, cy - sz * 0.04), vec2(cx + sz * 0.18, cy + sz * 0.08), steel);
         }
-        T::Refinery1914 => {
+        T::Refinery1914 | T::Cracking1921 => {
             let steel = sc_rgb(176, 186, 196, 255, k);
             let oil = sc_rgb(238, 178, 52, 255, k);
             // Нефтяная вышка слева
@@ -1759,7 +2040,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_circle(cx + sz * 0.24, cy + sz * 0.14, sz * 0.18, oil);
             draw_circle(cx + sz * 0.18, cy + sz * 0.10, sz * 0.045, Color::from_rgba(255, 248, 210, 220));
         }
-        T::SynRubber1936 => {
+        T::Hydrog1928 | T::SynRubber1936 => {
             draw_flask_icon(cx - sz * 0.12, cy + sz * 0.02, sz * 0.88, sc_rgb(92, 232, 182, 255, k));
             // Молекула/капля каучука
             let atom = sc_rgb(236, 198, 92, 255, k);
@@ -1770,7 +2051,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_circle(cx + sz * 0.22, cy + sz * 0.22, sz * 0.085, atom);
         }
         // --- Медицина (в ветке Наука) ---
-        T::Antiseptics1895 | T::Vaccines1910 | T::Penicillin1938 => {
+        T::Antiseptics1895 | T::Vaccines1910 | T::BloodTransf1917 | T::Vitamins1924 | T::Sulfonamides1931 | T::Penicillin1938 => {
             let red = sc_rgb(232, 78, 76, 255, k);
             draw_rectangle(cx - sz * 0.30, cy - sz * 0.30, sz * 0.60, sz * 0.60, sc_rgb(238, 242, 246, 255, k));
             draw_rectangle_lines(cx - sz * 0.30, cy - sz * 0.30, sz * 0.60, sz * 0.60, 1.0, red);
@@ -1803,7 +2084,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 }
             }
         }
-        T::Optics1910 => {
+        T::Optics1910 | T::Rangefinder1923 => {
             let lens = sc_rgb(122, 212, 242, 255, k);
             draw_circle_lines(cx, cy, sz * 0.32, 1.5, col);
             draw_circle(cx, cy, sz * 0.24, Color::from_rgba(24, 52, 68, 220));
@@ -1817,7 +2098,30 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
             draw_triangle(vec2(cx, cy - sz * 0.32), vec2(cx - sz * 0.16, cy - sz * 0.06), vec2(cx + sz * 0.16, cy - sz * 0.06), spark);
             draw_circle(cx, cy - sz * 0.34, sz * 0.08, sc_rgb(255, 228, 130, 255, k));
         }
-        T::SyntheticsChem1936 => draw_flask_icon(cx, cy, sz, sc_rgb(104, 238, 186, 255, k)),
+        T::Stormtroop1924 => {
+            draw_rifle_detailed(cx, cy, sz, k, col);
+            draw_circle(cx + sz * 0.28, cy + sz * 0.24, sz * 0.14, sc_rgb(242, 166, 62, 255, k));
+        }
+        T::VacuumTubes1927 => {
+            let glass = sc_rgb(166, 224, 246, 255, k);
+            let warm = sc_rgb(248, 166, 72, 255, k);
+            draw_rectangle(cx - sz * 0.18, cy - sz * 0.28, sz * 0.36, sz * 0.48, Color::from_rgba(32, 48, 56, 230));
+            draw_circle(cx, cy - sz * 0.28, sz * 0.18, Color::from_rgba(32, 48, 56, 230));
+            draw_rectangle_lines(cx - sz * 0.18, cy - sz * 0.28, sz * 0.36, sz * 0.48, 1.0, glass);
+            draw_circle(cx, cy - sz * 0.04, sz * 0.08, warm);
+            draw_rectangle(cx - sz * 0.22, cy + sz * 0.18, sz * 0.44, sz * 0.12, sc_rgb(122, 128, 136, 255, k));
+            draw_line(cx - sz * 0.12, cy + sz * 0.30, cx - sz * 0.12, cy + sz * 0.40, 1.2, col);
+            draw_line(cx, cy + sz * 0.30, cx, cy + sz * 0.40, 1.2, col);
+            draw_line(cx + sz * 0.12, cy + sz * 0.30, cx + sz * 0.12, cy + sz * 0.40, 1.2, col);
+        }
+        T::EarlyRadar1934 => {
+            let wave = sc_rgb(104, 242, 166, 255, k);
+            draw_circle_lines(cx - sz * 0.06, cy + sz * 0.08, sz * 0.24, 1.2, wave);
+            draw_circle_lines(cx - sz * 0.06, cy + sz * 0.08, sz * 0.38, 1.0, col);
+            draw_line(cx - sz * 0.06, cy + sz * 0.08, cx + sz * 0.26, cy - sz * 0.20, 1.5, wave);
+            draw_circle(cx + sz * 0.20, cy - sz * 0.10, sz * 0.055, sc_rgb(248, 224, 92, 255, k));
+        }
+        T::ChemInd1916 | T::Polymers1930 | T::SyntheticsChem1936 => draw_flask_icon(cx, cy, sz, sc_rgb(104, 238, 186, 255, k)),
         _ => match (d.branch, d.row) {
             (B::Infantry, 1) => {
                 // Пулемёт на треноге с кожухом и патронным коробом
@@ -1890,7 +2194,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_circle(cx + sz * 0.20, cy + sz * 0.20, sz * 0.10, sc_rgb(44, 48, 52, 255, k));
             }
             (B::Armor, 2) => {
-                let heavy = matches!(id, T::TankMed1939 | T::TankHeavy1942);
+                let heavy = matches!(id, T::TankCruiser1928 | T::TankEarlyMed1934 | T::TankMed1939 | T::TankHeavy1942);
                 draw_tank_detailed(cx, cy, sz, k, col, heavy);
             }
             (B::Air, 0) => {
@@ -1939,6 +2243,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
         },
     }
 }
+
 
 pub fn draw_research_panel(
     state: &ResearchState,
@@ -2086,25 +2391,26 @@ pub fn draw_research_panel(
         gy + 174.3 * s,
     ];
 
-    // Групповые рамки, «ИЛИ» со стрелками и подписи рядов для ветви «ПРОМ»
+    // Геометрия ряда 2 ветви «ПРОМ»: 4 карточки Конц. | ИЛИ | 4 карточки Расср.
+    let ind_mid_w = 46.0 * s;
+    let ind_grp_w = (inner_w - ind_mid_w) * 0.5;
+    let ind_r2_gap = 2.5 * s;
+    let ind_r2_cw = (ind_grp_w - 4.0 * s - 3.0 * ind_r2_gap) / 4.0;
+    let conc_grp_x = inner_x;
+    let disp_grp_x = inner_x + ind_grp_w + ind_mid_w;
+
     if is_ind {
-        let conc_done = state.has(T::ConcInd1910) || state.has(T::ConcInd1936);
-        let disp_done = state.has(T::DispInd1910) || state.has(T::DispInd1936);
+        let conc_done = state.has(T::ConcInd1910) || state.has(T::ConcInd1919) || state.has(T::ConcInd1928) || state.has(T::ConcInd1936);
+        let disp_done = state.has(T::DispInd1910) || state.has(T::DispInd1919) || state.has(T::DispInd1928) || state.has(T::DispInd1936);
         let conc_blk = state.is_blocked_by_exclusive(T::ConcInd1910);
         let disp_blk = state.is_blocked_by_exclusive(T::DispInd1910);
 
         let ry2 = ind_row_y[2];
         let bx_top = ry2 - 12.0 * s;
         let bx_h = card_h + 14.5 * s;
-        let grp_w = card_w * 2.0 + cgap + 4.0 * s;
 
-        // Левый блок: Концентрированная
-        let conc_x = inner_x - 2.0 * s;
-        let conc_bg = if conc_blk {
-            Color::from_rgba(24, 22, 24, 155)
-        } else {
-            Color::from_rgba(52, 38, 22, 130)
-        };
+        // Левый блок: Концентрированная (4 уровня)
+        let conc_bg = if conc_blk { Color::from_rgba(24, 22, 24, 155) } else { Color::from_rgba(52, 38, 22, 130) };
         let conc_brd = if conc_done {
             Color::from_rgba(124, 214, 128, 220)
         } else if conc_blk {
@@ -2112,27 +2418,22 @@ pub fn draw_research_panel(
         } else {
             Color::from_rgba(202, 152, 74, 200)
         };
-        draw_rectangle(conc_x, bx_top, grp_w, bx_h, conc_bg);
-        draw_rectangle_lines(conc_x, bx_top, grp_w, bx_h, 1.0 * s, conc_brd);
-        let conc_lbl = if conc_blk { "КОНЦЕНТРИР. (ЗАКР.)" } else { "КОНЦЕНТРИРОВАННАЯ" };
+        draw_rectangle(conc_grp_x, bx_top, ind_grp_w, bx_h, conc_bg);
+        draw_rectangle_lines(conc_grp_x, bx_top, ind_grp_w, bx_h, 1.0 * s, conc_brd);
+        let conc_lbl = if conc_blk { "КОНЦЕНТРИРОВ. (ЗАКР.)" } else { "КОНЦЕНТРИРОВАННАЯ (+выпуск)" };
         r_txt_c_fit(
             conc_lbl,
-            conc_x + grp_w * 0.5,
+            conc_grp_x + ind_grp_w * 0.5,
             ry2 - 3.3 * s,
-            grp_w - 8.0 * s,
+            ind_grp_w - 8.0 * s,
             8.2 * s,
-            8.0 * s,
+            7.5 * s,
             if conc_blk { GRAY } else { Color::from_rgba(244, 198, 108, 255) },
             font,
         );
 
-        // Правый блок: Рассредоточенная
-        let disp_x = inner_x + 3.0 * (card_w + cgap) - 2.0 * s;
-        let disp_bg = if disp_blk {
-            Color::from_rgba(24, 22, 24, 155)
-        } else {
-            Color::from_rgba(22, 38, 52, 130)
-        };
+        // Правый блок: Рассредоточенная (4 уровня)
+        let disp_bg = if disp_blk { Color::from_rgba(24, 22, 24, 155) } else { Color::from_rgba(22, 38, 52, 130) };
         let disp_brd = if disp_done {
             Color::from_rgba(124, 214, 128, 220)
         } else if disp_blk {
@@ -2140,69 +2441,73 @@ pub fn draw_research_panel(
         } else {
             Color::from_rgba(104, 176, 222, 200)
         };
-        draw_rectangle(disp_x, bx_top, grp_w, bx_h, disp_bg);
-        draw_rectangle_lines(disp_x, bx_top, grp_w, bx_h, 1.0 * s, disp_brd);
-        let disp_lbl = if disp_blk { "РАССРЕДОТОЧ. (ЗАКР.)" } else { "РАССРЕДОТОЧЕННАЯ" };
+        draw_rectangle(disp_grp_x, bx_top, ind_grp_w, bx_h, disp_bg);
+        draw_rectangle_lines(disp_grp_x, bx_top, ind_grp_w, bx_h, 1.0 * s, disp_brd);
+        let disp_lbl = if disp_blk { "РАССРЕДОТОЧ. (ЗАКР.)" } else { "РАССРЕДОТОЧЕННАЯ (+защ. бомб)" };
         r_txt_c_fit(
             disp_lbl,
-            disp_x + grp_w * 0.5,
+            disp_grp_x + ind_grp_w * 0.5,
             ry2 - 3.3 * s,
-            grp_w - 8.0 * s,
+            ind_grp_w - 8.0 * s,
             8.2 * s,
-            8.0 * s,
+            7.5 * s,
             if disp_blk { GRAY } else { Color::from_rgba(136, 208, 248, 255) },
             font,
         );
 
         // Разделитель «ИЛИ» со стрелками влево/вправо
-        let mid_col_x = inner_x + 2.0 * (card_w + cgap);
-        let mid_x = mid_col_x + card_w * 0.5;
+        let mid_x = inner_x + ind_grp_w + ind_mid_w * 0.5;
         let mid_y = ry2 + card_h * 0.5;
-        let or_w = 34.0 * s;
-        let or_h = 18.0 * s;
+        let or_w = 28.0 * s;
+        let or_h = 17.0 * s;
         let or_col = Color::from_rgba(236, 186, 88, 245);
-        draw_arrow_h(mid_x - or_w * 0.5 - 2.0 * s, conc_x + grp_w + 1.5 * s, mid_y, 1.4 * s, 5.0 * s, or_col);
-        draw_arrow_h(mid_x + or_w * 0.5 + 2.0 * s, disp_x - 1.5 * s, mid_y, 1.4 * s, 5.0 * s, or_col);
+        draw_arrow_h(mid_x - or_w * 0.5 - 1.0 * s, conc_grp_x + ind_grp_w + 1.0 * s, mid_y, 1.3 * s, 4.2 * s, or_col);
+        draw_arrow_h(mid_x + or_w * 0.5 + 1.0 * s, disp_grp_x - 1.0 * s, mid_y, 1.3 * s, 4.2 * s, or_col);
         draw_rectangle(mid_x - or_w * 0.5, mid_y - or_h * 0.5, or_w, or_h, Color::from_rgba(32, 28, 22, 248));
         draw_rectangle_lines(mid_x - or_w * 0.5, mid_y - or_h * 0.5, or_w, or_h, 1.2 * s, or_col);
-        r_txt_c("ИЛИ", mid_x, mid_y + 3.4 * s, 8.8 * s, or_col, font);
+        r_txt_c("ИЛИ", mid_x, mid_y + 3.2 * s, 8.4 * s, or_col, font);
 
-        // Пояснительные таблички в свободных правых колонках рядов промышленности
-        let legend_bg = Color::from_rgba(24, 30, 38, 175);
-        let legend_brd = Color::from_rgba(62, 74, 88, 165);
-        let draw_row_legend = |col_start: usize, col_span: usize, row_idx: usize, top: &str, bot: &str| {
-            let lx = inner_x + col_start as f32 * (card_w + cgap);
-            let lw = col_span as f32 * card_w + (col_span - 1) as f32 * cgap;
-            let ly = ind_row_y[row_idx];
-            draw_rectangle(lx, ly, lw, card_h, legend_bg);
-            draw_rectangle_lines(lx, ly, lw, card_h, 0.9 * s, legend_brd);
-            r_txt_c_fit(top, lx + lw * 0.5, ly + 13.5 * s, lw - 8.0 * s, 8.2 * s, 8.0 * s, Color::from_rgba(214, 198, 148, 235), font);
-            r_txt_c_fit(bot, lx + lw * 0.5, ly + 25.5 * s, lw - 8.0 * s, 8.0 * s, 8.0 * s, Color::from_rgba(148, 164, 178, 230), font);
-        };
-        draw_row_legend(4, 1, 0, "ВЫПУСК И", "ЭФФ. ЗАВОДОВ");
-        draw_row_legend(4, 1, 1, "СКОРОСТЬ", "СТРОЙКИ");
-        draw_row_legend(3, 2, 3, "ДОБЫЧА РЕСУРСОВ", "+15% / +20% / +25%");
-        draw_row_legend(2, 3, 4, "ПЕРЕРАБОТКА И СИНТЕТИКА", "НПЗ (нефть) и завод синт. каучука");
+        // Пояснительная табличка в свободных колонках 4..5 ряда переработки
+        let lx = inner_x + 4.0 * (card_w + cgap);
+        let lw = 2.0 * card_w + cgap;
+        let ly = ind_row_y[4];
+        draw_rectangle(lx, ly, lw, card_h, Color::from_rgba(24, 30, 38, 175));
+        draw_rectangle_lines(lx, ly, lw, card_h, 0.9 * s, Color::from_rgba(62, 74, 88, 165));
+        r_txt_c_fit("ПЕРЕРАБОТКА И СИНТЕЗ", lx + lw * 0.5, ly + 13.5 * s, lw - 8.0 * s, 8.2 * s, 7.5 * s, Color::from_rgba(214, 198, 148, 235), font);
+        r_txt_c_fit("НПЗ · крекинг · гидрог. · каучук", lx + lw * 0.5, ly + 25.5 * s, lw - 8.0 * s, 8.0 * s, 7.2 * s, Color::from_rgba(148, 164, 178, 230), font);
     }
 
     for d in ALL_TECHS.iter().filter(|t| t.branch == active_branch) {
-        let cx = inner_x + d.col as f32 * (card_w + cgap);
-        let cy = if is_ind {
-            ind_row_y[d.row as usize]
+        let is_ind_r2 = is_ind && d.row == 2;
+        let (cx, cy, cw, gap_here) = if is_ind_r2 {
+            let cy = ind_row_y[2];
+            let cx = if d.col < 4 {
+                conc_grp_x + 2.0 * s + d.col as f32 * (ind_r2_cw + ind_r2_gap)
+            } else {
+                disp_grp_x + 2.0 * s + (d.col - 4) as f32 * (ind_r2_cw + ind_r2_gap)
+            };
+            (cx, cy, ind_r2_cw, ind_r2_gap)
         } else {
-            start_y + d.row as f32 * (card_h + rgap)
+            let cx = inner_x + d.col as f32 * (card_w + cgap);
+            let cy = if is_ind {
+                ind_row_y[d.row as usize]
+            } else {
+                start_y + d.row as f32 * (card_h + rgap)
+            };
+            (cx, cy, card_w, cgap)
         };
 
         // Связь-стрелка от предыдущей карточки в том же ряду
         if let Some(pre) = d.prereq {
             let pd = tech_def(pre);
-            if pd.branch == active_branch && pd.row == d.row && pd.col + 1 == d.col {
+            let same_grp = !is_ind_r2 || ((pd.col < 4) == (d.col < 4));
+            if pd.branch == active_branch && pd.row == d.row && pd.col + 1 == d.col && same_grp {
                 let lc = if state.has(pre) {
                     Color::from_rgba(116, 214, 130, 240)
                 } else {
                     Color::from_rgba(92, 102, 114, 220)
                 };
-                draw_arrow_h(cx - cgap - 0.5 * s, cx + 0.5 * s, cy + card_h * 0.5, 1.8 * s, 3.6 * s, lc);
+                draw_arrow_h(cx - gap_here - 0.5 * s, cx + 0.5 * s, cy + card_h * 0.5, 1.6 * s, 3.0 * s, lc);
             }
         }
 
@@ -2242,20 +2547,20 @@ pub fn draw_research_panel(
             )
         };
 
-        draw_rectangle(cx, cy, card_w, card_h, bg);
-        draw_rectangle_lines(cx, cy, card_w, card_h, if is_sel { 2.0 * s } else { 1.0 * s }, brd);
+        draw_rectangle(cx, cy, cw, card_h, bg);
+        draw_rectangle_lines(cx, cy, cw, card_h, if is_sel { 2.0 * s } else { 1.0 * s }, brd);
 
         // Микро-значки в верхних углах карточки
         if done {
-            draw_check_mini(cx + card_w - 8.5 * s, cy + 7.2 * s, 9.5 * s, Color::from_rgba(104, 236, 116, 255));
+            draw_check_mini(cx + cw - 7.5 * s, cy + 7.0 * s, 9.0 * s, Color::from_rgba(104, 236, 116, 255));
         } else if !prereq_ok || blocked_ex {
-            draw_lock_mini(cx + card_w - 8.5 * s, cy + 7.2 * s, 9.2 * s, if blocked_ex { RED } else { GRAY });
+            draw_lock_mini(cx + cw - 7.5 * s, cy + 7.0 * s, 8.8 * s, if blocked_ex { RED } else { GRAY });
         }
         if !done && !researching {
             if disc_pct > 0.01 {
-                draw_tag_mini(cx + 8.5 * s, cy + 7.2 * s, 9.5 * s, GOLD);
+                draw_tag_mini(cx + 7.5 * s, cy + 7.0 * s, 9.0 * s, GOLD);
             } else if aot_mult > 1.05 {
-                draw_clock_mini(cx + 8.5 * s, cy + 7.2 * s, 9.0 * s, Color::from_rgba(244, 168, 68, 255));
+                draw_clock_mini(cx + 7.5 * s, cy + 7.0 * s, 8.5 * s, Color::from_rgba(244, 168, 68, 255));
             }
         }
 
@@ -2264,40 +2569,46 @@ pub fn draw_research_panel(
         let short = tech_card_label(d.id);
 
         if is_ind {
-            draw_tech_icon(d.id, cx + card_w * 0.5, cy + 13.0 * s, 18.5 * s, ic_col);
-            let lbl = format!("{} · {}", short, d.year);
-            r_txt_c_fit(&lbl, cx + card_w * 0.5, cy + 29.8 * s, card_w - 6.0 * s, 8.2 * s, 8.0 * s, txt_col, font);
-        } else if card_h >= 52.0 * s {
-            draw_tech_icon(d.id, cx + card_w * 0.5, cy + 22.0 * s, 23.0 * s, ic_col);
-            if !short.is_empty() && card_w >= 66.0 * s {
-                r_txt_c_fit(short, cx + card_w * 0.5, cy + card_h - 19.5 * s, card_w - 8.0 * s, 8.5 * s, 8.0 * s, sub_col, font);
-                r_txt_c(&format!("{}", d.year), cx + card_w * 0.5, cy + card_h - 8.5 * s, 10.0 * s, txt_col, font);
+            draw_tech_icon(d.id, cx + cw * 0.5, cy + 13.0 * s, if is_ind_r2 { 16.5 * s } else { 18.0 * s }, ic_col);
+            let lbl = if is_ind_r2 {
+                format!("{}·{}", short, d.year)
             } else {
-                r_txt_c(&format!("{}", d.year), cx + card_w * 0.5, cy + card_h - 10.5 * s, 10.4 * s, txt_col, font);
-            }
-        } else if !short.is_empty() && card_w >= 100.0 * s {
-            draw_tech_icon(d.id, cx + 18.0 * s, cy + card_h * 0.54, 17.5 * s, ic_col);
-            let tx = cx + 34.0 * s;
-            let tw = card_w - 46.0 * s;
-            r_txt_fit(short, tx, cy + 15.5 * s, tw, 9.0 * s, 8.0 * s, txt_col, font);
-            r_txt(&format!("{}", d.year), tx, cy + 28.0 * s, 9.2 * s, sub_col, font);
+                format!("{} · {}", short, d.year)
+            };
+            r_txt_c_fit(&lbl, cx + cw * 0.5, cy + 29.8 * s, cw - 4.0 * s, 8.2 * s, 7.2 * s, txt_col, font);
+        } else if card_h >= 52.0 * s {
+            // Высокие карточки: ПЕХ (8 кол.), БРОН (7 кол.), НАУ (6 кол.)
+            draw_tech_icon(d.id, cx + cw * 0.5, cy + 22.0 * s, if cw < 56.0 * s { 19.5 * s } else { 22.0 * s }, ic_col);
+            r_txt_c_fit(short, cx + cw * 0.5, cy + card_h - 19.0 * s, cw - 5.0 * s, 8.2 * s, 7.2 * s, sub_col, font);
+            r_txt_c(&format!("{}", d.year), cx + cw * 0.5, cy + card_h - 8.2 * s, 9.6 * s, txt_col, font);
+        } else if cw >= 80.0 * s {
+            // Горизонтальные широкие карточки: ПОДД (5 кол.)
+            draw_tech_icon(d.id, cx + 16.5 * s, cy + card_h * 0.54, 16.5 * s, ic_col);
+            let tx = cx + 30.0 * s;
+            let tw = cw - 38.0 * s;
+            r_txt_fit(short, tx, cy + 16.0 * s, tw, 8.6 * s, 7.2 * s, txt_col, font);
+            r_txt(&format!("{}", d.year), tx, cy + 28.5 * s, 9.0 * s, sub_col, font);
         } else {
-            draw_tech_icon(d.id, cx + 18.0 * s, cy + card_h * 0.52, 17.5 * s, ic_col);
-            r_txt(&format!("{}", d.year), cx + 32.0 * s, cy + card_h * 0.62, 10.2 * s, txt_col, font);
+            // Компактные карточки: АВИА и ФЛОТ (6 кол. x 5 рядов)
+            draw_tech_icon(d.id, cx + 14.5 * s, cy + card_h * 0.54, 15.0 * s, ic_col);
+            let tx = cx + 26.0 * s;
+            let tw = cw - 30.0 * s;
+            r_txt_fit(short, tx, cy + 16.5 * s, tw, 8.2 * s, 7.2 * s, txt_col, font);
+            r_txt(&format!("{}", d.year), tx, cy + 28.5 * s, 8.8 * s, sub_col, font);
         }
 
         // Полоса прогресса внизу карточки
-        let bar_h = if is_ind { 2.2 * s } else { 3.0 * s };
+        let bar_h = if is_ind { 2.2 * s } else { 2.8 * s };
         let bar_y = cy + card_h - bar_h - 1.2 * s;
         if done {
-            draw_rectangle(cx + 2.0 * s, bar_y, card_w - 4.0 * s, bar_h, Color::from_rgba(88, 212, 102, 235));
+            draw_rectangle(cx + 2.0 * s, bar_y, cw - 4.0 * s, bar_h, Color::from_rgba(88, 212, 102, 235));
         } else if let Some(sl) = active_slot {
             let pct = (sl.progress / sl.work_cost).clamp(0.0, 1.0);
-            draw_rectangle(cx + 2.0 * s, bar_y, card_w - 4.0 * s, bar_h, Color::from_rgba(14, 22, 28, 255));
-            draw_rectangle(cx + 2.0 * s, bar_y, (card_w - 4.0 * s) * pct, bar_h, GOLD);
+            draw_rectangle(cx + 2.0 * s, bar_y, cw - 4.0 * s, bar_h, Color::from_rgba(14, 22, 28, 255));
+            draw_rectangle(cx + 2.0 * s, bar_y, (cw - 4.0 * s) * pct, bar_h, GOLD);
         }
 
-        if hit(tap, cx, cy, card_w, card_h) {
+        if hit(tap, cx, cy, cw, card_h) {
             act = ResearchUiAction::SelectTech(d.id);
         }
     }

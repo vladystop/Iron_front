@@ -1296,31 +1296,502 @@ fn draw_sup_icon(kind: SupportKind, cx: f32, cy: f32, sz: f32) {
     }
 }
 
-fn draw_commander_portrait(x: f32, y: f32, w: f32, h: f32, accent: Color, is_marshal: bool, skill: u8) {
-    draw_rectangle(x, y, w, h, Color::from_rgba(26, 32, 42, 255));
+const CMD_PORT_W: usize = 84;
+const CMD_PORT_H: usize = 56;
+const CMD_PORT_ASPECT: f32 = CMD_PORT_H as f32 / CMD_PORT_W as f32;
+
+#[inline]
+fn cmd_smooth(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn cmd_mul3(c: [f32; 3], k: f32) -> [f32; 3] {
+    [c[0] * k, c[1] * k, c[2] * k]
+}
+
+#[inline]
+fn cmd_mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+#[inline]
+fn cmd_hash(ix: i32, iy: i32, seed: u32) -> f32 {
+    let mut h = (ix as u32).wrapping_mul(374_761_393)
+        ^ (iy as u32).wrapping_mul(668_265_263)
+        ^ seed.wrapping_mul(1_442_695_041);
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    ((h ^ (h >> 16)) & 0x00ff_ffff) as f32 / 16_777_215.0
+}
+
+fn cmd_noise(x: f32, y: f32, seed: u32) -> f32 {
+    let ix = x.floor() as i32;
+    let iy = y.floor() as i32;
+    let fx = x - x.floor();
+    let fy = y - y.floor();
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+    let a = cmd_hash(ix, iy, seed);
+    let b = cmd_hash(ix + 1, iy, seed);
+    let c = cmd_hash(ix, iy + 1, seed);
+    let d = cmd_hash(ix + 1, iy + 1, seed);
+    a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
+}
+
+fn cmd_head_hw(gy: f32, head_w: f32, jaw_w: f32) -> f32 {
+    if gy < -0.14 {
+        let t = ((gy + 0.62) / 0.48).clamp(0.0, 1.0);
+        head_w * (0.72 + 0.28 * t.sqrt())
+    } else {
+        let t = ((gy + 0.14) / 0.44).clamp(0.0, 1.0);
+        head_w * (1.0 - t * t * (1.0 - jaw_w))
+    }
+}
+
+fn render_commander_portrait_texture(id: u32, is_marshal: bool, accent: [u8; 3]) -> Texture2D {
+    let seed = id.wrapping_mul(2_654_435_761) ^ if is_marshal { 0x9e37_79b9 } else { 0x517c_c1b7 };
+    let pick = |s: u32, n: usize| -> usize { ((seed.wrapping_add(s.wrapping_mul(7919)) >> 5) as usize) % n };
+
+    let skins: [[f32; 3]; 4] = [
+        [224.0, 186.0, 152.0],
+        [214.0, 174.0, 138.0],
+        [232.0, 196.0, 166.0],
+        [204.0, 162.0, 126.0],
+    ];
+    let hairs: [[f32; 3]; 5] = [
+        [52.0, 38.0, 28.0],
+        [84.0, 58.0, 36.0],
+        [106.0, 88.0, 72.0],
+        [146.0, 144.0, 140.0],
+        [182.0, 180.0, 174.0],
+    ];
+    let coats_gen: [[f32; 3]; 4] = [
+        [56.0, 68.0, 56.0],
+        [52.0, 62.0, 74.0],
+        [68.0, 66.0, 50.0],
+        [60.0, 58.0, 54.0],
+    ];
+    let coats_fm: [[f32; 3]; 3] = [
+        [72.0, 60.0, 44.0],
+        [56.0, 54.0, 62.0],
+        [64.0, 64.0, 48.0],
+    ];
+
+    let skin = skins[pick(1, skins.len())];
+    let hair = if is_marshal {
+        hairs[2 + pick(2, 3)]
+    } else {
+        hairs[pick(2, hairs.len())]
+    };
     let coat = if is_marshal {
-        Color::from_rgba(62, 54, 42, 255)
+        coats_fm[pick(3, coats_fm.len())]
     } else {
-        Color::from_rgba(48, 58, 50, 255)
+        coats_gen[pick(3, coats_gen.len())]
     };
-    draw_rectangle(x + w * 0.14, y + h * 0.62, w * 0.72, h * 0.36, coat);
-    let ep_col = if is_marshal { GOLD } else { accent };
-    draw_rectangle(x + w * 0.14, y + h * 0.62, w * 0.20, h * 0.08, ep_col);
-    draw_rectangle(x + w * 0.66, y + h * 0.62, w * 0.20, h * 0.08, ep_col);
-    let cx = x + w * 0.5;
-    let skin = Color::from_rgba(226, 188, 152, 255);
-    draw_circle(cx, y + h * 0.44, w * 0.20, skin);
-    let cap_col = if is_marshal {
-        Color::from_rgba(92, 74, 46, 255)
+    // 0: чисто выбрит, 1: тонкие усики, 2: пышные усы, 3: усы + эспаньолка, 4: полная борода, 5: бакенбарды
+    let facial = if is_marshal { 2 + pick(4, 4) } else { pick(4, 5) };
+    let head_w = 0.255 + (pick(5, 3) as f32) * 0.015;
+    let jaw_w = 0.34 + (pick(6, 4) as f32) * 0.06;
+    let monocle = is_marshal && pick(7, 3) == 0;
+
+    let acc_f = [accent[0] as f32, accent[1] as f32, accent[2] as f32];
+    let gold = [228.0, 188.0, 78.0];
+    let gold_hi = [250.0, 224.0, 134.0];
+    let silver = [212.0, 220.0, 228.0];
+    let ep_col = if is_marshal { gold } else { cmd_mix3(silver, acc_f, 0.38) };
+    let band_col = if is_marshal {
+        [156.0, 38.0, 36.0]
     } else {
-        Color::from_rgba(58, 68, 58, 255)
+        cmd_mix3([44.0, 48.0, 52.0], acc_f, 0.55)
     };
-    draw_rectangle(cx - w * 0.25, y + h * 0.16, w * 0.50, h * 0.16, cap_col);
-    draw_rectangle(cx - w * 0.27, y + h * 0.29, w * 0.54, h * 0.05, Color::from_rgba(28, 30, 34, 255));
-    draw_circle(cx, y + h * 0.23, w * 0.05, ep_col);
+    let bg_tint = if is_marshal {
+        [62.0 + acc_f[0] * 0.08, 48.0 + acc_f[1] * 0.07, 30.0 + acc_f[2] * 0.05]
+    } else {
+        [30.0 + acc_f[0] * 0.14, 38.0 + acc_f[1] * 0.14, 46.0 + acc_f[2] * 0.14]
+    };
+
+    let mut img = Image::gen_image_color(CMD_PORT_W as u16, CMD_PORT_H as u16, Color::from_rgba(16, 18, 22, 255));
+    let hair_dark = cmd_mul3(hair, 0.68);
+    let cap_top_col = cmd_mul3(coat, 1.18);
+
+    for py in 0..CMD_PORT_H {
+        let ny = (py as f32 + 0.5) / CMD_PORT_H as f32 * 2.0 - 1.0;
+        let gy = ny * CMD_PORT_ASPECT;
+        for px in 0..CMD_PORT_W {
+            let nx = (px as f32 + 0.5) / CMD_PORT_W as f32 * 2.0 - 1.0;
+            let gx = nx;
+
+            // 1. Студийный фон с мягкой подсветкой Рембрандта
+            let fold = 0.5 + 0.5 * (gx * 6.5 + cmd_noise(gx * 2.8, gy * 1.6, seed) * 0.8).sin();
+            let glow = (-((gx + 0.06).powi(2) / 0.58 + (gy + 0.16).powi(2) / 0.64)).exp();
+            let rad = (gx * 0.88).hypot(gy * 0.95);
+            let vig = 1.0 - 0.52 * cmd_smooth(0.45, 1.32, rad);
+            let tex_n = (cmd_noise(px as f32 * 0.55, py as f32 * 0.42, seed + 11) - 0.5) * 0.07;
+            let mut col = cmd_mul3(bg_tint, (0.72 + 0.24 * fold + 0.95 * glow + tex_n) * vig);
+
+            // 2. Торс и плечи мундира
+            let sh_top = 0.30 + 0.24 * gx.abs().powf(1.55);
+            let a_torso = cmd_smooth(sh_top - 0.025, sh_top + 0.025, gy)
+                * (1.0 - cmd_smooth(0.84, 0.94, gx.abs() - (gy - 0.36) * 0.42));
+            if a_torso > 0.0 {
+                let fabric = (cmd_noise(px as f32 * 0.52, py as f32 * 0.52, seed + 17) - 0.5) * 0.06;
+                let tl = (0.76 + 0.30 * (0.26 - gx * 0.52) - 0.22 * cmd_smooth(0.48, 0.96, gx.abs()) + fabric)
+                    .clamp(0.44, 1.22);
+                let mut tc = cmd_mul3(coat, tl);
+
+                // Портупея (диагональный ремень)
+                let belt_d = ((gx + 0.08) + (gy - 0.48) * 0.72).abs();
+                let a_belt = (1.0 - cmd_smooth(0.032, 0.048, belt_d)) * cmd_smooth(0.32, 0.38, gy);
+                tc = cmd_mix3(tc, [74.0, 46.0, 26.0], a_belt * 0.92);
+
+                // Центральный борт и латунные пуговицы
+                if gx.abs() < 0.018 && gy > 0.34 {
+                    tc = cmd_mul3(tc, 0.62);
+                }
+                for by in [0.43_f32, 0.56] {
+                    let bd = gx.hypot(gy - by);
+                    let a_bt = 1.0 - cmd_smooth(0.024, 0.036, bd);
+                    if a_bt > 0.0 {
+                        tc = cmd_mix3(tc, gold, a_bt);
+                    }
+                }
+
+                // Эполеты / погоны
+                for side in [-1.0_f32, 1.0] {
+                    let dx = gx - side * 0.51;
+                    let dy = gy - (0.37 + side * dx * 0.26);
+                    let ep_w = if is_marshal { 0.21 } else { 0.17 };
+                    let ep_h = if is_marshal { 0.072 } else { 0.056 };
+                    let ed = (dx / ep_w).hypot(dy / ep_h);
+                    let a_ep = 1.0 - cmd_smooth(0.80, 1.04, ed);
+                    if a_ep > 0.0 {
+                        let fringe = if is_marshal {
+                            0.84 + 0.24 * (dx * 62.0).sin()
+                        } else {
+                            0.94 - dy * 2.0
+                        };
+                        tc = cmd_mix3(tc, cmd_mul3(ep_col, fringe), a_ep);
+                        let inner_ep = 1.0 - cmd_smooth(0.55, 0.72, ed);
+                        if !is_marshal {
+                            tc = cmd_mix3(tc, cmd_mul3(band_col, 0.95), inner_ep * 0.48);
+                        }
+                    }
+                }
+
+                // Аксельбант фельдмаршала
+                if is_marshal && gx < -0.05 && gx > -0.44 && gy > 0.38 && gy < 0.68 {
+                    let loop_d = ((gx + 0.24) * 2.5).hypot((gy - 0.50) * 1.9) - 0.28;
+                    let a_ag = 1.0 - cmd_smooth(0.012, 0.026, loop_d.abs());
+                    let braid = 0.85 + 0.20 * ((gx + gy) * 70.0).sin();
+                    tc = cmd_mix3(tc, cmd_mul3(gold_hi, braid), a_ag * 0.90);
+                }
+
+                // Орденская планка и медали на груди
+                if (0.14..=0.40).contains(&gx) && (0.45..=0.52).contains(&gy) {
+                    let rcols = [
+                        [188.0, 48.0, 44.0],
+                        [236.0, 232.0, 224.0],
+                        [46.0, 96.0, 174.0],
+                        [218.0, 176.0, 56.0],
+                    ];
+                    let ridx = (((gx - 0.14) * 30.0).floor() as i32).rem_euclid(4) as usize;
+                    tc = cmd_mix3(tc, rcols[ridx], 0.94);
+                }
+                if is_marshal {
+                    for mi in 0..2 {
+                        let mx = if mi == 0 { 0.22 } else { 0.36 };
+                        let my = 0.59;
+                        let md = (gx - mx).hypot(gy - my);
+                        let mang = (gy - my).atan2(gx - mx);
+                        let sr = 0.044 + 0.014 * (mang * 8.0).cos();
+                        let a_st = 1.0 - cmd_smooth(sr - 0.010, sr + 0.010, md);
+                        if a_st > 0.0 {
+                            tc = cmd_mix3(tc, silver, a_st * 0.95);
+                            let mid_c = if mi == 0 { [190.0, 48.0, 44.0] } else { gold };
+                            tc = cmd_mix3(tc, mid_c, 1.0 - cmd_smooth(0.016, 0.024, md));
+                        }
+                    }
+                }
+
+                col = cmd_mix3(col, tc, a_torso);
+            }
+
+            // 3. Шея и высокий стоячий воротник с петлицами
+            let a_neck = (1.0 - cmd_smooth(0.11, 0.14, gx.abs()))
+                * cmd_smooth(0.14, 0.18, gy)
+                * (1.0 - cmd_smooth(0.32, 0.37, gy));
+            if a_neck > 0.0 {
+                let nl = 0.72 + 0.18 * (-gx * 2.2).clamp(-0.6, 0.6) - 0.22 * (1.0 - cmd_smooth(0.14, 0.26, gy));
+                col = cmd_mix3(col, cmd_mul3(skin, nl), a_neck);
+            }
+            if (0.24..=0.39).contains(&gy) && gx.abs() < 0.22 {
+                let a_col = (1.0 - cmd_smooth(0.16, 0.20, gx.abs()))
+                    * cmd_smooth(0.24, 0.265, gy)
+                    * (1.0 - cmd_smooth(0.36, 0.395, gy));
+                let mut cc = cmd_mul3(coat, 0.90);
+                // Цветные петлицы
+                if gx.abs() > 0.055 && gx.abs() < 0.15 && (0.28..=0.34).contains(&gy) {
+                    cc = cmd_mix3(cc, band_col, 0.92);
+                    if is_marshal {
+                        cc = cmd_mix3(cc, gold_hi, 0.45 * ((gx * 45.0).sin() * 0.5 + 0.5));
+                    }
+                }
+                if (gy - 0.255).abs() < 0.015 {
+                    cc = cmd_mix3(cc, if is_marshal { gold } else { band_col }, 0.90);
+                }
+                col = cmd_mix3(col, cc, a_col);
+            }
+
+            // 4. Уши
+            for side in [-1.0_f32, 1.0] {
+                let ear_x = cmd_head_hw(-0.08, head_w, jaw_w) * 0.96 * side;
+                let de = ((gx - ear_x) / 0.055).hypot((gy + 0.06) / 0.095);
+                let a_e = 1.0 - cmd_smooth(0.80, 1.06, de);
+                if a_e > 0.0 {
+                    col = cmd_mix3(col, cmd_mul3(skin, 0.72 - 0.10 * side), a_e);
+                }
+            }
+
+            // 5. Голова и скульптурные черты лица
+            let hw = cmd_head_hw(gy, head_w, jaw_w);
+            let d_head = if (-0.48..=0.25).contains(&gy) { gx.abs() - hw } else { 1.0 };
+            let a_head = 1.0 - cmd_smooth(-0.018, 0.018, d_head);
+            if a_head > 0.0 {
+                let nx_s = (gx / hw.max(0.05)).clamp(-1.0, 1.0);
+                let ny_s = ((gy + 0.08) / 0.36).clamp(-1.0, 1.0);
+                let nz_s = (1.0 - 0.68 * nx_s * nx_s - 0.52 * ny_s * ny_s).max(0.02).sqrt();
+                let ndotl = (-0.40 * nx_s - 0.30 * ny_s + 0.86 * nz_s).clamp(0.16, 1.15);
+                let mut sc = cmd_mul3(skin, 0.56 + 0.48 * ndotl);
+
+                // Тень от козырька фуражки на лбу
+                let brim_sh = 1.0 - 0.34 * (1.0 - cmd_smooth(-0.22, -0.09, gy));
+                sc = cmd_mul3(sc, brim_sh);
+
+                // Скулы и лёгкий румянец
+                let ch_d = (gx + 0.13).hypot(gy - 0.02).min((gx - 0.13).hypot(gy - 0.02));
+                sc = cmd_mix3(sc, [214.0, 118.0, 102.0], (-ch_d * ch_d / 0.018).exp() * 0.12);
+
+                // Нос
+                if (-0.12..=0.05).contains(&gy) {
+                    let nr = (-((gx + 0.012) / 0.026).powi(2)).exp() * (-((gy + 0.04) / 0.085).powi(2)).exp();
+                    let nsh = (-((gx - 0.032) / 0.032).powi(2)).exp() * (-((gy + 0.02) / 0.08).powi(2)).exp();
+                    sc = cmd_mix3(sc, cmd_mul3(skin, 1.14), nr * 0.42);
+                    sc = cmd_mul3(sc, 1.0 - nsh * 0.24);
+                }
+                let un_d = (gx / 0.058).hypot((gy - 0.045) / 0.022);
+                sc = cmd_mul3(sc, 1.0 - 0.28 * (-un_d * un_d * 2.0).exp());
+
+                // Глаза с бликом и веками
+                for side in [-1.0_f32, 1.0] {
+                    let ex = gx - side * 0.112;
+                    let ey = gy + 0.092;
+                    let almond = ex.abs() / 0.062;
+                    if almond < 1.12 {
+                        let lid_h = 0.027 * (1.0 - almond.min(1.0).powi(2)).max(0.0).sqrt();
+                        if lid_h > 0.002 && ey.abs() < lid_h + 0.018 {
+                            let a_scl = (1.0 - cmd_smooth(lid_h * 0.72, lid_h * 1.06, ey.abs()))
+                                * (1.0 - cmd_smooth(0.84, 1.05, almond));
+                            let mut ec = [234.0, 228.0, 220.0];
+                            let di = (ex / 0.024).hypot(ey / 0.024);
+                            ec = cmd_mix3(ec, [68.0, 88.0, 108.0], 1.0 - cmd_smooth(0.75, 1.05, di));
+                            ec = cmd_mix3(ec, [18.0, 18.0, 22.0], 1.0 - cmd_smooth(0.32, 0.50, di));
+                            let gl = ((ex + 0.009) / 0.008).hypot((ey + 0.009) / 0.008);
+                            ec = cmd_mix3(ec, [255.0, 252.0, 240.0], 1.0 - cmd_smooth(0.45, 1.05, gl));
+                            sc = cmd_mix3(sc, ec, a_scl);
+                            let ul_d = (ey + lid_h * 0.88).abs();
+                            let a_ul = (1.0 - cmd_smooth(0.004, 0.012, ul_d))
+                                * (1.0 - cmd_smooth(0.82, 1.08, almond));
+                            sc = cmd_mix3(sc, [40.0, 28.0, 22.0], a_ul * 0.86);
+                        }
+                    }
+                    // Брови
+                    let bx = (gx - side * 0.112) * side;
+                    if (-0.072..=0.076).contains(&bx) {
+                        let arc_y = -0.155 + 0.016 * (bx * 12.0).powi(2) + 0.008 * bx;
+                        let a_br = 1.0 - cmd_smooth(0.010, 0.024, (gy - arc_y).abs());
+                        sc = cmd_mix3(sc, hair_dark, a_br * 0.86);
+                    }
+                }
+
+                // Губы
+                let mx_r = gx.abs() / 0.082;
+                if mx_r < 1.08 && (0.08..=0.19).contains(&gy) {
+                    let pt_d = (gy - (0.125 + 0.008 * mx_r * mx_r)).abs();
+                    let a_lip = (1.0 - cmd_smooth(0.014, 0.032, pt_d)) * (1.0 - cmd_smooth(0.75, 1.02, mx_r));
+                    sc = cmd_mix3(sc, [154.0, 92.0, 84.0], a_lip * 0.56);
+                    let a_pt = (1.0 - cmd_smooth(0.004, 0.011, pt_d)) * (1.0 - cmd_smooth(0.78, 1.02, mx_r));
+                    sc = cmd_mix3(sc, [66.0, 36.0, 32.0], a_pt * 0.78);
+                }
+
+                // Усы и бороды
+                if facial != 0 {
+                    let sn = cmd_noise(gx * 34.0, gy * 20.0, seed + 33);
+                    let fc = cmd_mul3(hair, 0.72 + 0.44 * sn);
+                    if facial == 4 && gy >= 0.06 {
+                        let jaw_e = cmd_smooth(0.07, 0.16, gy)
+                            * (1.0 - cmd_smooth(hw * 0.68, hw * 1.02, gx.abs() - 0.02));
+                        sc = cmd_mix3(sc, fc, jaw_e * (0.78 + 0.22 * sn));
+                    } else if facial == 3 {
+                        let gd = (gx / 0.085).hypot((gy - 0.195) / 0.068);
+                        sc = cmd_mix3(sc, fc, (1.0 - cmd_smooth(0.50, 1.04, gd)) * 0.90);
+                    } else if facial == 5 {
+                        for side in [-1.0_f32, 1.0] {
+                            let md = ((gx - side * 0.195) / 0.105).hypot((gy - 0.09) / 0.13);
+                            sc = cmd_mix3(sc, fc, (1.0 - cmd_smooth(0.52, 1.06, md)) * 0.92);
+                        }
+                    }
+                    let mx_n = gx.abs();
+                    let (my_c, mt_t, lim) = match facial {
+                        1 => (0.092 + 0.016 * (mx_n / 0.13).powf(1.4), 0.018, 0.12),
+                        2 => (0.088 + 0.036 * (mx_n / 0.16).powf(1.6), 0.034, 0.18),
+                        _ => (0.086 + 0.028 * (mx_n / 0.15).powf(1.5), 0.028, 0.16),
+                    };
+                    if mx_n < lim + 0.02 {
+                        let a_m = (1.0 - cmd_smooth(mt_t * 0.42, mt_t * 1.24, (gy - my_c).abs()))
+                            * (1.0 - cmd_smooth(lim - 0.04, lim, mx_n));
+                        sc = cmd_mix3(sc, fc, a_m * 0.94);
+                    }
+                }
+
+                // Монокль для части фельдмаршалов
+                if monocle {
+                    let md = ((gx - 0.112) / 0.068).hypot((gy + 0.092) / 0.056);
+                    let a_r = 1.0 - cmd_smooth(0.06, 0.16, (md - 1.0).abs());
+                    sc = cmd_mix3(sc, gold_hi, a_r * 0.90);
+                    let a_g = 1.0 - cmd_smooth(0.84, 1.0, md);
+                    sc = cmd_mix3(sc, [210.0, 232.0, 245.0], a_g * 0.22);
+                }
+
+                // Виски / волосы по бокам под фуражкой
+                if (-0.22..=-0.03).contains(&gy) && gx.abs() > hw * 0.72 {
+                    let a_hr = 1.0 - cmd_smooth(hw * 0.74, hw * 0.88, -gx.abs());
+                    sc = cmd_mix3(sc, hair_dark, a_hr * 0.72);
+                }
+
+                col = cmd_mix3(col, sc, a_head);
+            }
+
+            // 6. Офицерская фуражка с объёмной тульей, околышем, кокардой и дубовым шитьём
+            let crown_hw = 0.36 + 0.06 * cmd_smooth(-0.56, -0.34, -gy);
+            if (-0.64..=-0.28).contains(&gy) {
+                let d_cr = (gx / crown_hw).hypot((gy + 0.44) / 0.18);
+                let a_cr = 1.0 - cmd_smooth(0.86, 1.03, d_cr);
+                if a_cr > 0.0 {
+                    let cl = 0.74 + 0.34 * (0.28 - gx * 0.72) - 0.18 * cmd_smooth(-0.56, -0.36, -gy);
+                    col = cmd_mix3(col, cmd_mul3(cap_top_col, cl), a_cr);
+                }
+            }
+            // Цветной околыш фуражки
+            if (-0.34..=-0.22).contains(&gy) && gx.abs() < 0.31 {
+                let a_bd = (1.0 - cmd_smooth(0.255, 0.295, gx.abs()))
+                    * cmd_smooth(-0.34, -0.32, gy)
+                    * (1.0 - cmd_smooth(-0.245, -0.22, gy));
+                if a_bd > 0.0 {
+                    let bl = 0.78 + 0.28 * (0.24 - gx * 0.85);
+                    col = cmd_mix3(col, cmd_mul3(band_col, bl), a_bd);
+                    if (gy + 0.248).abs() < 0.015 {
+                        let str_c = if is_marshal { gold_hi } else { [34.0, 32.0, 30.0] };
+                        col = cmd_mix3(col, str_c, 0.92);
+                    }
+                    let cd = (gx / 0.042).hypot((gy + 0.305) / 0.052);
+                    if cd < 1.15 {
+                        col = cmd_mix3(col, gold_hi, 1.0 - cmd_smooth(0.70, 1.05, cd));
+                        let dot_c = if is_marshal { [186.0, 46.0, 44.0] } else { [38.0, 62.0, 96.0] };
+                        col = cmd_mix3(col, dot_c, 1.0 - cmd_smooth(0.32, 0.50, cd));
+                    }
+                }
+            }
+            // Глянцевый козырёк с дубовыми листьями для фельдмаршала
+            let vis_y = -0.215 + 0.068 * (gx / 0.30).powi(2);
+            let vis_h = 0.046 * (1.0 - (gx / 0.31).powi(2)).max(0.0);
+            if gx.abs() < 0.32 && (gy - vis_y).abs() < vis_h + 0.016 {
+                let a_v = (1.0 - cmd_smooth(vis_h - 0.008, vis_h + 0.014, (gy - vis_y).abs()))
+                    * (1.0 - cmd_smooth(0.26, 0.315, gx.abs()));
+                if a_v > 0.0 {
+                    let gloss = 0.65 + 0.55 * (-((gx + 0.08) / 0.14).powi(2)).exp();
+                    let mut vc = cmd_mul3([28.0, 30.0, 34.0], gloss);
+                    if is_marshal && gx.abs() > 0.06 {
+                        let leaf = ((gx * 42.0).sin() * 0.5 + 0.5) * cmd_smooth(0.06, 0.16, gx.abs());
+                        vc = cmd_mix3(vc, gold_hi, leaf * 0.68);
+                    }
+                    col = cmd_mix3(col, vc, a_v);
+                }
+            }
+
+            let edge_v = (1.0 - 0.22 * cmd_smooth(0.80, 1.24, nx.abs().max(ny.abs()))).clamp(0.68, 1.0);
+            img.set_pixel(
+                px as u32,
+                py as u32,
+                Color::from_rgba(
+                    (col[0] * edge_v).clamp(0.0, 255.0) as u8,
+                    (col[1] * edge_v).clamp(0.0, 255.0) as u8,
+                    (col[2] * edge_v).clamp(0.0, 255.0) as u8,
+                    255,
+                ),
+            );
+        }
+    }
+
+    let tex = Texture2D::from_image(&img);
+    tex.set_filter(FilterMode::Linear);
+    tex
+}
+
+fn draw_star5(cx: f32, cy: f32, r_out: f32, col: Color) {
+    let r_in = r_out * 0.42;
+    let center = vec2(cx, cy);
+    for i in 0..5 {
+        let a0 = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 5.0;
+        let a_l = a0 - std::f32::consts::PI / 5.0;
+        let a_r = a0 + std::f32::consts::PI / 5.0;
+        let p_tip = vec2(cx + a0.cos() * r_out, cy + a0.sin() * r_out);
+        let p_l = vec2(cx + a_l.cos() * r_in, cy + a_l.sin() * r_in);
+        let p_r = vec2(cx + a_r.cos() * r_in, cy + a_r.sin() * r_in);
+        draw_triangle(center, p_l, p_tip, col);
+        draw_triangle(center, p_tip, p_r, col);
+    }
+}
+
+fn draw_commander_portrait(
+    portraits: &mut PortraitStore,
+    id: u32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    accent: [u8; 3],
+    is_marshal: bool,
+    skill: u8,
+) {
+    let tex = portraits.get_or_render_commander(id, is_marshal, accent);
+    draw_rectangle(x, y, w, h, Color::from_rgba(16, 18, 22, 255));
+    draw_texture_ex(
+        tex,
+        x,
+        y,
+        WHITE,
+        DrawTextureParams {
+            dest_size: Some(vec2(w, h)),
+            ..Default::default()
+        },
+    );
+    // Мягкая внутренняя тень внизу под полосу счётчика
+    draw_rectangle(x, y + h - 4.0, w, 4.0, Color::from_rgba(0, 0, 0, 95));
+    // Настоящие пятиконечные звёзды навыка (масштабируются от ширины карточки)
     let stars = (skill as usize).min(5);
+    let r = w * 0.062;
+    let step = r * 2.02;
     for i in 0..stars {
-        draw_rectangle(x + 2.0 + i as f32 * (w * 0.16), y + 2.0, w * 0.11, w * 0.11, GOLD);
+        let sx = x + r * 1.35 + i as f32 * step;
+        let sy = y + r * 1.35;
+        draw_star5(sx + r * 0.16, sy + r * 0.18, r, Color::from_rgba(0, 0, 0, 180));
+        draw_star5(sx, sy, r, if is_marshal { GOLD } else { Color::from_rgba(246, 212, 92, 255) });
     }
 }
 
@@ -3171,12 +3642,14 @@ fn render_leader_portrait_texture(tag: &str, country_col: [u8; 3]) -> Texture2D 
 
 struct PortraitStore {
     cache: HashMap<&'static str, Texture2D>,
+    cmd_cache: HashMap<(u32, bool, [u8; 3]), Texture2D>,
 }
 
 impl PortraitStore {
     fn new() -> Self {
         Self {
             cache: HashMap::new(),
+            cmd_cache: HashMap::new(),
         }
     }
 
@@ -3184,6 +3657,17 @@ impl PortraitStore {
         self.cache
             .entry(tag)
             .or_insert_with(|| render_leader_portrait_texture(tag, country_col))
+    }
+
+    fn get_or_render_commander(
+        &mut self,
+        id: u32,
+        is_marshal: bool,
+        accent: [u8; 3],
+    ) -> &Texture2D {
+        self.cmd_cache
+            .entry((id, is_marshal, accent))
+            .or_insert_with(|| render_commander_portrait_texture(id, is_marshal, accent))
     }
 }
 
@@ -4128,9 +4612,9 @@ impl GameState {
             .count();
 
         let needed_w = if visible_cards == 0 {
-            106.0 * s
+            110.0 * s
         } else {
-            106.0 * s + visible_cards as f32 * 60.0 * s + 6.0 * s
+            110.0 * s + visible_cards as f32 * 60.0 * s + 6.0 * s
         };
         let bar_w = needed_w.min(max_w);
         let bar_x = if self.active_tab == 0 && self.selected_prov.is_some() {
@@ -4142,7 +4626,7 @@ impl GameState {
     }
 
     fn cmd_bar_width(&self, sw: f32, bar_x: f32, bar_w: f32, s: f32) -> f32 {
-        bar_w.max(430.0 * s).min(sw - bar_x - 128.0 * s).max(296.0 * s)
+        bar_w.max(454.0 * s).min(sw - bar_x - 128.0 * s).max(296.0 * s)
     }
 
     fn camera_tilt(&self) -> f32 {
@@ -6649,21 +7133,60 @@ impl GameState {
                 draw_rectangle(bar_x, bar_y, bar_w, bar_h, Color::from_rgba(16, 20, 26, 240));
                 draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 1.3 * s, Color::from_rgba(148, 128, 76, 235));
 
-                if ui_button(bar_x + 4.0 * s, bar_y + 4.0 * s, 44.0 * s, 24.0 * s, "+ГЕН", false, s, cmd_tap, font) {
+                if ui_cmd_icon_button(
+                    bar_x + 4.0 * s,
+                    bar_y + 4.0 * s,
+                    48.0 * s,
+                    24.0 * s,
+                    CmdBtnIcon::AddGeneral,
+                    "ГЕН",
+                    false,
+                    false,
+                    false,
+                    s,
+                    cmd_tap,
+                    font,
+                ) {
                     let aid = self.sim.create_army(self.player);
                     self.selected_army = Some(aid);
                     self.selected_marshal = None;
                     self.frontline_mode = false;
                     ui_hit = true;
                 }
-                if ui_button(bar_x + 4.0 * s, bar_y + 30.0 * s, 44.0 * s, 24.0 * s, "+ФМ", false, s, cmd_tap, font) {
+                if ui_cmd_icon_button(
+                    bar_x + 4.0 * s,
+                    bar_y + 30.0 * s,
+                    48.0 * s,
+                    24.0 * s,
+                    CmdBtnIcon::AddMarshal,
+                    "ФМ",
+                    false,
+                    false,
+                    false,
+                    s,
+                    cmd_tap,
+                    font,
+                ) {
                     let mid = self.sim.create_marshal(self.player);
                     self.selected_marshal = Some(mid);
                     self.selected_army = None;
                     self.frontline_mode = false;
                     ui_hit = true;
                 }
-                if ui_button(bar_x + 51.0 * s, bar_y + 4.0 * s, 48.0 * s, 50.0 * s, "АВТО", false, s, cmd_tap, font) {
+                if ui_cmd_icon_button(
+                    bar_x + 55.0 * s,
+                    bar_y + 4.0 * s,
+                    48.0 * s,
+                    50.0 * s,
+                    CmdBtnIcon::AutoOrg,
+                    "АВТО",
+                    false,
+                    false,
+                    true,
+                    s,
+                    cmd_tap,
+                    font,
+                ) {
                     if let Some(mid) = self.sim.auto_organize_armies(self.player) {
                         self.selected_marshal = Some(mid);
                         self.selected_army = None;
@@ -6671,7 +7194,7 @@ impl GameState {
                     ui_hit = true;
                 }
 
-                let mut cx = bar_x + 104.0 * s;
+                let mut cx = bar_x + 108.0 * s;
                 let card_w = 56.0 * s;
                 let card_h = 50.0 * s;
 
@@ -6699,12 +7222,11 @@ impl GameState {
                     }
                     let is_sel = self.selected_marshal == Some(fm.id);
                     let a_cnt = self.sim.marshal_army_count(fm.id);
-                    let col = Color::from_rgba(fm.color[0], fm.color[1], fm.color[2], 255);
 
                     // Кнопка сворачивания генералов прямо на карточке фельдмаршала (правый верхний угол)
-                    let col_bx = cx + card_w - 15.0 * s;
+                    let col_bx = cx + card_w - 14.5 * s;
                     let col_by = bar_y + 4.0 * s;
-                    let col_bs = 15.0 * s;
+                    let col_bs = 14.5 * s;
                     let collapse_clicked = a_cnt > 0
                         && cmd_tap
                             .map(|p| p.x >= col_bx && p.x <= col_bx + col_bs && p.y >= col_by && p.y <= col_by + col_bs)
@@ -6715,19 +7237,34 @@ impl GameState {
                             .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
                             .unwrap_or(false);
 
-                    draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, true, fm.skill);
+                    draw_commander_portrait(&mut self.portraits, fm.id, cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, fm.color, true, fm.skill);
+                    draw_rectangle(cx, bar_y + 4.0 * s, card_w, 2.5 * s, GOLD);
                     draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
-                    draw_txt(&format!("ФМ {}/5", a_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, GOLD, font);
+                    draw_star5(cx + 7.5 * s, bar_y + card_h - 3.0 * s, 3.8 * s, GOLD);
+                    draw_txt(&format!("{}/5", a_cnt), cx + 14.5 * s, bar_y + card_h + 0.5 * s, 10.2 * s, GOLD, font);
                     if fm.execute_plan {
-                        draw_rectangle(cx + 2.0 * s, bar_y + 22.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
-                        draw_txt(">", cx + 4.5 * s, bar_y + 31.0 * s, 10.2 * s, WHITE, font);
+                        let px = cx + 2.5 * s;
+                        let py = bar_y + 22.0 * s;
+                        draw_rectangle(px, py, 11.5 * s, 11.5 * s, Color::from_rgba(40, 168, 72, 242));
+                        draw_rectangle_lines(px, py, 11.5 * s, 11.5 * s, 0.9 * s, Color::from_rgba(168, 242, 178, 235));
+                        draw_triangle(
+                            vec2(px + 3.2 * s, py + 2.2 * s),
+                            vec2(px + 3.2 * s, py + 9.3 * s),
+                            vec2(px + 9.2 * s, py + 5.75 * s),
+                            WHITE,
+                        );
                     }
                     if a_cnt > 0 {
-                        draw_rectangle(col_bx, col_by, col_bs, col_bs, Color::from_rgba(32, 38, 48, 245));
+                        draw_rectangle(col_bx, col_by, col_bs, col_bs, Color::from_rgba(24, 28, 36, 242));
                         draw_rectangle_lines(col_bx, col_by, col_bs, col_bs, 1.0 * s, GOLD);
-                        draw_txt(if fm.collapsed { "+" } else { "-" }, col_bx + 4.0 * s, col_by + 12.0 * s, 12.0 * s, GOLD, font);
+                        let mx = col_bx + col_bs * 0.5;
+                        let my = col_by + col_bs * 0.5;
+                        draw_line(mx - 3.5 * s, my, mx + 3.5 * s, my, 1.6 * s, GOLD);
+                        if fm.collapsed {
+                            draw_line(mx, my - 3.5 * s, mx, my + 3.5 * s, 1.6 * s, GOLD);
+                        }
                     }
-                    draw_rectangle_lines(cx, bar_y + 4.0 * s, card_w, card_h, if is_sel { 2.2 * s } else { 1.4 * s }, GOLD);
+                    draw_rectangle_lines(cx, bar_y + 4.0 * s, card_w, card_h, if is_sel { 2.2 * s } else { 1.4 * s }, if is_sel { WHITE } else { GOLD });
 
                     if collapse_clicked {
                         toggle_collapse_mid = Some(fm.id);
@@ -6758,17 +7295,31 @@ impl GameState {
                                 .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
                                 .unwrap_or(false);
 
-                            draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, acol, false, army.skill);
+                            draw_commander_portrait(&mut self.portraits, army.id, cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, army.color, false, army.skill);
                             draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, acol);
                             draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
-                            draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
-                            draw_rectangle(cx + card_w - 14.0 * s, bar_y + card_h - 9.0 * s, 12.0 * s, 11.0 * s, Color::from_rgba(150, 118, 42, 235));
-                            draw_txt("Ф", cx + card_w - 11.5 * s, bar_y + card_h, 9.5 * s, WHITE, font);
+                            draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 0.5 * s, 10.2 * s, WHITE, font);
+                            // Щиток со звездой — прикреплён к фельдмаршалу
+                            draw_rectangle(cx + card_w - 13.0 * s, bar_y + card_h - 9.2 * s, 11.5 * s, 11.5 * s, Color::from_rgba(44, 34, 18, 245));
+                            draw_rectangle_lines(cx + card_w - 13.0 * s, bar_y + card_h - 9.2 * s, 11.5 * s, 11.5 * s, 1.0 * s, GOLD);
+                            draw_star5(cx + card_w - 7.25 * s, bar_y + card_h - 3.45 * s, 4.1 * s, GOLD);
                             if army.execute_plan {
-                                draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
-                                draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
+                                let px = cx + card_w - 13.5 * s;
+                                let py = bar_y + 8.0 * s;
+                                draw_rectangle(px, py, 11.5 * s, 11.5 * s, Color::from_rgba(40, 168, 72, 242));
+                                draw_rectangle_lines(px, py, 11.5 * s, 11.5 * s, 0.9 * s, Color::from_rgba(168, 242, 178, 235));
+                                draw_triangle(
+                                    vec2(px + 3.2 * s, py + 2.2 * s),
+                                    vec2(px + 3.2 * s, py + 9.3 * s),
+                                    vec2(px + 9.2 * s, py + 5.75 * s),
+                                    WHITE,
+                                );
                             } else if army.frontline_enemy.is_some() {
-                                draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, acol);
+                                let px = cx + card_w - 12.0 * s;
+                                let py = bar_y + 8.0 * s;
+                                draw_rectangle(px, py, 10.0 * s, 10.0 * s, Color::from_rgba(18, 22, 28, 230));
+                                draw_rectangle_lines(px, py, 10.0 * s, 10.0 * s, 1.0 * s, acol);
+                                draw_line(px + 2.0 * s, py + 7.5 * s, px + 8.0 * s, py + 2.5 * s, 1.6 * s, acol);
                             }
                             draw_rectangle_lines(
                                 cx,
@@ -6806,15 +7357,27 @@ impl GameState {
                         .map(|p| p.x >= cx && p.x <= cx + card_w && p.y >= bar_y + 4.0 * s && p.y <= bar_y + 4.0 * s + card_h)
                         .unwrap_or(false);
 
-                    draw_commander_portrait(cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, col, false, army.skill);
+                    draw_commander_portrait(&mut self.portraits, army.id, cx, bar_y + 4.0 * s, card_w, card_h - 14.0 * s, army.color, false, army.skill);
                     draw_rectangle(cx, bar_y + 4.0 * s, card_w, 3.0 * s, col);
                     draw_rectangle(cx, bar_y + 4.0 * s + card_h - 14.0 * s, card_w, 14.0 * s, Color::from_rgba(14, 16, 20, 245));
-                    draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 1.0 * s, 10.2 * s, WHITE, font);
+                    draw_txt(&format!("{}/24", d_cnt), cx + 4.0 * s, bar_y + card_h + 0.5 * s, 10.2 * s, WHITE, font);
                     if army.execute_plan {
-                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, Color::from_rgba(45, 175, 72, 240));
-                        draw_txt(">", cx + card_w - 10.5 * s, bar_y + 17.0 * s, 10.5 * s, WHITE, font);
+                        let px = cx + card_w - 13.5 * s;
+                        let py = bar_y + 8.0 * s;
+                        draw_rectangle(px, py, 11.5 * s, 11.5 * s, Color::from_rgba(40, 168, 72, 242));
+                        draw_rectangle_lines(px, py, 11.5 * s, 11.5 * s, 0.9 * s, Color::from_rgba(168, 242, 178, 235));
+                        draw_triangle(
+                            vec2(px + 3.2 * s, py + 2.2 * s),
+                            vec2(px + 3.2 * s, py + 9.3 * s),
+                            vec2(px + 9.2 * s, py + 5.75 * s),
+                            WHITE,
+                        );
                     } else if army.frontline_enemy.is_some() {
-                        draw_rectangle(cx + card_w - 13.0 * s, bar_y + 8.0 * s, 11.0 * s, 11.0 * s, col);
+                        let px = cx + card_w - 12.0 * s;
+                        let py = bar_y + 8.0 * s;
+                        draw_rectangle(px, py, 10.0 * s, 10.0 * s, Color::from_rgba(18, 22, 28, 230));
+                        draw_rectangle_lines(px, py, 10.0 * s, 10.0 * s, 1.0 * s, col);
+                        draw_line(px + 2.0 * s, py + 7.5 * s, px + 8.0 * s, py + 2.5 * s, 1.6 * s, col);
                     }
                     draw_rectangle_lines(
                         cx,
@@ -6842,7 +7405,7 @@ impl GameState {
                     self.sim.toggle_marshal_collapse(self.player, mid);
                 }
 
-                // Панель приказов над выбранным генералом или фельдмаршалом (компактная!)
+                // Панель приказов над выбранным генералом или фельдмаршалом (иконки + автоподгонка текста!)
                 let cmd_w = self.cmd_bar_width(sw, bar_x, bar_w, s);
                 let cmd_r = bar_x + cmd_w;
                 if let Some(aid) = self.selected_army {
@@ -6853,22 +7416,25 @@ impl GameState {
 
                         let front_lbl = army
                             .frontline_enemy
-                            .map(|ec| format!("ФРОНТ:{}", self.sim.countries[ec].tag))
+                            .map(|ec| format!("ФР.:{}", self.sim.countries[ec].tag))
                             .unwrap_or_else(|| "ФРОНТ".to_string());
                         let mut ox = bar_x + 4.0 * s;
-                        if ui_button(ox, oy + 4.0 * s, 74.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, cmd_tap, font) {
+                        if ui_cmd_icon_button(ox, oy + 4.0 * s, 76.0 * s, 26.0 * s, CmdBtnIcon::Frontline, &front_lbl, self.frontline_mode, false, false, s, cmd_tap, font) {
                             self.frontline_mode = !self.frontline_mode;
                             self.order_mode = false;
                             ui_hit = true;
                         }
-                        ox += 77.0 * s;
-                        if ui_button(
+                        ox += 79.0 * s;
+                        if ui_cmd_icon_button(
                             ox,
                             oy + 4.0 * s,
-                            64.0 * s,
+                            56.0 * s,
                             26.0 * s,
-                            if army.execute_plan { "■ СТОП" } else { "▶ ПЛАН" },
+                            if army.execute_plan { CmdBtnIcon::PlanStop } else { CmdBtnIcon::PlanPlay },
+                            if army.execute_plan { "СТОП" } else { "ПЛАН" },
                             army.execute_plan,
+                            false,
+                            false,
                             s,
                             cmd_tap,
                             font,
@@ -6876,24 +7442,28 @@ impl GameState {
                             self.sim.toggle_army_plan(self.player, aid);
                             ui_hit = true;
                         }
-                        ox += 67.0 * s;
-                        if ui_button(ox, oy + 4.0 * s, 60.0 * s, 26.0 * s, "+СВОБ.", false, s, cmd_tap, font) {
+                        ox += 59.0 * s;
+                        if ui_cmd_icon_button(ox, oy + 4.0 * s, 56.0 * s, 26.0 * s, CmdBtnIcon::AddFreeDivs, "СВОБ", false, false, false, s, cmd_tap, font) {
                             self.sim.assign_unassigned_to_army(self.player, aid);
                             ui_hit = true;
                         }
-                        ox += 63.0 * s;
+                        ox += 59.0 * s;
                         if let Some(spid) = self.selected_prov.filter(|&pid| self.sim.provinces[pid].owner == self.player) {
-                            if ox + 50.0 * s <= cmd_r - 62.0 * s {
-                                if ui_button(ox, oy + 4.0 * s, 50.0 * s, 26.0 * s, "+РЕГ.", false, s, cmd_tap, font) {
+                            if ox + 48.0 * s <= cmd_r - 62.0 * s {
+                                if ui_cmd_icon_button(ox, oy + 4.0 * s, 48.0 * s, 26.0 * s, CmdBtnIcon::AddRegDivs, "РЕГ", false, false, false, s, cmd_tap, font) {
                                     self.sim.assign_province_divs_to_army(self.player, spid, aid);
                                     ui_hit = true;
                                 }
-                                ox += 53.0 * s;
+                                ox += 51.0 * s;
                             }
                         }
-                        let grp_lbl = if army.marshal_id.is_some() { "ИЗ ФМ" } else { "В ФМ" };
-                        if ox + 48.0 * s <= cmd_r - 62.0 * s {
-                            if ui_button(ox, oy + 4.0 * s, 48.0 * s, 26.0 * s, grp_lbl, army.marshal_id.is_some(), s, cmd_tap, font) {
+                        let (grp_ic, grp_lbl) = if army.marshal_id.is_some() {
+                            (CmdBtnIcon::FromMarshal, "ИЗ ФМ")
+                        } else {
+                            (CmdBtnIcon::ToMarshal, "В ФМ")
+                        };
+                        if ox + 58.0 * s <= cmd_r - 62.0 * s {
+                            if ui_cmd_icon_button(ox, oy + 4.0 * s, 58.0 * s, 26.0 * s, grp_ic, grp_lbl, army.marshal_id.is_some(), false, false, s, cmd_tap, font) {
                                 if army.marshal_id.is_some() {
                                     self.sim.attach_army_to_marshal(self.player, aid, None);
                                 } else {
@@ -6908,15 +7478,15 @@ impl GameState {
                                 }
                                 ui_hit = true;
                             }
-                            ox += 51.0 * s;
+                            ox += 61.0 * s;
                         }
-                        if army.frontline_enemy.is_some() && ox + 50.0 * s <= cmd_r - 62.0 * s {
-                            if ui_button(ox, oy + 4.0 * s, 50.0 * s, 26.0 * s, "СНЯТЬ", false, s, cmd_tap, font) {
+                        if army.frontline_enemy.is_some() && ox + 56.0 * s <= cmd_r - 62.0 * s {
+                            if ui_cmd_icon_button(ox, oy + 4.0 * s, 56.0 * s, 26.0 * s, CmdBtnIcon::ClearFront, "СНЯТЬ", false, false, false, s, cmd_tap, font) {
                                 self.sim.set_army_frontline(self.player, aid, None, None);
                                 ui_hit = true;
                             }
                         }
-                        if ui_danger_button(cmd_r - 58.0 * s, oy + 4.0 * s, 54.0 * s, 26.0 * s, "УДАЛ.", s, cmd_tap, font) {
+                        if ui_cmd_icon_button(cmd_r - 58.0 * s, oy + 4.0 * s, 54.0 * s, 26.0 * s, CmdBtnIcon::Delete, "УДАЛ.", false, true, false, s, cmd_tap, font) {
                             self.sim.delete_army(self.player, aid);
                             self.selected_army = None;
                             self.frontline_mode = false;
@@ -6933,22 +7503,25 @@ impl GameState {
 
                         let front_lbl = fm
                             .frontline_enemy
-                            .map(|ec| format!("ФР.ГР:{}", self.sim.countries[ec].tag))
+                            .map(|ec| format!("ГР.:{}", self.sim.countries[ec].tag))
                             .unwrap_or_else(|| "ФРОНТ ГР.".to_string());
                         let mut ox = bar_x + 4.0 * s;
-                        if ui_button(ox, oy + 4.0 * s, 80.0 * s, 26.0 * s, &front_lbl, self.frontline_mode, s, cmd_tap, font) {
+                        if ui_cmd_icon_button(ox, oy + 4.0 * s, 80.0 * s, 26.0 * s, CmdBtnIcon::FrontlineGroup, &front_lbl, self.frontline_mode, false, false, s, cmd_tap, font) {
                             self.frontline_mode = !self.frontline_mode;
                             self.order_mode = false;
                             ui_hit = true;
                         }
                         ox += 83.0 * s;
-                        if ui_button(
+                        if ui_cmd_icon_button(
                             ox,
                             oy + 4.0 * s,
-                            68.0 * s,
+                            58.0 * s,
                             26.0 * s,
-                            if fm.execute_plan { "■ СТОП" } else { "▶ ПЛАН" },
+                            if fm.execute_plan { CmdBtnIcon::PlanStop } else { CmdBtnIcon::PlanPlay },
+                            if fm.execute_plan { "СТОП" } else { "ПЛАН" },
                             fm.execute_plan,
+                            false,
+                            false,
                             s,
                             cmd_tap,
                             font,
@@ -6956,14 +7529,17 @@ impl GameState {
                             self.sim.toggle_marshal_plan(self.player, mid);
                             ui_hit = true;
                         }
-                        ox += 71.0 * s;
-                        if ui_button(
+                        ox += 61.0 * s;
+                        if ui_cmd_icon_button(
                             ox,
                             oy + 4.0 * s,
-                            74.0 * s,
+                            64.0 * s,
                             26.0 * s,
-                            if fm.collapsed { "РАЗВЕРН." } else { "СВЕРНУТЬ" },
+                            if fm.collapsed { CmdBtnIcon::Expand } else { CmdBtnIcon::Collapse },
+                            if fm.collapsed { "РАЗВ." } else { "СВЕРН." },
                             fm.collapsed,
+                            false,
+                            false,
                             s,
                             cmd_tap,
                             font,
@@ -6971,14 +7547,14 @@ impl GameState {
                             self.sim.toggle_marshal_collapse(self.player, mid);
                             ui_hit = true;
                         }
-                        ox += 77.0 * s;
-                        if fm.frontline_enemy.is_some() && ox + 50.0 * s <= cmd_r - 62.0 * s {
-                            if ui_button(ox, oy + 4.0 * s, 50.0 * s, 26.0 * s, "СНЯТЬ", false, s, cmd_tap, font) {
+                        ox += 67.0 * s;
+                        if fm.frontline_enemy.is_some() && ox + 56.0 * s <= cmd_r - 62.0 * s {
+                            if ui_cmd_icon_button(ox, oy + 4.0 * s, 56.0 * s, 26.0 * s, CmdBtnIcon::ClearFront, "СНЯТЬ", false, false, false, s, cmd_tap, font) {
                                 self.sim.set_marshal_frontline(self.player, mid, None, None);
                                 ui_hit = true;
                             }
                         }
-                        if ui_danger_button(cmd_r - 58.0 * s, oy + 4.0 * s, 54.0 * s, 26.0 * s, "УДАЛ.", s, cmd_tap, font) {
+                        if ui_cmd_icon_button(cmd_r - 58.0 * s, oy + 4.0 * s, 54.0 * s, 26.0 * s, CmdBtnIcon::Delete, "УДАЛ.", false, true, false, s, cmd_tap, font) {
                             self.sim.delete_marshal(self.player, mid);
                             self.selected_marshal = None;
                             self.frontline_mode = false;
@@ -9902,6 +10478,216 @@ fn ui_danger_button(x: f32, y: f32, w: f32, h: f32, label: &str, s: f32, tap: Op
     draw_rectangle(x, y, w, h, Color::from_rgba(148, 38, 38, 248));
     draw_rectangle_lines(x, y, w, h, 1.2 * s, Color::from_rgba(235, 118, 108, 255));
     draw_txt(label, x + 6.0 * s, y + h * 0.66, 11.4 * s, WHITE, font);
+    clicked
+}
+
+#[derive(Clone, Copy)]
+enum CmdBtnIcon {
+    AddGeneral,
+    AddMarshal,
+    AutoOrg,
+    Frontline,
+    FrontlineGroup,
+    PlanPlay,
+    PlanStop,
+    AddFreeDivs,
+    AddRegDivs,
+    ToMarshal,
+    FromMarshal,
+    Collapse,
+    Expand,
+    ClearFront,
+    Delete,
+}
+
+fn draw_plus_badge(cx: f32, cy: f32, r: f32, bg: Color) {
+    draw_circle(cx, cy, r, bg);
+    draw_circle_lines(cx, cy, r, 0.9, Color::from_rgba(14, 22, 16, 220));
+    let arm = r * 0.56;
+    draw_line(cx - arm, cy, cx + arm, cy, (r * 0.34).max(1.2), WHITE);
+    draw_line(cx, cy - arm, cx, cy + arm, (r * 0.34).max(1.2), WHITE);
+}
+
+fn draw_cmd_btn_icon(icon: CmdBtnIcon, cx: f32, cy: f32, sz: f32) {
+    let steel = Color::from_rgba(216, 226, 236, 255);
+    let olive = Color::from_rgba(128, 164, 114, 255);
+    let green = Color::from_rgba(72, 188, 94, 255);
+    let red = Color::from_rgba(232, 92, 82, 255);
+    let sky = Color::from_rgba(116, 196, 240, 255);
+    let th = (sz * 0.12).max(1.3);
+
+    match icon {
+        CmdBtnIcon::AddGeneral => {
+            draw_rectangle(cx - sz * 0.36, cy + sz * 0.08, sz * 0.52, sz * 0.30, olive);
+            draw_circle(cx - sz * 0.10, cy - sz * 0.10, sz * 0.17, Color::from_rgba(226, 192, 158, 255));
+            draw_rectangle(cx - sz * 0.28, cy - sz * 0.30, sz * 0.36, sz * 0.14, Color::from_rgba(68, 84, 66, 255));
+            draw_line(cx - sz * 0.30, cy - sz * 0.16, cx + sz * 0.10, cy - sz * 0.16, 1.3, Color::from_rgba(28, 30, 34, 255));
+            draw_plus_badge(cx + sz * 0.28, cy + sz * 0.20, sz * 0.24, green);
+        }
+        CmdBtnIcon::AddMarshal => {
+            draw_rectangle(cx - sz * 0.36, cy + sz * 0.08, sz * 0.52, sz * 0.30, Color::from_rgba(88, 72, 46, 255));
+            draw_rectangle(cx - sz * 0.36, cy + sz * 0.08, sz * 0.14, sz * 0.08, GOLD);
+            draw_rectangle(cx + sz * 0.02, cy + sz * 0.08, sz * 0.14, sz * 0.08, GOLD);
+            draw_circle(cx - sz * 0.10, cy - sz * 0.10, sz * 0.17, Color::from_rgba(226, 192, 158, 255));
+            draw_rectangle(cx - sz * 0.29, cy - sz * 0.31, sz * 0.38, sz * 0.15, Color::from_rgba(116, 86, 42, 255));
+            draw_circle(cx - sz * 0.10, cy - sz * 0.23, sz * 0.06, GOLD);
+            draw_plus_badge(cx + sz * 0.28, cy + sz * 0.20, sz * 0.24, Color::from_rgba(196, 146, 42, 255));
+        }
+        CmdBtnIcon::AutoOrg => {
+            draw_line(cx, cy - sz * 0.04, cx, cy + sz * 0.12, th, GOLD);
+            draw_line(cx - sz * 0.30, cy + sz * 0.12, cx + sz * 0.30, cy + sz * 0.12, th, GOLD);
+            draw_line(cx - sz * 0.30, cy + sz * 0.12, cx - sz * 0.30, cy + sz * 0.24, th, steel);
+            draw_line(cx, cy + sz * 0.12, cx, cy + sz * 0.24, th, steel);
+            draw_line(cx + sz * 0.30, cy + sz * 0.12, cx + sz * 0.30, cy + sz * 0.24, th, steel);
+            draw_star5(cx, cy - sz * 0.20, sz * 0.22, GOLD);
+            draw_rectangle(cx - sz * 0.42, cy + sz * 0.24, sz * 0.24, sz * 0.16, olive);
+            draw_rectangle(cx - sz * 0.12, cy + sz * 0.24, sz * 0.24, sz * 0.16, sky);
+            draw_rectangle(cx + sz * 0.18, cy + sz * 0.24, sz * 0.24, sz * 0.16, olive);
+        }
+        CmdBtnIcon::AddFreeDivs => {
+            draw_circle(cx - sz * 0.08, cy - sz * 0.02, sz * 0.28, olive);
+            draw_rectangle(cx - sz * 0.40, cy + sz * 0.04, sz * 0.64, sz * 0.12, Color::from_rgba(88, 120, 78, 255));
+            draw_line(cx - sz * 0.22, cy - sz * 0.18, cx + sz * 0.04, cy - sz * 0.18, 1.1, Color::from_rgba(220, 238, 210, 220));
+            draw_plus_badge(cx + sz * 0.26, cy + sz * 0.20, sz * 0.24, green);
+        }
+        CmdBtnIcon::AddRegDivs => {
+            draw_circle(cx - sz * 0.10, cy - sz * 0.12, sz * 0.22, sky);
+            draw_triangle(
+                vec2(cx - sz * 0.28, cy - sz * 0.02),
+                vec2(cx + sz * 0.08, cy - sz * 0.02),
+                vec2(cx - sz * 0.10, cy + sz * 0.34),
+                sky,
+            );
+            draw_circle(cx - sz * 0.10, cy - sz * 0.12, sz * 0.09, Color::from_rgba(20, 28, 36, 255));
+            draw_plus_badge(cx + sz * 0.26, cy + sz * 0.20, sz * 0.24, green);
+        }
+        CmdBtnIcon::ToMarshal => {
+            draw_star5(cx + sz * 0.12, cy - sz * 0.18, sz * 0.22, GOLD);
+            draw_line(cx - sz * 0.24, cy + sz * 0.30, cx - sz * 0.02, cy + sz * 0.02, th, steel);
+            draw_triangle(
+                vec2(cx + sz * 0.06, cy - sz * 0.06),
+                vec2(cx - sz * 0.14, cy - sz * 0.02),
+                vec2(cx + sz * 0.02, cy + sz * 0.14),
+                steel,
+            );
+        }
+        CmdBtnIcon::FromMarshal => {
+            draw_star5(cx - sz * 0.18, cy - sz * 0.12, sz * 0.20, GOLD);
+            draw_line(cx - sz * 0.02, cy + sz * 0.12, cx + sz * 0.30, cy + sz * 0.12, th, red);
+            draw_triangle(
+                vec2(cx + sz * 0.40, cy + sz * 0.12),
+                vec2(cx + sz * 0.20, cy - sz * 0.06),
+                vec2(cx + sz * 0.20, cy + sz * 0.30),
+                red,
+            );
+        }
+        CmdBtnIcon::Frontline => {
+            draw_line(cx - sz * 0.36, cy + sz * 0.24, cx - sz * 0.10, cy - sz * 0.08, th, sky);
+            draw_line(cx - sz * 0.10, cy - sz * 0.08, cx + sz * 0.10, cy + sz * 0.16, th, sky);
+            draw_line(cx + sz * 0.10, cy + sz * 0.16, cx + sz * 0.36, cy - sz * 0.20, th, red);
+        }
+        CmdBtnIcon::FrontlineGroup => {
+            draw_line(cx - sz * 0.38, cy + sz * 0.16, cx - sz * 0.06, cy - sz * 0.18, th, GOLD);
+            draw_line(cx - sz * 0.06, cy - sz * 0.18, cx + sz * 0.16, cy + sz * 0.06, th, GOLD);
+            draw_line(cx + sz * 0.16, cy + sz * 0.06, cx + sz * 0.38, cy - sz * 0.26, th, red);
+            draw_line(cx - sz * 0.34, cy + sz * 0.32, cx + sz * 0.34, cy + sz * 0.32, th, sky);
+        }
+        CmdBtnIcon::PlanPlay => {
+            draw_triangle(
+                vec2(cx - sz * 0.22, cy - sz * 0.32),
+                vec2(cx - sz * 0.22, cy + sz * 0.32),
+                vec2(cx + sz * 0.34, cy),
+                green,
+            );
+        }
+        CmdBtnIcon::PlanStop => {
+            draw_rectangle(cx - sz * 0.24, cy - sz * 0.24, sz * 0.48, sz * 0.48, red);
+        }
+        CmdBtnIcon::Collapse => {
+            draw_line(cx + sz * 0.12, cy - sz * 0.26, cx - sz * 0.18, cy, th, GOLD);
+            draw_line(cx - sz * 0.18, cy, cx + sz * 0.12, cy + sz * 0.26, th, GOLD);
+            draw_line(cx + sz * 0.30, cy - sz * 0.20, cx + sz * 0.04, cy, th * 0.85, steel);
+            draw_line(cx + sz * 0.04, cy, cx + sz * 0.30, cy + sz * 0.20, th * 0.85, steel);
+        }
+        CmdBtnIcon::Expand => {
+            draw_line(cx - sz * 0.12, cy - sz * 0.26, cx + sz * 0.18, cy, th, GOLD);
+            draw_line(cx + sz * 0.18, cy, cx - sz * 0.12, cy + sz * 0.26, th, GOLD);
+            draw_line(cx - sz * 0.30, cy - sz * 0.20, cx - sz * 0.04, cy, th * 0.85, steel);
+            draw_line(cx - sz * 0.04, cy, cx - sz * 0.30, cy + sz * 0.20, th * 0.85, steel);
+        }
+        CmdBtnIcon::ClearFront => {
+            draw_line(cx - sz * 0.32, cy + sz * 0.22, cx + sz * 0.32, cy - sz * 0.22, th, steel);
+            draw_line(cx - sz * 0.24, cy - sz * 0.24, cx + sz * 0.24, cy + sz * 0.24, th, red);
+        }
+        CmdBtnIcon::Delete => {
+            draw_rectangle_lines(cx - sz * 0.22, cy - sz * 0.12, sz * 0.44, sz * 0.46, th * 0.9, WHITE);
+            draw_line(cx - sz * 0.30, cy - sz * 0.14, cx + sz * 0.30, cy - sz * 0.14, th, WHITE);
+            draw_line(cx - sz * 0.10, cy - sz * 0.28, cx + sz * 0.10, cy - sz * 0.28, th, WHITE);
+            draw_line(cx - sz * 0.07, cy, cx - sz * 0.07, cy + sz * 0.24, 1.0, Color::from_rgba(255, 200, 195, 240));
+            draw_line(cx + sz * 0.07, cy, cx + sz * 0.07, cy + sz * 0.24, 1.0, Color::from_rgba(255, 200, 195, 240));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ui_cmd_icon_button(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    icon: CmdBtnIcon,
+    label: &str,
+    active: bool,
+    danger: bool,
+    vertical: bool,
+    s: f32,
+    tap: Option<Vec2>,
+    font: Option<&Font>,
+) -> bool {
+    let clicked = tap.map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).unwrap_or(false);
+    let (bg, brd) = if danger {
+        (Color::from_rgba(140, 36, 36, 248), Color::from_rgba(235, 118, 108, 255))
+    } else if active {
+        (Color::from_rgba(148, 114, 42, 248), GOLD)
+    } else {
+        (Color::from_rgba(32, 39, 50, 246), Color::from_rgba(108, 120, 136, 235))
+    };
+    draw_rectangle(x, y, w, h, bg);
+    draw_rectangle(
+        x + 1.0,
+        y + 1.0,
+        w - 2.0,
+        2.0 * s,
+        if danger {
+            Color::from_rgba(220, 96, 86, 220)
+        } else if active {
+            GOLD
+        } else {
+            Color::from_rgba(74, 86, 104, 180)
+        },
+    );
+    draw_rectangle_lines(x, y, w, h, 1.2 * s, brd);
+
+    if vertical {
+        draw_cmd_btn_icon(icon, x + w * 0.5, y + h * 0.36, 22.0 * s);
+        draw_txt_centered(label, x + w * 0.5, y + h - 7.5 * s, 9.6 * s, WHITE, font);
+    } else {
+        let isz = (h * 0.62).min(15.5 * s);
+        draw_cmd_btn_icon(icon, x + 10.0 * s, y + h * 0.5, isz);
+        let tx = x + 19.0 * s;
+        let max_tw = (w - 22.0 * s).max(10.0);
+        let mut fsz = (9.6 * s).round().max(8.0) as u16;
+        let min_fsz = (7.2 * s).round().max(7.0) as u16;
+        while fsz > min_fsz && measure_text(label, font, fsz, 1.0).width > max_tw {
+            fsz -= 1;
+        }
+        draw_text_ex(
+            label,
+            tx,
+            y + h * 0.66,
+            TextParams { font, font_size: fsz, color: WHITE, ..Default::default() },
+        );
+    }
     clicked
 }
 
