@@ -3808,152 +3808,348 @@ fn draw_trade_icon(law: TradeLaw, cx: f32, cy: f32, sz: f32, active: bool) {
     }
 }
 
+fn draw_designer_mode_icon(mode: u8, cx: f32, cy: f32, sz: f32, col: Color) {
+    match mode {
+        0 => {
+            // Радар / обзор
+            draw_circle_lines(cx, cy, sz * 0.36, 1.4, col);
+            draw_circle_lines(cx, cy, sz * 0.18, 1.0, col);
+            draw_line(cx, cy, cx + sz * 0.28, cy - sz * 0.24, 1.5, col);
+            draw_circle(cx, cy, sz * 0.06, GOLD);
+        }
+        1 => {
+            // Якорь (верфь / корабли)
+            draw_circle_lines(cx, cy - sz * 0.26, sz * 0.09, 1.4, col);
+            draw_line(cx, cy - sz * 0.17, cx, cy + sz * 0.28, 1.9, col);
+            draw_line(cx - sz * 0.18, cy - sz * 0.04, cx + sz * 0.18, cy - sz * 0.04, 1.6, col);
+            draw_line(cx - sz * 0.28, cy + sz * 0.10, cx, cy + sz * 0.30, 1.8, col);
+            draw_line(cx + sz * 0.28, cy + sz * 0.10, cx, cy + sz * 0.30, 1.8, col);
+            draw_triangle(vec2(cx - sz * 0.34, cy + sz * 0.06), vec2(cx - sz * 0.22, cy + sz * 0.04), vec2(cx - sz * 0.28, cy + sz * 0.17), col);
+            draw_triangle(vec2(cx + sz * 0.34, cy + sz * 0.06), vec2(cx + sz * 0.22, cy + sz * 0.04), vec2(cx + sz * 0.28, cy + sz * 0.17), col);
+        }
+        _ => {
+            // Самолёт (авиация)
+            draw_rectangle(cx - sz * 0.42, cy - sz * 0.06, sz * 0.84, sz * 0.12, col);
+            draw_rectangle(cx - sz * 0.06, cy - sz * 0.34, sz * 0.12, sz * 0.64, col);
+            draw_rectangle(cx - sz * 0.18, cy + sz * 0.22, sz * 0.36, sz * 0.08, col);
+            draw_circle(cx, cy - sz * 0.34, sz * 0.06, col);
+        }
+    }
+}
+
+fn draw_mod_slot_icon(is_ship: bool, slot_id: u8, cx: f32, cy: f32, sz: f32, col: Color) {
+    let dark = Color::from_rgba(24, 34, 46, 255);
+    match (is_ship, slot_id) {
+        (true, 0) => {
+            // Корпус
+            draw_rectangle(cx - sz * 0.36, cy - sz * 0.04, sz * 0.56, sz * 0.18, col);
+            draw_triangle(vec2(cx + sz * 0.20, cy - sz * 0.04), vec2(cx + sz * 0.42, cy - sz * 0.04), vec2(cx + sz * 0.20, cy + sz * 0.14), col);
+            draw_line(cx - sz * 0.42, cy + sz * 0.20, cx + sz * 0.42, cy + sz * 0.20, 1.3, Color::from_rgba(88, 188, 232, 220));
+        }
+        (true, 1) => {
+            // Башня ГК
+            draw_rectangle(cx - sz * 0.30, cy - sz * 0.06, sz * 0.42, sz * 0.22, col);
+            draw_line(cx + sz * 0.12, cy - sz * 0.01, cx + sz * 0.42, cy - sz * 0.12, 1.8, WHITE);
+            draw_line(cx + sz * 0.12, cy + sz * 0.09, cx + sz * 0.42, cy - sz * 0.02, 1.8, WHITE);
+        }
+        (true, 2) => {
+            // Торпеды / доп. оружие
+            draw_rectangle(cx - sz * 0.34, cy - sz * 0.08, sz * 0.56, sz * 0.16, col);
+            draw_triangle(vec2(cx + sz * 0.22, cy - sz * 0.08), vec2(cx + sz * 0.42, cy), vec2(cx + sz * 0.22, cy + sz * 0.08), ORANGE);
+            draw_line(cx - sz * 0.42, cy - sz * 0.12, cx - sz * 0.32, cy, 1.2, SKYBLUE);
+            draw_line(cx - sz * 0.42, cy + sz * 0.12, cx - sz * 0.32, cy, 1.2, SKYBLUE);
+        }
+        (true, 3) => {
+            // Бронепояс (щит)
+            draw_triangle(vec2(cx, cy - sz * 0.34), vec2(cx - sz * 0.30, cy - sz * 0.14), vec2(cx + sz * 0.30, cy - sz * 0.14), col);
+            draw_triangle(vec2(cx - sz * 0.30, cy - sz * 0.14), vec2(cx + sz * 0.30, cy - sz * 0.14), vec2(cx, cy + sz * 0.34), Color::from_rgba(128, 162, 194, 255));
+        }
+        (true, 4) | (false, 2) => {
+            // Двигатель / турбина
+            draw_circle(cx, cy, sz * 0.26, col);
+            draw_circle(cx, cy, sz * 0.12, dark);
+            for i in 0..6 {
+                let a = i as f32 * std::f32::consts::TAU / 6.0;
+                draw_line(cx + a.cos() * sz * 0.22, cy + a.sin() * sz * 0.22, cx + a.cos() * sz * 0.36, cy + a.sin() * sz * 0.36, 2.2, col);
+            }
+        }
+        (true, _) => {
+            // Спец. модуль / дальномер
+            draw_circle_lines(cx, cy, sz * 0.28, 1.4, col);
+            draw_line(cx - sz * 0.34, cy, cx + sz * 0.34, cy, 1.1, col);
+            draw_line(cx, cy - sz * 0.34, cx, cy + sz * 0.34, 1.1, col);
+            draw_circle(cx, cy, sz * 0.08, GOLD);
+        }
+        (false, 0) => draw_designer_mode_icon(2, cx, cy, sz, col),
+        (false, 1) => {
+            // Вооружение авиа
+            draw_rectangle(cx - sz * 0.30, cy - sz * 0.10, sz * 0.44, sz * 0.20, col);
+            draw_triangle(vec2(cx + sz * 0.14, cy - sz * 0.10), vec2(cx + sz * 0.38, cy), vec2(cx + sz * 0.14, cy + sz * 0.10), ORANGE);
+            draw_line(cx - sz * 0.30, cy - sz * 0.10, cx - sz * 0.42, cy - sz * 0.22, 1.4, col);
+            draw_line(cx - sz * 0.30, cy + sz * 0.10, cx - sz * 0.42, cy + sz * 0.22, 1.4, col);
+        }
+        (false, _) => {
+            // Защита / баки / камера
+            draw_rectangle(cx - sz * 0.28, cy - sz * 0.22, sz * 0.56, sz * 0.44, col);
+            draw_rectangle_lines(cx - sz * 0.28, cy - sz * 0.22, sz * 0.56, sz * 0.44, 1.1, WHITE);
+            draw_circle(cx, cy, sz * 0.12, SKYBLUE);
+        }
+    }
+}
+
 fn draw_ship_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &ShipTemplate) {
-    draw_rectangle(x, y, w, h, Color::from_rgba(16, 28, 42, 255));
-    // Чертёжная сетка HoI4
-    let grid_c = Color::from_rgba(38, 66, 92, 95);
-    for i in 1..8 {
-        let gx = x + w * (i as f32 / 8.0);
-        draw_line(gx, y, gx, y + h, 1.0, grid_c);
+    // Глубокий фон чертежа HoI4 Man the Guns
+    draw_rectangle(x, y, w, h, Color::from_rgba(11, 24, 38, 255));
+    let grid_c = Color::from_rgba(36, 78, 112, 85);
+    let grid_sub = Color::from_rgba(26, 56, 82, 48);
+    for i in 1..16 {
+        let gx = x + w * (i as f32 / 16.0);
+        draw_line(gx, y, gx, y + h, if i % 4 == 0 { 1.1 } else { 0.7 }, if i % 4 == 0 { grid_c } else { grid_sub });
     }
-    for j in 1..4 {
-        let gy = y + h * (j as f32 / 4.0);
-        draw_line(x, gy, x + w, gy, 1.0, grid_c);
+    for j in 1..6 {
+        let gy = y + h * (j as f32 / 6.0);
+        draw_line(x, gy, x + w, gy, if j == 3 { 1.1 } else { 0.7 }, if j == 3 { grid_c } else { grid_sub });
     }
-    let cy = y + h * 0.64;
-    let hull_col = Color::from_rgba(124, 152, 178, 255);
-    let deck_col = Color::from_rgba(164, 188, 210, 255);
-    let gun_col = Color::from_rgba(235, 198, 108, 255);
+    // Угловые рамки чертежа
+    let br_c = Color::from_rgba(104, 196, 232, 220);
+    for (cx, cy, dx, dy) in [
+        (x + 3.0, y + 3.0, 10.0, 10.0),
+        (x + w - 3.0, y + 3.0, -10.0, 10.0),
+        (x + 3.0, y + h - 3.0, 10.0, -10.0),
+        (x + w - 3.0, y + h - 3.0, -10.0, -10.0),
+    ] {
+        draw_line(cx, cy, cx + dx, cy, 1.6, br_c);
+        draw_line(cx, cy, cx, cy + dy, 1.6, br_c);
+    }
+
+    let cy = y + h * 0.66;
+    let hull_col = Color::from_rgba(118, 152, 182, 255);
+    let hull_dark = Color::from_rgba(58, 78, 98, 255);
+    let deck_col = Color::from_rgba(176, 202, 224, 255);
+    let steel_hi = Color::from_rgba(222, 236, 248, 255);
+    let gun_col = Color::from_rgba(242, 204, 112, 255);
 
     let (hl, hh) = match tpl.hull {
-        ShipKind::Destroyer => (w * 0.56, h * 0.14),
-        ShipKind::Cruiser => (w * 0.72, h * 0.18),
-        ShipKind::Battleship => (w * 0.84, h * 0.22),
+        ShipKind::Destroyer => (w * 0.62, h * 0.14),
+        ShipKind::Cruiser => (w * 0.76, h * 0.17),
+        ShipKind::Battleship => (w * 0.86, h * 0.21),
     };
     let lx = x + (w - hl) * 0.5;
-    // Корпус и нос корабля
-    draw_rectangle(lx + hl * 0.08, cy, hl * 0.82, hh, hull_col);
+    // Отражение / вода
+    draw_rectangle(x + 2.0, cy + hh, w - 4.0, y + h - (cy + hh) - 2.0, Color::from_rgba(16, 42, 66, 165));
+    // Подводная часть (красная грунтовка)
+    draw_rectangle(lx + hl * 0.06, cy + hh * 0.72, hl * 0.86, hh * 0.36, Color::from_rgba(132, 54, 52, 230));
+    // Основной борт и полубак
+    draw_rectangle(lx + hl * 0.07, cy, hl * 0.82, hh * 0.76, hull_col);
+    draw_rectangle(lx + hl * 0.66, cy - hh * 0.18, hl * 0.23, hh * 0.20, hull_col);
+    // Острый клиперный нос
     draw_triangle(
-        vec2(lx + hl * 0.90, cy),
-        vec2(lx + hl, cy),
+        vec2(lx + hl * 0.89, cy - hh * 0.18),
+        vec2(lx + hl * 1.02, cy - hh * 0.18),
         vec2(lx + hl * 0.90, cy + hh),
         hull_col,
     );
     draw_triangle(
-        vec2(lx, cy + hh * 0.2),
-        vec2(lx + hl * 0.08, cy),
-        vec2(lx + hl * 0.08, cy + hh),
-        hull_col,
+        vec2(lx + hl * 0.89, cy - hh * 0.18),
+        vec2(lx + hl * 0.99, cy - hh * 0.18),
+        vec2(lx + hl * 0.89, cy),
+        deck_col,
     );
+    // Скруглённая корма
+    draw_triangle(
+        vec2(lx, cy + hh * 0.10),
+        vec2(lx + hl * 0.07, cy),
+        vec2(lx + hl * 0.07, cy + hh),
+        hull_dark,
+    );
+    // Верхняя палуба (светлая кромка)
+    draw_line(lx + hl * 0.06, cy, lx + hl * 0.66, cy, 1.5, steel_hi);
+    draw_line(lx + hl * 0.66, cy - hh * 0.18, lx + hl * 1.02, cy - hh * 0.18, 1.5, steel_hi);
     // Бронепояс
     if tpl.armor != ShipArmor::Unarmored {
         let ac = if tpl.armor == ShipArmor::DreadnoughtBelt {
-            Color::from_rgba(235, 168, 56, 255)
+            Color::from_rgba(242, 178, 68, 255)
         } else {
-            Color::from_rgba(120, 205, 225, 255)
+            Color::from_rgba(116, 212, 236, 255)
         };
-        draw_rectangle(lx + hl * 0.14, cy + hh * 0.45, hl * 0.68, hh * 0.35, ac);
+        draw_rectangle(lx + hl * 0.16, cy + hh * 0.34, hl * 0.62, hh * 0.28, ac);
+        draw_rectangle_lines(lx + hl * 0.16, cy + hh * 0.34, hl * 0.62, hh * 0.28, 0.9, Color::from_rgba(255, 255, 255, 130));
     }
-    // Надстройка и трубы (по мощности двигателя)
-    draw_rectangle(lx + hl * 0.34, cy - h * 0.20, hl * 0.26, h * 0.20, deck_col);
+    // Иллюминаторы
+    for pi in 0..7 {
+        let px = lx + hl * (0.14 + pi as f32 * 0.095);
+        draw_circle(px, cy + hh * 0.20, 1.3, Color::from_rgba(246, 232, 168, 180));
+    }
+    // Многоярусная надстройка (мостик)
+    draw_rectangle(lx + hl * 0.31, cy - h * 0.14, hl * 0.32, h * 0.14, deck_col);
+    draw_rectangle(lx + hl * 0.44, cy - h * 0.28, hl * 0.13, h * 0.15, deck_col);
+    draw_rectangle(lx + hl * 0.47, cy - h * 0.36, hl * 0.08, h * 0.08, steel_hi);
+    draw_line(lx + hl * 0.42, cy - h * 0.29, lx + hl * 0.59, cy - h * 0.29, 1.2, hull_dark);
+    // Трубы (по мощности двигателя) + лёгкий дым
     let funnels = match tpl.engine {
         ShipEngine::SteamI => 1,
         ShipEngine::TurbineII => 2,
         ShipEngine::SuperTurbineIII => 3,
     };
     for fi in 0..funnels {
-        let fx = lx + hl * (0.37 + fi as f32 * 0.08);
-        draw_rectangle(fx, cy - h * 0.36, hl * 0.045, h * 0.17, Color::from_rgba(88, 102, 118, 255));
+        let fx = lx + hl * (0.34 + fi as f32 * 0.068);
+        draw_rectangle(fx, cy - h * 0.34, hl * 0.042, h * 0.20, Color::from_rgba(92, 108, 126, 255));
+        draw_rectangle(fx, cy - h * 0.35, hl * 0.042, h * 0.04, Color::from_rgba(42, 48, 56, 255));
+        draw_circle(fx - 2.0, cy - h * 0.39, 3.2, Color::from_rgba(196, 212, 224, 48));
+        draw_circle(fx - 7.0, cy - h * 0.43, 4.4, Color::from_rgba(196, 212, 224, 30));
     }
-    // Башни главного калибра
-    let turrets = match tpl.gun {
-        ShipGun::Light102 => 1,
-        ShipGun::Medium152 => 2,
-        ShipGun::Heavy305 => 3,
+    // Мачта с СУО / дальномером
+    let mx = lx + hl * 0.54;
+    draw_line(mx, cy - h * 0.28, mx, cy - h * 0.52, 1.8, steel_hi);
+    draw_line(mx - 4.0, cy - h * 0.14, mx, cy - h * 0.46, 1.0, hull_col);
+    if tpl.spec == ShipSpec::FireControl {
+        draw_line(mx - 9.0, cy - h * 0.46, mx + 9.0, cy - h * 0.46, 2.2, GOLD);
+        draw_circle(mx, cy - h * 0.52, 2.2, GOLD);
+    } else {
+        draw_line(mx - 6.0, cy - h * 0.44, mx + 6.0, cy - h * 0.44, 1.2, steel_hi);
+    }
+    // Башни главного калибра (сдвоенные стволы!)
+    let (turrets, barrel_len, barrel_w) = match tpl.gun {
+        ShipGun::Light102 => (1, hl * 0.09, 1.6),
+        ShipGun::Medium152 => (2, hl * 0.11, 2.0),
+        ShipGun::Heavy305 => (3, hl * 0.13, 2.5),
     };
-    let positions = [0.74f32, 0.20f32, 0.62f32];
+    let positions = [0.71f32, 0.17f32, 0.61f32];
     for ti in 0..turrets {
         let tx = lx + hl * positions[ti];
-        draw_rectangle(tx, cy - h * 0.10, hl * 0.09, h * 0.10, gun_col);
+        let ty = if ti == 0 { cy - hh * 0.18 - h * 0.09 } else { cy - h * 0.09 };
         let dir = if ti == 1 { -1.0 } else { 1.0 };
-        draw_line(tx + hl * 0.045, cy - h * 0.06, tx + hl * 0.045 + dir * hl * 0.11, cy - h * 0.11, 2.2, gun_col);
+        draw_rectangle(tx, ty, hl * 0.085, h * 0.09, gun_col);
+        draw_rectangle_lines(tx, ty, hl * 0.085, h * 0.09, 0.8, hull_dark);
+        draw_line(tx + hl * 0.042, ty + 2.5, tx + hl * 0.042 + dir * barrel_len, ty - 1.5, barrel_w, steel_hi);
+        draw_line(tx + hl * 0.042, ty + 5.5, tx + hl * 0.042 + dir * barrel_len, ty + 1.5, barrel_w, steel_hi);
     }
-    // Мачта с дальномером
-    if tpl.spec == ShipSpec::FireControl {
-        let mx = lx + hl * 0.58;
-        draw_line(mx, cy - h * 0.20, mx, cy - h * 0.46, 2.0, GOLD);
-        draw_line(mx - 8.0, cy - h * 0.40, mx + 8.0, cy - h * 0.40, 2.0, GOLD);
+    // Торпедный / ПВО значок на палубе
+    if tpl.aux == ShipAux::Torpedoes {
+        draw_rectangle(lx + hl * 0.27, cy - 5.0, hl * 0.055, 5.0, Color::from_rgba(98, 224, 242, 255));
+    } else if tpl.aux == ShipAux::AntiAir {
+        draw_line(lx + hl * 0.30, cy - 2.0, lx + hl * 0.33, cy - 11.0, 1.6, Color::from_rgba(248, 212, 108, 255));
     }
-    // Ватерлиния
-    draw_line(x + 4.0, cy + hh + 2.0, x + w - 4.0, cy + hh + 2.0, 2.0, Color::from_rgba(62, 152, 212, 180));
-    draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(74, 146, 198, 220));
+    // Бурун у носа и ватерлиния
+    draw_line(x + 4.0, cy + hh + 1.5, x + w - 4.0, cy + hh + 1.5, 2.0, Color::from_rgba(78, 186, 242, 210));
+    draw_line(lx + hl * 0.88, cy + hh + 1.0, lx + hl * 1.04, cy + hh - 3.5, 2.0, Color::from_rgba(218, 244, 255, 195));
+    draw_rectangle_lines(x, y, w, h, 1.3, Color::from_rgba(86, 174, 226, 235));
 }
 
 fn draw_air_blueprint(x: f32, y: f32, w: f32, h: f32, tpl: &AirTemplate) {
-    draw_rectangle(x, y, w, h, Color::from_rgba(20, 24, 42, 255));
-    let grid_c = Color::from_rgba(58, 66, 108, 95);
-    for i in 1..8 {
-        let gx = x + w * (i as f32 / 8.0);
-        draw_line(gx, y, gx, y + h, 1.0, grid_c);
+    // Чертёж HoI4 By Blood Alone
+    draw_rectangle(x, y, w, h, Color::from_rgba(16, 20, 38, 255));
+    let grid_c = Color::from_rgba(64, 78, 128, 80);
+    let grid_sub = Color::from_rgba(44, 54, 92, 46);
+    for i in 1..16 {
+        let gx = x + w * (i as f32 / 16.0);
+        draw_line(gx, y, gx, y + h, if i % 4 == 0 { 1.1 } else { 0.7 }, if i % 4 == 0 { grid_c } else { grid_sub });
     }
-    for j in 1..4 {
-        let gy = y + h * (j as f32 / 4.0);
-        draw_line(x, gy, x + w, gy, 1.0, grid_c);
+    for j in 1..6 {
+        let gy = y + h * (j as f32 / 6.0);
+        draw_line(x, gy, x + w, gy, if j == 3 { 1.1 } else { 0.7 }, if j == 3 { grid_c } else { grid_sub });
     }
     let cx = x + w * 0.5;
     let cy = y + h * 0.52;
-    let body_col = Color::from_rgba(182, 196, 216, 255);
-    let wing_col = Color::from_rgba(142, 174, 218, 255);
-    let wep_col = Color::from_rgba(242, 188, 72, 255);
+    draw_circle_lines(cx, cy, h * 0.42, 0.9, Color::from_rgba(132, 114, 212, 70));
+    draw_circle_lines(cx, cy, h * 0.24, 0.8, Color::from_rgba(132, 114, 212, 55));
+
+    let br_c = Color::from_rgba(176, 138, 244, 220);
+    for (ox, oy, dx, dy) in [
+        (x + 3.0, y + 3.0, 10.0, 10.0),
+        (x + w - 3.0, y + 3.0, -10.0, 10.0),
+        (x + 3.0, y + h - 3.0, 10.0, -10.0),
+        (x + w - 3.0, y + h - 3.0, -10.0, -10.0),
+    ] {
+        draw_line(ox, oy, ox + dx, oy, 1.6, br_c);
+        draw_line(ox, oy, ox, oy + dy, 1.6, br_c);
+    }
+
+    let body_col = Color::from_rgba(198, 212, 232, 255);
+    let body_d = Color::from_rgba(92, 108, 132, 255);
+    let wing_col = Color::from_rgba(148, 182, 228, 255);
+    let wing_hi = Color::from_rgba(218, 234, 252, 210);
+    let canopy_c = Color::from_rgba(98, 212, 248, 240);
+    let roundel_out = Color::from_rgba(82, 152, 224, 240);
+    let roundel_in = Color::from_rgba(232, 92, 86, 240);
+    let wep_col = Color::from_rgba(248, 198, 78, 255);
 
     match tpl.frame {
         AirframeKind::Biplane => {
-            // Вид сверху биплана 1910 года
-            draw_rectangle(cx - w * 0.30, cy - h * 0.15, w * 0.60, h * 0.16, wing_col);
-            draw_rectangle(cx - w * 0.04, cy - h * 0.28, w * 0.08, h * 0.62, body_col);
-            draw_rectangle(cx - w * 0.14, cy + h * 0.24, w * 0.28, h * 0.10, wing_col);
-            draw_line(cx - w * 0.10, cy - h * 0.30, cx + w * 0.10, cy - h * 0.30, 2.5, GOLD);
+            // Детальный силуэт истребителя сверху (сужающиеся крылья, кабина, кок винта, знаки)
+            draw_rectangle(cx - w * 0.34, cy - h * 0.14, w * 0.68, h * 0.17, wing_col);
+            draw_triangle(vec2(cx - w * 0.34, cy - h * 0.14), vec2(cx - w * 0.39, cy - h * 0.04), vec2(cx - w * 0.34, cy + h * 0.03), wing_col);
+            draw_triangle(vec2(cx + w * 0.34, cy - h * 0.14), vec2(cx + w * 0.39, cy - h * 0.04), vec2(cx + w * 0.34, cy + h * 0.03), wing_col);
+            draw_line(cx - w * 0.34, cy - h * 0.14, cx + w * 0.34, cy - h * 0.14, 1.4, wing_hi);
+            // Опознавательные знаки
+            draw_circle(cx - w * 0.22, cy - h * 0.055, h * 0.06, roundel_out);
+            draw_circle(cx - w * 0.22, cy - h * 0.055, h * 0.028, roundel_in);
+            draw_circle(cx + w * 0.22, cy - h * 0.055, h * 0.06, roundel_out);
+            draw_circle(cx + w * 0.22, cy - h * 0.055, h * 0.028, roundel_in);
+            // Хвостовое оперение
+            draw_rectangle(cx - w * 0.15, cy + h * 0.25, w * 0.30, h * 0.10, wing_col);
+            draw_line(cx - w * 0.15, cy + h * 0.25, cx + w * 0.15, cy + h * 0.25, 1.1, wing_hi);
+            // Фюзеляж и кок
+            draw_rectangle(cx - w * 0.042, cy - h * 0.30, w * 0.084, h * 0.62, body_col);
+            draw_triangle(vec2(cx - w * 0.042, cy + h * 0.32), vec2(cx + w * 0.042, cy + h * 0.32), vec2(cx, cy + h * 0.42), body_col);
+            draw_circle(cx, cy - h * 0.30, w * 0.042, body_d);
+            // Кабина и пропеллер
+            draw_circle(cx, cy - h * 0.02, h * 0.055, canopy_c);
+            draw_line(cx - w * 0.11, cy - h * 0.35, cx + w * 0.11, cy - h * 0.35, 2.6, GOLD);
+            draw_line(cx - w * 0.08, cy - h * 0.35, cx + w * 0.08, cy - h * 0.35, 1.0, WHITE);
         }
         AirframeKind::HeavyPlane => {
-            // Двухмоторный бомбардировщик (как «Илья Муромец»)
-            draw_rectangle(cx - w * 0.40, cy - h * 0.14, w * 0.80, h * 0.18, wing_col);
-            draw_rectangle(cx - w * 0.05, cy - h * 0.30, w * 0.10, h * 0.66, body_col);
+            // Двухмоторный тяжёлый бомбардировщик
+            draw_rectangle(cx - w * 0.42, cy - h * 0.13, w * 0.84, h * 0.18, wing_col);
+            draw_line(cx - w * 0.42, cy - h * 0.13, cx + w * 0.42, cy - h * 0.13, 1.5, wing_hi);
+            draw_circle(cx - w * 0.32, cy - h * 0.04, h * 0.06, roundel_out);
+            draw_circle(cx - w * 0.32, cy - h * 0.04, h * 0.028, roundel_in);
+            draw_circle(cx + w * 0.32, cy - h * 0.04, h * 0.06, roundel_out);
+            draw_circle(cx + w * 0.32, cy - h * 0.04, h * 0.028, roundel_in);
+            // Два двигателя с пропеллерами
+            for sx in [-1.0f32, 1.0] {
+                let nx = cx + sx * w * 0.18;
+                draw_rectangle(nx - w * 0.032, cy - h * 0.24, w * 0.064, h * 0.23, body_d);
+                draw_line(nx - w * 0.075, cy - h * 0.26, nx + w * 0.075, cy - h * 0.26, 2.2, GOLD);
+            }
+            // Хвост и фюзеляж
             draw_rectangle(cx - w * 0.18, cy + h * 0.26, w * 0.36, h * 0.10, wing_col);
-            // Два мотора на крыльях
-            draw_rectangle(cx - w * 0.20, cy - h * 0.22, w * 0.07, h * 0.20, Color::from_rgba(92, 102, 118, 255));
-            draw_rectangle(cx + w * 0.13, cy - h * 0.22, w * 0.07, h * 0.20, Color::from_rgba(92, 102, 118, 255));
+            draw_rectangle(cx - w * 0.055, cy - h * 0.30, w * 0.11, h * 0.68, body_col);
+            draw_circle(cx, cy - h * 0.22, h * 0.06, canopy_c);
+            draw_circle(cx, cy + h * 0.08, h * 0.042, body_d);
         }
         AirframeKind::Zeppelin => {
-            // Жёсткий дирижабль «Цеппелин»
+            // Жёсткий дирижабль с продольными шпангоутами, гондолой и хвостовыми стабилизаторами
             draw_rectangle(cx - w * 0.34, cy - h * 0.22, w * 0.68, h * 0.42, body_col);
             draw_circle(cx - w * 0.34, cy - h * 0.01, h * 0.21, body_col);
             draw_circle(cx + w * 0.34, cy - h * 0.01, h * 0.21, body_col);
-            draw_rectangle(cx - w * 0.14, cy + h * 0.20, w * 0.28, h * 0.12, Color::from_rgba(98, 112, 132, 255));
-            draw_triangle(
-                vec2(cx - w * 0.36, cy - h * 0.22),
-                vec2(cx - w * 0.22, cy - h * 0.22),
-                vec2(cx - w * 0.36, cy - h * 0.36),
-                wing_col,
-            );
+            for ri in [-0.14f32, -0.04, 0.06, 0.16] {
+                draw_line(cx - w * 0.36, cy + h * ri, cx + w * 0.36, cy + h * ri, 0.8, Color::from_rgba(92, 108, 134, 145));
+            }
+            draw_rectangle(cx - w * 0.12, cy + h * 0.19, w * 0.24, h * 0.11, body_d);
+            draw_triangle(vec2(cx - w * 0.36, cy - h * 0.20), vec2(cx - w * 0.20, cy - h * 0.20), vec2(cx - w * 0.38, cy - h * 0.38), wing_col);
+            draw_triangle(vec2(cx - w * 0.36, cy + h * 0.18), vec2(cx - w * 0.20, cy + h * 0.18), vec2(cx - w * 0.38, cy + h * 0.36), wing_col);
         }
     }
-    // Значки вооружения
+    // Подвесное вооружение
     match tpl.weapon {
         AirWeapon::SingleMg | AirWeapon::TwinMg => {
-            draw_line(cx - 5.0, cy - h * 0.28, cx - 5.0, cy - h * 0.42, 2.0, wep_col);
+            draw_line(cx - 6.0, cy - h * 0.24, cx - 6.0, cy - h * 0.44, 2.0, wep_col);
             if tpl.weapon == AirWeapon::TwinMg {
-                draw_line(cx + 5.0, cy - h * 0.28, cx + 5.0, cy - h * 0.42, 2.0, wep_col);
+                draw_line(cx + 6.0, cy - h * 0.24, cx + 6.0, cy - h * 0.44, 2.0, wep_col);
             }
         }
         AirWeapon::LightBombs | AirWeapon::HeavyBombs => {
-            let cnt = if tpl.weapon == AirWeapon::HeavyBombs { 3 } else { 2 };
+            let cnt = if tpl.weapon == AirWeapon::HeavyBombs { 4 } else { 2 };
+            let span = (cnt - 1) as f32 * 14.0;
             for bi in 0..cnt {
-                let bx = cx - 14.0 + bi as f32 * 14.0;
-                draw_circle(bx, cy + h * 0.08, 4.0, wep_col);
+                let bx = cx - span * 0.5 + bi as f32 * 14.0;
+                draw_circle(bx, cy + h * 0.06, 4.2, wep_col);
+                draw_circle(bx, cy + h * 0.06, 2.0, Color::from_rgba(242, 98, 68, 255));
             }
         }
     }
-    draw_rectangle_lines(x, y, w, h, 1.2, Color::from_rgba(148, 122, 224, 220));
+    draw_rectangle_lines(x, y, w, h, 1.3, Color::from_rgba(164, 132, 236, 235));
 }
 
 
@@ -8553,21 +8749,41 @@ impl GameState {
                     ui_hit = true;
                 }
 
-                // 3 подвкладки: ОБЗОР | КОНСТР. ФЛОТА | КОНСТР. АВИА
+                // 3 компактные иконочные подвкладки (как в Науке): ОБЗОР | ВЕРФЬ | АВИА
                 let sub_w = (dw - 24.0 * s) / 3.0;
-                if ui_button(dx + 8.0 * s, dy + 28.0 * s, sub_w, 24.0 * s, "ОБЗОР ФЛОТ/АВИА", self.nav_air_mode == 0, s, tap, font) {
-                    self.nav_air_mode = 0;
-                    ui_hit = true;
-                }
-                if ui_button(dx + 12.0 * s + sub_w, dy + 28.0 * s, sub_w, 24.0 * s, "КОНСТР. КОРАБЛЕЙ", self.nav_air_mode == 1, s, tap, font) {
-                    self.nav_air_mode = 1;
-                    self.rebase_wing_idx = None;
-                    ui_hit = true;
-                }
-                if ui_button(dx + 16.0 * s + sub_w * 2.0, dy + 28.0 * s, sub_w, 24.0 * s, "КОНСТР. САМОЛЁТОВ", self.nav_air_mode == 2, s, tap, font) {
-                    self.nav_air_mode = 2;
-                    self.rebase_wing_idx = None;
-                    ui_hit = true;
+                for (mi, mlbl) in [(0u8, "ОБЗОР"), (1u8, "ВЕРФЬ"), (2u8, "АВИА")] {
+                    let tx = dx + 8.0 * s + mi as f32 * (sub_w + 4.0 * s);
+                    let ty_m = dy + 27.0 * s;
+                    let th_m = 26.0 * s;
+                    let is_act = self.nav_air_mode == mi;
+                    draw_rectangle(
+                        tx,
+                        ty_m,
+                        sub_w,
+                        th_m,
+                        if is_act { Color::from_rgba(68, 56, 32, 250) } else { Color::from_rgba(24, 30, 38, 245) },
+                    );
+                    if is_act {
+                        draw_rectangle(tx, ty_m + th_m - 2.2 * s, sub_w, 2.2 * s, GOLD);
+                    }
+                    draw_rectangle_lines(
+                        tx,
+                        ty_m,
+                        sub_w,
+                        th_m,
+                        if is_act { 1.4 * s } else { 1.0 * s },
+                        if is_act { GOLD } else { Color::from_rgba(74, 86, 98, 220) },
+                    );
+                    let ic_col = if is_act { GOLD } else { Color::from_rgba(200, 214, 228, 245) };
+                    draw_designer_mode_icon(mi, tx + sub_w * 0.5 - 24.0 * s, ty_m + th_m * 0.5, 19.0 * s, ic_col);
+                    draw_txt(mlbl, tx + sub_w * 0.5 - 8.0 * s, ty_m + 17.5 * s, 11.4 * s, if is_act { GOLD } else { LIGHTGRAY }, font);
+                    if tap.map(|p| p.x >= tx && p.x <= tx + sub_w && p.y >= ty_m && p.y <= ty_m + th_m).unwrap_or(false) {
+                        self.nav_air_mode = mi;
+                        if mi != 0 {
+                            self.rebase_wing_idx = None;
+                        }
+                        ui_hit = true;
+                    }
                 }
 
                 if self.nav_air_mode == 0 {
@@ -8814,13 +9030,14 @@ impl GameState {
                         let clicked = tap
                             .map(|p| p.x >= sx && p.x <= sx + sw_b && p.y >= sy && p.y <= sy + sh_b)
                             .unwrap_or(false);
-                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(24, 34, 46, 244));
-                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(32, 52, 72, 245));
-                        draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(72, 164, 198, 235));
-                        draw_txt(title, sx + 5.0 * s, sy + 12.0 * s, 9.6 * s, Color::from_rgba(125, 224, 240, 255), font);
-                        draw_txt(val, sx + 5.0 * s, sy + 35.0 * s, 11.2 * s, WHITE, font);
+                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(20, 30, 42, 246));
+                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(28, 48, 68, 248));
+                        draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(78, 174, 214, 235));
+                        draw_txt(title, sx + 5.0 * s, sy + 12.0 * s, 9.2 * s, Color::from_rgba(128, 226, 244, 255), font);
+                        draw_mod_slot_icon(true, *slot_id, sx + 15.0 * s, sy + 36.0 * s, 21.0 * s, GOLD);
+                        draw_txt(val, sx + 29.0 * s, sy + 35.0 * s, 10.6 * s, WHITE, font);
                         let (unl, tot) = self.sim.countries[self.player].research.ship_module_unlocked_count(*slot_id);
-                        draw_txt(&format!("Откр. {}/{} (5 оп.)", unl, tot), sx + 5.0 * s, sy + 52.0 * s, 9.0 * s, GOLD, font);
+                        draw_txt(&format!("{}/{} откр.", unl, tot), sx + 29.0 * s, sy + 51.0 * s, 8.8 * s, GOLD, font);
                         if clicked {
                             mod_click = Some(*slot_id);
                             ui_hit = true;
@@ -8905,13 +9122,14 @@ impl GameState {
                         let clicked = tap
                             .map(|p| p.x >= sx && p.x <= sx + sw_b && p.y >= sy && p.y <= sy + sh_b)
                             .unwrap_or(false);
-                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(26, 26, 44, 244));
-                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(46, 38, 76, 245));
+                        draw_rectangle(sx, sy, sw_b, sh_b, Color::from_rgba(24, 24, 42, 246));
+                        draw_rectangle(sx, sy, sw_b, 16.0 * s, Color::from_rgba(44, 36, 74, 248));
                         draw_rectangle_lines(sx, sy, sw_b, sh_b, 1.1 * s, Color::from_rgba(176, 134, 242, 235));
-                        draw_txt(title, sx + 6.0 * s, sy + 12.0 * s, 9.8 * s, Color::from_rgba(208, 178, 255, 255), font);
-                        draw_txt(val, sx + 6.0 * s, sy + 33.0 * s, 11.8 * s, WHITE, font);
+                        draw_txt(title, sx + 6.0 * s, sy + 12.0 * s, 9.4 * s, Color::from_rgba(210, 182, 255, 255), font);
+                        draw_mod_slot_icon(false, *slot_id, sx + 17.0 * s, sy + 35.0 * s, 21.0 * s, GOLD);
+                        draw_txt(val, sx + 32.0 * s, sy + 33.0 * s, 11.4 * s, WHITE, font);
                         let (unl, tot) = self.sim.countries[self.player].research.air_module_unlocked_count(*slot_id);
-                        draw_txt(&format!("Открыто {}/{} (5 оп.)", unl, tot), sx + 6.0 * s, sy + 49.0 * s, 9.2 * s, GOLD, font);
+                        draw_txt(&format!("{}/{} откр. (5 оп.)", unl, tot), sx + 32.0 * s, sy + 48.0 * s, 8.8 * s, GOLD, font);
                         if clicked {
                             mod_click = Some(*slot_id);
                             ui_hit = true;
