@@ -3184,7 +3184,7 @@ pub fn draw_research_panel(
         let sc_y = ((screen_height() - (clip_y + clip_h)) * dpi).round().max(0.0) as i32;
         let sc_w = (clip_w * dpi).round().max(1.0) as i32;
         let sc_h = (clip_h * dpi).round().max(1.0) as i32;
-        let gl = unsafe { get_internal_gl() };
+        let mut gl = unsafe { get_internal_gl() };
         gl.flush();
         gl.quad_gl.scissor(Some((sc_x, sc_y, sc_w, sc_h)));
     }
@@ -3366,7 +3366,7 @@ pub fn draw_research_panel(
 
     // Снимаем обрезание (scissor) перед отрисовкой ползунков и рамки
     {
-        let gl = unsafe { get_internal_gl() };
+        let mut gl = unsafe { get_internal_gl() };
         gl.flush();
         gl.quad_gl.scissor(None);
     }
