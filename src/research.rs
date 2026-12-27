@@ -4,7 +4,7 @@ use crate::sim::{
 };
 use macroquad::prelude::*;
 
-pub const TECH_COUNT: usize = 209;
+pub const TECH_COUNT: usize = 227;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -61,7 +61,14 @@ impl TechBranch {
     }
 
     pub fn has_modules_subtab(self) -> bool {
-        matches!(self, TechBranch::Air | TechBranch::Navy)
+        matches!(self, TechBranch::Armor | TechBranch::Air | TechBranch::Navy)
+    }
+
+    pub fn subtab_labels(self) -> (&'static str, &'static str) {
+        match self {
+            TechBranch::Armor => ("АВТО / БТР", "ТАНКИ"),
+            _ => ("КОРПУСА", "МОДУЛИ"),
+        }
     }
 
     pub fn rows(self) -> u8 {
@@ -328,6 +335,29 @@ pub enum TechId {
     AirDefArmor1918 = 206,
     AirDefTanks1926 = 207,
     AirDefCam1915 = 208,
+
+    // === Плавные промежуточные ступени и ветвление танков HoI4 (209..=226) ===
+    // Флот: промежуточные модули
+    NavGun356_1920 = 209,
+    NavTorp1912 = 210,
+    NavTorp1926 = 211,
+    NavAa1923 = 212,
+    NavAa1930 = 213,
+    NavDcharge1925 = 214,
+    NavDcharge1934 = 215,
+    NavTurbine1921 = 216,
+    NavArmor1926 = 217,
+    // Авиация: промежуточные модули
+    AirEng200_1923 = 218,
+    AirEng400_1938 = 219,
+    AirCannon1926 = 220,
+    AirBomb1930 = 221,
+    AirDefArmor1930 = 222,
+    AirDefTanks1918 = 223,
+    // Танки: ветвление Лёгкие / Средние / Тяжёлые от Ромб-танка
+    TankLight1927 = 224,
+    TankLight1936 = 225,
+    TankHeavy1933 = 226,
 }
 
 const ALL_TECH_IDS: [TechId; TECH_COUNT] = [
@@ -386,6 +416,12 @@ const ALL_TECH_IDS: [TechId; TECH_COUNT] = [
     TechId::AirBombLight1914, TechId::AirBombHeavy1922, TechId::AirRockets1940,
     TechId::AirEngRotary1909, TechId::AirEngInline1916, TechId::AirEngTwin1930,
     TechId::AirDefCanvas1909, TechId::AirDefArmor1918, TechId::AirDefTanks1926, TechId::AirDefCam1915,
+    TechId::NavGun356_1920, TechId::NavTorp1912, TechId::NavTorp1926,
+    TechId::NavAa1923, TechId::NavAa1930, TechId::NavDcharge1925, TechId::NavDcharge1934,
+    TechId::NavTurbine1921, TechId::NavArmor1926,
+    TechId::AirEng200_1923, TechId::AirEng400_1938, TechId::AirCannon1926, TechId::AirBomb1930,
+    TechId::AirDefArmor1930, TechId::AirDefTanks1918,
+    TechId::TankLight1927, TechId::TankLight1936, TechId::TankHeavy1933,
 ];
 
 impl TechId {
@@ -463,11 +499,11 @@ pub const ALL_TECHS: [TechDef; TECH_COUNT] = [
     td(T::Trucks1914,       B::Armor, 1, 0, 1914,  90, None,                       None, "Грузовики 1914",    "Арм: Прр+5% Снабж+5%"), // 34
     td(T::MotorInf1932,     B::Armor, 1, 3, 1932, 115, Some(T::Trucks1926),        None, "Мотопехота 1932",   "Откр.мото Прр+8%"), // 35
     td(T::MechApc1940,      B::Armor, 1, 4, 1940, 130, Some(T::MotorInf1932),      None, "БТР 1940",          "Откр.БТР Атк+10% Прр+10%"), // 36
-    td(T::TankRhomb1916,    B::Armor, 2, 0, 1916, 115, None,                       None, "Ромб-танк 1916",    "Танк I Прр+12% Атк+8%"), // 37
-    td(T::TankLight1918,    B::Armor, 2, 1, 1918, 115, Some(T::TankRhomb1916),     None, "Лёгкий танк 1918",  "Танк II Прр+12% Атк+10%"), // 38
-    td(T::TankEarlyMed1934, B::Armor, 2, 4, 1934, 130, Some(T::TankCruiser1928),   None, "Ранн. сред. танк",  "Танк V Прр+14% Атк+12%"), // 39
-    td(T::TankMed1939,      B::Armor, 2, 5, 1939, 140, Some(T::TankEarlyMed1934),  None, "Средний танк 1939", "Танк VI Прр+18% Атк+16%"), // 40
-    td(T::TankHeavy1942,    B::Armor, 2, 6, 1942, 150, Some(T::TankMed1939),       None, "Тяжёлый танк 1942", "Танк VII Прр+22% Атк+18%"), // 41
+    td(T::TankRhomb1916,    B::Armor, 6, 0, 1916, 115, None,                       None, "Ромб-танк 1916",    "Базовое шасси (ветви Л/С/Т)"), // 37
+    td(T::TankLight1918,    B::Armor, 5, 1, 1918, 115, Some(T::TankRhomb1916),     None, "Лёгкий танк 1918",  "ЛТ I Прр+12% Атк+10%"), // 38
+    td(T::TankEarlyMed1934, B::Armor, 6, 3, 1934, 130, Some(T::TankCruiser1928),   None, "Ранн. сред. танк",  "СТ III Прр+14% Атк+12%"), // 39
+    td(T::TankMed1939,      B::Armor, 6, 4, 1939, 140, Some(T::TankEarlyMed1934),  None, "Средний танк 1939", "СТ IV Прр+18% Атк+16%"), // 40
+    td(T::TankHeavy1942,    B::Armor, 7, 3, 1942, 150, Some(T::TankHeavy1933),     None, "Тяжёлый танк 1942", "ТТ II Прр+22% Атк+18%"), // 41
     td(T::Zepp1900,         B::Air, 0, 0, 1900,  80, None,                       None, "Дирижабль I",      "Бомб+8% Дальн+1"), // 42
     td(T::Zepp1914,         B::Air, 0, 1, 1914,  95, Some(T::Zepp1900),          None, "Дирижабль II",     "Бомб+10% Дальн+1"), // 43
     td(T::Fight1909,        B::Air, 1, 0, 1909,  85, None,                       None, "Биплан 1909",      "Возд.+10%"), // 44
@@ -549,8 +585,8 @@ pub const ALL_TECHS: [TechDef; TECH_COUNT] = [
     td(T::ArmCar1935,      B::Armor, 0, 4, 1935, 118, Some(T::ArmCar1928),    None, "Броневики V",      "Броня: Атк+14% Прр+12%"), // 120
     td(T::Tractor1920,     B::Armor, 1, 1, 1920,  95, Some(T::Trucks1914),    None, "Арт. тягачи 1920", "Арм: Прр+4% Снабж+4%"), // 121
     td(T::Trucks1926,      B::Armor, 1, 2, 1926, 105, Some(T::Tractor1920),   None, "Грузовики 1926",   "Арм: Прр+5% Снабж+5%"), // 122
-    td(T::Tank1923,        B::Armor, 2, 2, 1923, 120, Some(T::TankLight1918), None, "Сред. танк 1923",  "Танк III Прр+10% Атк+8%"), // 123
-    td(T::TankCruiser1928, B::Armor, 2, 3, 1928, 125, Some(T::Tank1923),      None, "Крейс. танк 1928", "Танк IV Прр+12% Атк+10%"), // 124
+    td(T::Tank1923,        B::Armor, 6, 1, 1923, 120, Some(T::TankRhomb1916),  None, "Сред. танк 1923",  "СТ I Прр+10% Атк+8%"), // 123
+    td(T::TankCruiser1928, B::Armor, 6, 2, 1928, 125, Some(T::Tank1923),       None, "Крейс. танк 1928", "СТ II Прр+12% Атк+10%"), // 124
     td(T::Zepp1922,     B::Air, 0, 2, 1922, 105, Some(T::Zepp1914),     None, "Дирижабль III",    "Бомб+8% Дальн+1"), // 125
     td(T::Zepp1930,     B::Air, 0, 3, 1930, 115, Some(T::Zepp1922),     None, "Дирижабль IV",     "Бомб+10% Дальн+1"), // 126
     td(T::Fight1924,    B::Air, 1, 2, 1924, 108, Some(T::Fight1918),    None, "Истребитель 1924", "Возд.+12%"), // 127
@@ -605,39 +641,58 @@ pub const ALL_TECHS: [TechDef; TECH_COUNT] = [
     td(T::Aa1928,  B::Artillery, 2, 2, 1928, 108, Some(T::Aa1915),  None, "ПВО II (1928)",    "Защ+6% · Танк: ЗСУ II"), // 175
     td(T::Aa1936,  B::Artillery, 2, 3, 1936, 122, Some(T::Aa1928),  None, "ПВО III (1936)",   "Защ+8% · Танк: ЗСУ III"), // 176
     td(T::Aa1942,  B::Artillery, 2, 4, 1942, 138, Some(T::Aa1936),  None, "ПВО IV (1942)",    "Защ+10% · Танк: ЗСУ IV"), // 177
-    // --- Модули флота (178..=195, ряды 5..=9) ---
+    // --- Модули флота (178..=195, ряды 5..=11 — каждый тип строго в своей строке!) ---
     td(T::NavGunLight1900,   B::Navy, 5, 0, 1900,  75, None,                    None, "Батарея 102мм",   "Откр. лёгк. модуль 102мм"), // 178
     td(T::NavGunMed1906,     B::Navy, 5, 1, 1906,  92, Some(T::NavGunLight1900), None, "Батарея 152мм",   "Откр. сред. модуль 152мм"), // 179
     td(T::NavGunHeavy1910,   B::Navy, 5, 2, 1910, 108, Some(T::NavGunMed1906),   None, "Батарея 305мм",   "Откр. тяж. модуль 305мм"), // 180
-    td(T::NavGunDual1932,    B::Navy, 5, 3, 1932, 125, Some(T::NavGunHeavy1910), None, "Двухбат. 380мм",  "Флот+8% (усил. батарей)"), // 181
+    td(T::NavGunDual1932,    B::Navy, 5, 4, 1932, 125, Some(T::NavGun356_1920),  None, "Двухбат. 380мм",  "Флот+8% (усил. батарей)"), // 181
     td(T::NavTorp1904,       B::Navy, 6, 0, 1904,  80, None,                    None, "Торпеды I",       "Откр. модуль: Торпеды"), // 182
-    td(T::NavTorp1918,       B::Navy, 6, 1, 1918, 100, Some(T::NavTorp1904),     None, "Торпеды II",      "Флот+5% (усил. торпед)"), // 183
-    td(T::NavTorp1934,       B::Navy, 6, 2, 1934, 120, Some(T::NavTorp1918),     None, "Торпеды III",     "Флот+7% (кислор. торп.)"), // 184
+    td(T::NavTorp1918,       B::Navy, 6, 2, 1918, 100, Some(T::NavTorp1912),     None, "Торпеды III",     "Флот+5% (усил. торпед)"), // 183
+    td(T::NavTorp1934,       B::Navy, 6, 4, 1934, 120, Some(T::NavTorp1926),     None, "Торпеды V",       "Флот+7% (кислор. торп.)"), // 184
     td(T::NavAa1916,         B::Navy, 7, 0, 1916,  95, None,                    None, "Кораб. ПВО I",    "Откр. модуль: Зенитки"), // 185
-    td(T::NavAaDual1936,     B::Navy, 7, 1, 1936, 120, Some(T::NavAa1916),       None, "Спар. ПВО II",    "Флот+5% (усил. ПВО)"), // 186
-    td(T::NavDcharge1916,    B::Navy, 7, 2, 1916,  95, None,                    None, "Глуб. бомбы",     "Откр. модуль: Глуб. бомбы"), // 187
-    td(T::NavBelt1906,       B::Navy, 8, 0, 1906,  85, None,                    None, "Крейс. броня",    "Откр. крейс. бронепояс"), // 188
-    td(T::NavArmorHeavy1912, B::Navy, 8, 1, 1912, 105, Some(T::NavBelt1906),     None, "Броня 300мм",     "Откр. броня дредноута"), // 189
-    td(T::NavBunkers1905,    B::Navy, 8, 2, 1905,  80, None,                    None, "Угол. бункеры",   "Откр. модуль: Бункеры"), // 190
-    td(T::NavMines1910,      B::Navy, 8, 3, 1910,  90, None,                    None, "Мин. рельсы",     "Откр. модуль: Мин. рельсы"), // 191
-    td(T::NavFireCtrl1912,   B::Navy, 8, 4, 1912, 100, None,                    None, "СУО / дальномер", "Откр. модуль: Дальномер"), // 192
-    td(T::NavSteam1895,      B::Navy, 9, 0, 1895,  70, None,                    None, "Паровая I",       "Откр. двиг.: Паровая I"), // 193
-    td(T::NavTurbine1912,    B::Navy, 9, 1, 1912,  95, Some(T::NavSteam1895),    None, "Турбина II",      "Откр. двиг.: Турбина II"), // 194
-    td(T::NavSuperTurb1930,  B::Navy, 9, 2, 1930, 120, Some(T::NavTurbine1912),  None, "Форсаж III",      "Откр. двиг.: Форсаж III"), // 195
-    // --- Модули авиации (196..=208, ряды 5..=8) ---
+    td(T::NavAaDual1936,     B::Navy, 7, 3, 1936, 120, Some(T::NavAa1930),       None, "Кораб. ПВО IV",   "Флот+6% (усил. ПВО)"), // 186
+    td(T::NavDcharge1916,    B::Navy, 8, 0, 1916,  95, None,                    None, "Глуб. бомбы I",   "Откр. модуль: Глуб. бомбы"), // 187
+    td(T::NavBelt1906,       B::Navy, 9, 0, 1906,  85, None,                    None, "Крейс. броня",    "Откр. крейс. бронепояс"), // 188
+    td(T::NavArmorHeavy1912, B::Navy, 9, 1, 1912, 105, Some(T::NavBelt1906),     None, "Броня 300мм",     "Откр. броня дредноута"), // 189
+    td(T::NavBunkers1905,    B::Navy, 10, 0, 1905,  80, None,                   None, "Угол. бункеры",   "Откр. модуль: Бункеры"), // 190
+    td(T::NavMines1910,      B::Navy, 10, 1, 1910,  90, None,                   None, "Мин. рельсы",     "Откр. модуль: Мин. рельсы"), // 191
+    td(T::NavFireCtrl1912,   B::Navy, 10, 2, 1912, 100, None,                   None, "СУО / дальномер", "Откр. модуль: Дальномер"), // 192
+    td(T::NavSteam1895,      B::Navy, 11, 0, 1895,  70, None,                   None, "Паровая I",       "Откр. двиг.: Паровая I"), // 193
+    td(T::NavTurbine1912,    B::Navy, 11, 1, 1912,  95, Some(T::NavSteam1895),   None, "Турбина II",      "Откр. двиг.: Турбина II"), // 194
+    td(T::NavSuperTurb1930,  B::Navy, 11, 3, 1930, 120, Some(T::NavTurbine1921), None, "Форсаж IV",       "Откр. двиг.: Форсаж III"), // 195
+    // --- Модули авиации (196..=208, ряды 5..=10 — каждый тип строго в своей строке!) ---
     td(T::AirMgSingle1909,  B::Air, 5, 0, 1909,  75, None,                      None, "Пулемёт I",      "Откр. пулемёт самолёта"), // 196
     td(T::AirMgTwin1916,    B::Air, 5, 1, 1916,  95, Some(T::AirMgSingle1909),  None, "Спар. пулемёт",  "Откр. спар. пулемёты"), // 197
-    td(T::AirCannon1934,    B::Air, 5, 2, 1934, 120, Some(T::AirMgTwin1916),    None, "Авиапушка 20мм", "Возд.+10% (авиапушка)"), // 198
+    td(T::AirCannon1934,    B::Air, 5, 3, 1934, 120, Some(T::AirCannon1926),    None, "Авиапушка 20мм", "Возд.+10% (авиапушка)"), // 198
     td(T::AirBombLight1914, B::Air, 6, 0, 1914,  90, None,                      None, "Лёгкие бомбы",   "Откр. модуль: Лёгк. бомбы"), // 199
     td(T::AirBombHeavy1922, B::Air, 6, 1, 1922, 110, Some(T::AirBombLight1914), None, "Тяж. бомбы",     "Откр. модуль: Тяж. бомбы"), // 200
-    td(T::AirRockets1940,   B::Air, 6, 2, 1940, 130, Some(T::AirBombHeavy1922), None, "Авиаракеты",     "Штурм+12% (ракеты)"), // 201
+    td(T::AirRockets1940,   B::Air, 6, 3, 1940, 130, Some(T::AirBomb1930),      None, "Авиаракеты",     "Штурм+12% (ракеты)"), // 201
     td(T::AirEngRotary1909, B::Air, 7, 0, 1909,  75, None,                      None, "Ротат. 80л.с.",  "Откр. двиг.: Ротат. 80"), // 202
     td(T::AirEngInline1916, B::Air, 7, 1, 1916,  95, Some(T::AirEngRotary1909), None, "Рядный 150л.с.", "Откр. двиг.: Рядн. 150"), // 203
-    td(T::AirEngTwin1930,   B::Air, 7, 2, 1930, 120, Some(T::AirEngInline1916), None, "Двойн. 260л.с.", "Откр. двиг.: Двойн. 260"), // 204
+    td(T::AirEngTwin1930,   B::Air, 7, 3, 1930, 120, Some(T::AirEng200_1923),   None, "Двойн. 260л.с.", "Откр. двиг.: Двойн. 260"), // 204
     td(T::AirDefCanvas1909, B::Air, 8, 0, 1909,  70, None,                      None, "Полотно",        "Откр. обшивку: Полотно"), // 205
     td(T::AirDefArmor1918,  B::Air, 8, 1, 1918,  95, Some(T::AirDefCanvas1909), None, "Бронеспинка",    "Откр. защиту: Бронеспинка"), // 206
-    td(T::AirDefTanks1926,  B::Air, 8, 2, 1926, 108, Some(T::AirDefArmor1918),  None, "Доп. баки",      "Откр. модуль: Доп. баки"), // 207
-    td(T::AirDefCam1915,    B::Air, 8, 3, 1915,  90, None,                      None, "Фотокамера",     "Откр. модуль: Фотокамера"), // 208
+    td(T::AirDefTanks1926,  B::Air, 9, 1, 1926, 108, Some(T::AirDefTanks1918),  None, "Доп. баки",      "Откр. модуль: Доп. баки"), // 207
+    td(T::AirDefCam1915,    B::Air, 10, 0, 1915,  90, None,                     None, "Фотокамера",     "Откр. модуль: Фотокамера"), // 208
+    // --- Новые промежуточные модули и ветви танков (209..=226) ---
+    td(T::NavGun356_1920,   B::Navy, 5, 3, 1920, 116, Some(T::NavGunHeavy1910), None, "Батарея 356мм",  "Флот+6% (усил. батарей)"), // 209
+    td(T::NavTorp1912,      B::Navy, 6, 1, 1912,  90, Some(T::NavTorp1904),     None, "Торпеды II",     "Флот+4% (усил. торпед)"), // 210
+    td(T::NavTorp1926,      B::Navy, 6, 3, 1926, 110, Some(T::NavTorp1918),     None, "Торпеды IV",     "Флот+5% (усил. торпед)"), // 211
+    td(T::NavAa1923,        B::Navy, 7, 1, 1923, 104, Some(T::NavAa1916),       None, "Кораб. ПВО II",  "Флот+4% (усил. ПВО)"), // 212
+    td(T::NavAa1930,        B::Navy, 7, 2, 1930, 112, Some(T::NavAa1923),       None, "Кораб. ПВО III", "Флот+5% (усил. ПВО)"), // 213
+    td(T::NavDcharge1925,   B::Navy, 8, 1, 1925, 106, Some(T::NavDcharge1916),  None, "Глуб. бомбы II", "Флот+4% (ПЛО)"), // 214
+    td(T::NavDcharge1934,   B::Navy, 8, 2, 1934, 116, Some(T::NavDcharge1925),  None, "Глуб. бомбы III","Флот+5% (ПЛО)"), // 215
+    td(T::NavTurbine1921,   B::Navy, 11, 2, 1921, 108, Some(T::NavTurbine1912), None, "Турбина III",    "Флот+4% (скорость)"), // 216
+    td(T::NavArmor1926,     B::Navy, 9, 2, 1926, 114, Some(T::NavArmorHeavy1912), None, "Броня 350мм",   "Флот+5% (бронезащита)"), // 217
+    td(T::AirEng200_1923,   B::Air, 7, 2, 1923, 108, Some(T::AirEngInline1916), None, "Двигатель 200л.с.","Возд.+5% (скорость)"), // 218
+    td(T::AirEng400_1938,   B::Air, 7, 4, 1938, 130, Some(T::AirEngTwin1930),   None, "Двигатель 400л.с.","Возд.+8% (скорость)"), // 219
+    td(T::AirCannon1926,    B::Air, 5, 2, 1926, 108, Some(T::AirMgTwin1916),    None, "Крупн. пулем.",  "Возд.+6% (вооружение)"), // 220
+    td(T::AirBomb1930,      B::Air, 6, 2, 1930, 118, Some(T::AirBombHeavy1922), None, "Бомбы III",      "Штурм+8% (бомбовая)"), // 221
+    td(T::AirDefArmor1930,  B::Air, 8, 2, 1930, 112, Some(T::AirDefArmor1918),  None, "Бронекабина",    "Возд.+4% (живучесть)"), // 222
+    td(T::AirDefTanks1918,  B::Air, 9, 0, 1918,  88, None,                      None, "Ранн. баки",     "Возд.+3% (дальность)"), // 223
+    td(T::TankLight1927,    B::Armor, 5, 2, 1927, 118, Some(T::TankLight1918),  None, "Лёгкий танк 1927","ЛТ II Прр+10% Атк+8%"), // 224
+    td(T::TankLight1936,    B::Armor, 5, 3, 1936, 128, Some(T::TankLight1927),  None, "Лёгкий танк 1936","ЛТ III Прр+12% Атк+10%"), // 225
+    td(T::TankHeavy1933,    B::Armor, 7, 1, 1933, 132, Some(T::TankRhomb1916),  None, "Тяж. танк 1933", "ТТ I Прр+14% Атк+14%"), // 226
 ];
 
 pub fn tech_def(id: TechId) -> &'static TechDef {
@@ -1044,8 +1099,10 @@ impl ResearchState {
             (T::ArmCar1928, 0.14), (T::ArmCar1935, 0.14),
             (T::MechApc1940, 0.10),
             (T::TankRhomb1916, 0.08), (T::TankLight1918, 0.10),
+            (T::TankLight1927, 0.08), (T::TankLight1936, 0.10),
             (T::Tank1923, 0.08), (T::TankCruiser1928, 0.10),
-            (T::TankEarlyMed1934, 0.12), (T::TankMed1939, 0.16), (T::TankHeavy1942, 0.18),
+            (T::TankEarlyMed1934, 0.12), (T::TankMed1939, 0.16),
+            (T::TankHeavy1933, 0.14), (T::TankHeavy1942, 0.18),
             // Модули орудий из ветки Артиллерии / ПТО
             (T::Art1914, 0.04), (T::Art1924, 0.05), (T::Art1936, 0.06), (T::Art1942, 0.08),
             (T::At1916, 0.05), (T::At1928, 0.07), (T::At1936, 0.09), (T::At1942, 0.12),
@@ -1063,8 +1120,10 @@ impl ResearchState {
             (T::Trucks1914, 0.05), (T::Tractor1920, 0.04), (T::Trucks1926, 0.05),
             (T::MotorInf1932, 0.08), (T::MechApc1940, 0.10),
             (T::TankRhomb1916, 0.12), (T::TankLight1918, 0.12),
+            (T::TankLight1927, 0.10), (T::TankLight1936, 0.12),
             (T::Tank1923, 0.10), (T::TankCruiser1928, 0.12),
-            (T::TankEarlyMed1934, 0.14), (T::TankMed1939, 0.18), (T::TankHeavy1942, 0.22),
+            (T::TankEarlyMed1934, 0.14), (T::TankMed1939, 0.18),
+            (T::TankHeavy1933, 0.14), (T::TankHeavy1942, 0.22),
         ] {
             if self.has(t) { m += v; }
         }
@@ -1217,7 +1276,9 @@ impl ResearchState {
         for (t, v) in [
             (T::Fight1909, 0.10), (T::Fight1918, 0.12), (T::Fight1924, 0.12),
             (T::Fight1930, 0.14), (T::Fight1936, 0.16), (T::Fight1942, 0.20),
-            (T::EarlyRadar1934, 0.04), (T::AirCannon1934, 0.10),
+            (T::EarlyRadar1934, 0.04), (T::AirCannon1926, 0.06), (T::AirCannon1934, 0.10),
+            (T::AirEng200_1923, 0.05), (T::AirEng400_1938, 0.08),
+            (T::AirDefArmor1930, 0.04), (T::AirDefTanks1918, 0.03),
         ] {
             if self.has(t) { m += v; }
         }
@@ -1230,7 +1291,7 @@ impl ResearchState {
             (T::Zepp1900, 0.08), (T::Zepp1914, 0.10), (T::Zepp1922, 0.08), (T::Zepp1930, 0.10),
             (T::Cas1915, 0.10), (T::Cas1922, 0.10), (T::Cas1929, 0.12), (T::Cas1936, 0.16), (T::Cas1942, 0.20),
             (T::Bomb1914, 0.10), (T::Bomb1921, 0.10), (T::Bomb1928, 0.12), (T::Bomb1936, 0.14), (T::Bomb1942, 0.18),
-            (T::AirRockets1940, 0.12),
+            (T::AirBomb1930, 0.08), (T::AirRockets1940, 0.12),
         ] {
             if self.has(t) { m += v; }
         }
@@ -1257,8 +1318,12 @@ impl ResearchState {
             (T::Sub1900, 0.04), (T::Sub1914, 0.05), (T::Sub1921, 0.05), (T::Sub1928, 0.06), (T::Sub1936, 0.07), (T::Sub1942, 0.09),
             (T::Cv1914, 0.05), (T::Cv1922, 0.08), (T::Cv1929, 0.10), (T::Cv1936, 0.12),
             (T::Optics1910, 0.06), (T::Rangefinder1923, 0.06),
-            // Улучшения корабельных модулей (батареи, торпеды, ПВО)
-            (T::NavGunDual1932, 0.08), (T::NavTorp1918, 0.05), (T::NavTorp1934, 0.07), (T::NavAaDual1936, 0.05),
+            // Улучшения корабельных модулей (батареи, торпеды, ПВО, ПЛО, броня, турбины)
+            (T::NavGun356_1920, 0.06), (T::NavGunDual1932, 0.08),
+            (T::NavTorp1912, 0.04), (T::NavTorp1918, 0.05), (T::NavTorp1926, 0.05), (T::NavTorp1934, 0.07),
+            (T::NavAa1923, 0.04), (T::NavAa1930, 0.05), (T::NavAaDual1936, 0.06),
+            (T::NavDcharge1925, 0.04), (T::NavDcharge1934, 0.05),
+            (T::NavTurbine1921, 0.04), (T::NavArmor1926, 0.05),
         ] {
             if self.has(t) { m += v; }
         }
@@ -1938,8 +2003,27 @@ fn tech_card_label(id: TechId) -> &'static str {
         T::AirEngTwin1930 => "260л.с.",
         T::AirDefCanvas1909 => "Полотн.",
         T::AirDefArmor1918 => "Броня",
-        T::AirDefTanks1926 => "Баки",
+        T::AirDefTanks1926 => "Баки II",
         T::AirDefCam1915 => "Камера",
+        // Новые промежуточные модули и ветви танков (209..=226)
+        T::NavGun356_1920 => "356 мм",
+        T::NavTorp1912 => "Торп.II",
+        T::NavTorp1926 => "Торп.IV",
+        T::NavAa1923 => "ПВО II",
+        T::NavAa1930 => "ПВО III",
+        T::NavDcharge1925 => "ПЛО II",
+        T::NavDcharge1934 => "ПЛО III",
+        T::NavTurbine1921 => "Тур.III",
+        T::NavArmor1926 => "350 мм",
+        T::AirEng200_1923 => "200л.с.",
+        T::AirEng400_1938 => "400л.с.",
+        T::AirCannon1926 => "Круп.П",
+        T::AirBomb1930 => "Бом.III",
+        T::AirDefArmor1930 => "Бронек.",
+        T::AirDefTanks1918 => "Баки I",
+        T::TankLight1927 => "ЛТ 27",
+        T::TankLight1936 => "ЛТ 36",
+        T::TankHeavy1933 => "ТТ 33",
     }
 }
 
@@ -2571,8 +2655,8 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_circle(cx - sz * 0.22, cy + sz * 0.20, sz * 0.10, sc_rgb(44, 48, 52, 255, k));
                 draw_circle(cx + sz * 0.20, cy + sz * 0.20, sz * 0.10, sc_rgb(44, 48, 52, 255, k));
             }
-            (B::Armor, 2) => {
-                let heavy = matches!(id, T::TankCruiser1928 | T::TankEarlyMed1934 | T::TankMed1939 | T::TankHeavy1942);
+            (B::Armor, 5) | (B::Armor, 6) | (B::Armor, 7) => {
+                let heavy = matches!(id, T::TankHeavy1933 | T::TankHeavy1942 | T::TankEarlyMed1934 | T::TankMed1939);
                 draw_tank_detailed(cx, cy, sz, k, col, heavy);
             }
             (B::Air, 0) => {
@@ -2635,7 +2719,7 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_line(cx - sz * 0.04, cy + sz * 0.22, cx + sz * 0.36, cy - sz * 0.28, (sz * 0.11).max(1.2), col);
                 draw_rectangle(cx - sz * 0.28, cy + sz * 0.18, sz * 0.56, sz * 0.14, sc_rgb(112, 122, 134, 255, k));
             }
-            // Модули флота (ряды 5..=9)
+            // Модули флота (ряды 5..=11 — каждый тип отдельно!)
             (B::Navy, 5) => {
                 // Корабельные батареи (башня с длинными стволами)
                 draw_rectangle(cx - sz * 0.28, cy - sz * 0.06, sz * 0.42, sz * 0.24, col);
@@ -2650,20 +2734,34 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_line(cx - sz * 0.42, cy + sz * 0.12, cx - sz * 0.32, cy, 1.2, sc_rgb(122, 224, 248, 255, k));
             }
             (B::Navy, 7) => {
-                // Корабельное ПВО / глубинные бомбы
+                // Корабельное ПВО
                 draw_line(cx - sz * 0.14, cy + sz * 0.20, cx + sz * 0.28, cy - sz * 0.30, (sz * 0.11).max(1.4), col);
-                draw_circle(cx - sz * 0.16, cy + sz * 0.14, sz * 0.18, sc_rgb(92, 132, 162, 255, k));
+                draw_line(cx - sz * 0.02, cy + sz * 0.22, cx + sz * 0.36, cy - sz * 0.24, (sz * 0.10).max(1.2), col);
+                draw_rectangle(cx - sz * 0.28, cy + sz * 0.16, sz * 0.56, sz * 0.14, sc_rgb(112, 122, 134, 255, k));
             }
             (B::Navy, 8) => {
-                // Бронепояс / спец. модули (щит)
+                // ПЛО: глубинная бомба
+                draw_rectangle(cx - sz * 0.20, cy - sz * 0.26, sz * 0.40, sz * 0.52, sc_rgb(92, 132, 162, 255, k));
+                draw_line(cx - sz * 0.20, cy, cx + sz * 0.20, cy, 1.2, col);
+                draw_circle(cx, cy - sz * 0.12, sz * 0.07, WHITE);
+            }
+            (B::Navy, 9) => {
+                // Бронепояс (щит)
                 draw_triangle(vec2(cx, cy - sz * 0.32), vec2(cx - sz * 0.30, cy - sz * 0.14), vec2(cx + sz * 0.30, cy - sz * 0.14), col);
                 draw_triangle(vec2(cx - sz * 0.30, cy - sz * 0.14), vec2(cx + sz * 0.30, cy - sz * 0.14), vec2(cx, cy + sz * 0.34), sc_rgb(138, 164, 188, 255, k));
             }
-            (B::Navy, 9) | (B::Air, 7) => {
+            (B::Navy, 10) => {
+                // Спец. модули (СУО / мины / бункеры)
+                draw_circle_lines(cx, cy, sz * 0.26, 1.4, col);
+                draw_line(cx - sz * 0.32, cy, cx + sz * 0.32, cy, 1.0, col);
+                draw_line(cx, cy - sz * 0.32, cx, cy + sz * 0.32, 1.0, col);
+                draw_circle(cx, cy, sz * 0.07, sc_rgb(248, 206, 98, 255, k));
+            }
+            (B::Navy, 11) | (B::Air, 7) => {
                 // Двигатель / турбина (шестерёнка)
                 draw_gear_icon(cx, cy, sz * 0.30, 8, 0.2, col, sc_rgb(76, 86, 98, 255, k), Color::from_rgba(18, 24, 30, 255));
             }
-            // Модули авиации (ряды 5..=8)
+            // Модули авиации (ряды 5..=10 — каждый тип отдельно!)
             (B::Air, 5) => draw_rifle_detailed(cx, cy, sz, k, col),
             (B::Air, 6) => {
                 // Авиабомба
@@ -2672,9 +2770,21 @@ fn draw_tech_icon(id: TechId, cx: f32, cy: f32, sz: f32, col: Color) {
                 draw_triangle(vec2(cx - sz * 0.26, cy - sz * 0.10), vec2(cx - sz * 0.40, cy - sz * 0.22), vec2(cx - sz * 0.40, cy + sz * 0.22), col);
             }
             (B::Air, 8) => {
-                // Защита / баки / камера
-                draw_rectangle(cx - sz * 0.28, cy - sz * 0.22, sz * 0.56, sz * 0.44, col);
-                draw_circle(cx, cy, sz * 0.14, sc_rgb(92, 206, 236, 255, k));
+                // Защита / бронекабина
+                draw_triangle(vec2(cx, cy - sz * 0.32), vec2(cx - sz * 0.30, cy - sz * 0.14), vec2(cx + sz * 0.30, cy - sz * 0.14), col);
+                draw_triangle(vec2(cx - sz * 0.30, cy - sz * 0.14), vec2(cx + sz * 0.30, cy - sz * 0.14), vec2(cx, cy + sz * 0.32), sc_rgb(122, 146, 168, 255, k));
+            }
+            (B::Air, 9) => {
+                // Топливные баки
+                draw_rectangle(cx - sz * 0.24, cy - sz * 0.24, sz * 0.48, sz * 0.48, sc_rgb(218, 162, 72, 255, k));
+                draw_rectangle_lines(cx - sz * 0.24, cy - sz * 0.24, sz * 0.48, sz * 0.48, 1.1, col);
+                draw_line(cx - sz * 0.12, cy - sz * 0.12, cx + sz * 0.12, cy + sz * 0.12, 1.2, sc_rgb(255, 226, 152, 255, k));
+            }
+            (B::Air, 10) => {
+                // Фотокамера
+                draw_rectangle(cx - sz * 0.30, cy - sz * 0.20, sz * 0.60, sz * 0.42, col);
+                draw_circle(cx, cy + sz * 0.02, sz * 0.16, Color::from_rgba(24, 34, 44, 255));
+                draw_circle(cx, cy + sz * 0.02, sz * 0.10, sc_rgb(112, 214, 246, 255, k));
             }
             _ => draw_branch_icon(d.branch, cx, cy, sz, col),
         },
@@ -2815,7 +2925,8 @@ pub fn draw_research_panel(
         let bw_sub = 94.0 * s;
         let bh_sub = 16.0 * s;
         let by_sub = gy + 2.0 * s;
-        for (si, lbl) in [(0u8, "КОРПУСА"), (1u8, "МОДУЛИ")] {
+        let (lbl0, lbl1) = active_branch.subtab_labels();
+        for (si, lbl) in [(0u8, lbl0), (1u8, lbl1)] {
             let bx_sub = gx_base + 7.0 * s + si as f32 * (bw_sub + 4.0 * s);
             let is_sact = subtab == si;
             draw_rectangle(
@@ -2838,13 +2949,19 @@ pub fn draw_research_panel(
                 act = ResearchUiAction::SelectSubtab(si);
             }
         }
+        let hint = match (active_branch, is_mod_view) {
+            (B::Armor, true) => "От Ромб-танка: Лёгкие / Средние / Тяжёлые",
+            (B::Armor, false) => "Броневики и мотопехота / БТР",
+            (_, true) => "Каждая строка — отдельный тип модулей",
+            (_, false) => "Корпуса / планеры по годам",
+        };
         r_txt_fit(
-            if is_mod_view { "Модули конструктора (как в HoI4)" } else { "Корпуса / планеры по годам" },
+            hint,
             gx_base + 206.0 * s,
             gy + 13.4 * s,
             gw - 214.0 * s,
-            8.4 * s,
-            7.2 * s,
+            8.2 * s,
+            7.0 * s,
             Color::from_rgba(164, 184, 200, 225),
             font,
         );
@@ -2858,27 +2975,31 @@ pub fn draw_research_panel(
         draw_line(gx_base + 4.0 * s, grid_top, gx_base + gw - 4.0 * s, grid_top, 0.8 * s, Color::from_rgba(62, 70, 80, 180));
     }
 
-    let rows = if is_mod_view {
-        if active_branch == B::Navy { 5usize } else { 4usize }
-    } else {
-        active_branch.rows() as usize
+    let show_row_labels = is_mod_view || active_branch == B::Armor;
+    let row_lbl_w = if show_row_labels { 35.0 * s } else { 0.0 };
+
+    let rows = match (active_branch, is_mod_view) {
+        (B::Navy, true) => 7usize,
+        (B::Air, true) => 6usize,
+        (B::Armor, true) => 3usize,
+        (B::Armor, false) => 2usize,
+        _ => active_branch.rows() as usize,
     };
-    let cols = if is_mod_view {
-        if active_branch == B::Navy { 5usize } else { 4usize }
-    } else {
-        active_branch.cols() as usize
+    let cols = match (active_branch, is_mod_view) {
+        (B::Navy, true) | (B::Air, true) | (B::Armor, _) => 5usize,
+        _ => active_branch.cols() as usize,
     };
     let cgap = 4.0 * s;
-    let rgap = 4.0 * s;
-    let inner_x = gx_base + 7.0 * s;
-    let inner_w = gw - 14.0 * s;
+    let rgap = if rows >= 6 { 2.5 * s } else { 4.0 * s };
+    let inner_x = gx_base + 7.0 * s + row_lbl_w;
+    let inner_w = gw - 14.0 * s - row_lbl_w;
     let card_w = (inner_w - (cols - 1) as f32 * cgap) / cols as f32;
 
     let is_ind = active_branch == B::Industry;
     let card_h = if is_ind {
         33.0 * s
     } else {
-        ((grid_h - 8.0 * s - (rows - 1) as f32 * rgap) / rows as f32).min(56.0 * s)
+        ((grid_h - 8.0 * s - (rows - 1) as f32 * rgap) / rows as f32).min(58.0 * s)
     };
     let total_rows_h = rows as f32 * card_h + (rows - 1) as f32 * rgap;
     let start_y = grid_top + (grid_h - total_rows_h) * 0.5;
@@ -2889,6 +3010,23 @@ pub fn draw_research_panel(
         grid_top + 126.0 * s,
         grid_top + 163.0 * s,
     ];
+
+    // Подписи строк слева (ОРУД, ТОРП, ПВО, ПЛО, БРОН, СПЕЦ, ДВИГ / ЛЁГК, СРЕД, ТЯЖ)
+    if show_row_labels {
+        let labels: &[&str] = match (active_branch, is_mod_view) {
+            (B::Navy, true) => &["ОРУД", "ТОРП", "ПВО", "ПЛО", "БРОН", "СПЕЦ", "ДВИГ"],
+            (B::Air, true) => &["ПУЛ.", "БОМБ", "ДВИГ", "ЗАЩ.", "БАКИ", "КАМ."],
+            (B::Armor, true) => &["ЛЁГК", "СРЕД", "ТЯЖ"],
+            (B::Armor, false) => &["АВТО", "БТР"],
+            _ => &[],
+        };
+        for (ri, rlbl) in labels.iter().enumerate() {
+            let ry = start_y + ri as f32 * (card_h + rgap);
+            draw_rectangle(gx_base + 4.0 * s, ry, row_lbl_w - 2.0 * s, card_h, Color::from_rgba(24, 30, 38, 220));
+            draw_rectangle_lines(gx_base + 4.0 * s, ry, row_lbl_w - 2.0 * s, card_h, 0.8 * s, Color::from_rgba(68, 80, 94, 190));
+            r_txt_c(rlbl, gx_base + 4.0 * s + (row_lbl_w - 2.0 * s) * 0.5, ry + card_h * 0.5 + 3.0 * s, 7.6 * s, GOLD, font);
+        }
+    }
 
     // Геометрия ряда 2 ветви «ПРОМ»: 4 карточки Конц. | ИЛИ | 4 карточки Расср.
     let ind_mid_w = 46.0 * s;
@@ -3095,6 +3233,12 @@ pub fn draw_research_panel(
                 format!("{} · {}", short, d.year)
             };
             r_txt_c_fit(&lbl, cx + cw * 0.5, cy + 29.8 * s, cw - 4.0 * s, 8.2 * s, 7.2 * s, txt_col, font);
+        } else if card_h < 30.0 * s {
+            // Сверхкомпактные строки модулей (6-7 рядов): всё в одну строку (иконка + название + год)
+            draw_tech_icon(d.id, cx + 11.5 * s, cy + card_h * 0.5, 13.0 * s, ic_col);
+            let tx = cx + 21.0 * s;
+            let tw = cw - 23.0 * s;
+            r_txt_fit(&format!("{} {}", short, d.year), tx, cy + card_h * 0.5 + 3.2 * s, tw, 8.0 * s, 6.8 * s, txt_col, font);
         } else if card_h >= 52.0 * s {
             // Высокие карточки: ПЕХ (8 кол.), БРОН (7 кол.), НАУ (6 кол.)
             draw_tech_icon(d.id, cx + cw * 0.5, cy + 22.0 * s, if cw < 56.0 * s { 19.5 * s } else { 22.0 * s }, ic_col);
