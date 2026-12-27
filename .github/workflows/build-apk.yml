@@ -85,6 +85,8 @@ jobs:
           sudo apt-get install -y apktool zipalign apksigner
 
       - name: Patch Manifest, Icon and SDK 34 compatibility
+        env:
+          BUILD_VERSION_CODE: ${{ github.run_number }}
         run: |
           apktool d -f raw.apk -o decoded
 
@@ -132,6 +134,12 @@ jobs:
               with open(yml_path, "r", encoding="utf-8") as f:
                   yml = f.read()
               yml = re.sub(r"targetSdkVersion:\s*'?[0-9]+'?", "targetSdkVersion: '34'", yml)
+              ver_code = os.environ.get("BUILD_VERSION_CODE", "1")
+              ver_name = f"0.1.{ver_code}"
+              if re.search(r"versionCode:\s*'?[0-9]+'?", yml):
+                  yml = re.sub(r"versionCode:\s*'?[0-9]+'?", f"versionCode: '{ver_code}'", yml)
+              if re.search(r"versionName:\s*'?[^'\n]+'?", yml):
+                  yml = re.sub(r"versionName:\s*'?[^'\n]+'?", f"versionName: '{ver_name}'", yml)
               with open(yml_path, "w", encoding="utf-8") as f:
                   f.write(yml)
 
@@ -145,6 +153,11 @@ jobs:
           cat decoded/AndroidManifest.xml
 
       - name: Rebuild, Align and Sign APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           apktool b --use-aapt2 decoded -o unsigned.apk || apktool b decoded -o unsigned.apk
 
@@ -155,9 +168,23 @@ jobs:
           [ -x "$APKSIGNER" ] || APKSIGNER=$(command -v apksigner)
 
           "$ZIPALIGN" -f -p 4 unsigned.apk aligned.apk
-          rm -f debug.keystore
-          keytool -genkey -v -noprompt -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          "$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Iron_Front_1910.apk aligned.apk
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "Signing with persistent release keystore..."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+            KEY_PASS="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+            "$APKSIGNER" sign \
+              --ks release.keystore \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASS" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "pass:$KEY_PASS" \
+              --out Iron_Front_1910.apk aligned.apk
+            rm -f release.keystore
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets not set! Using temporary debug keystore (updates over previous APK will require uninstall)."
+            rm -f debug.keystore
+            keytool -genkey -v -noprompt -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            "$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Iron_Front_1910.apk aligned.apk
+          fi
           "$APKSIGNER" verify --verbose Iron_Front_1910.apk
           unzip -l Iron_Front_1910.apk | grep -E '\.so$|ic_launcher' || true
 
