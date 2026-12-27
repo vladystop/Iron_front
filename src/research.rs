@@ -3173,6 +3173,22 @@ pub fn draw_research_panel(
         r_txt_c_fit("НПЗ · крекинг · гидрог. · каучук", lx + lw * 0.5, ly + 25.5 * s, lw - 8.0 * s, 8.0 * s, 7.2 * s, Color::from_rgba(148, 164, 178, 230), font);
     }
 
+    // Включаем жёсткое обрезание (scissor) по границам окна сетки, чтобы карточки не вылезали за рамку!
+    let clip_x = gx_base + row_lbl_w + 1.0 * s;
+    let clip_w = (gw - row_lbl_w - 2.0 * s).max(1.0);
+    let clip_y = grid_top + 1.0 * s;
+    let clip_h = (grid_h - 2.0 * s).max(1.0);
+    {
+        let dpi = screen_dpi_scale().max(1.0);
+        let sc_x = (clip_x * dpi).round().max(0.0) as i32;
+        let sc_y = ((screen_height() - (clip_y + clip_h)) * dpi).round().max(0.0) as i32;
+        let sc_w = (clip_w * dpi).round().max(1.0) as i32;
+        let sc_h = (clip_h * dpi).round().max(1.0) as i32;
+        let gl = unsafe { get_internal_gl() };
+        gl.flush();
+        gl.quad_gl.scissor(Some((sc_x, sc_y, sc_w, sc_h)));
+    }
+
     for d in ALL_TECHS.iter().filter(|t| {
         if t.branch != active_branch {
             return false;
@@ -3343,9 +3359,16 @@ pub fn draw_research_panel(
             draw_rectangle(cx + 2.0 * s, bar_y, (cw - 4.0 * s) * pct, bar_h, GOLD);
         }
 
-        if hit(tap, cx, cy, cw, card_h) && hit(tap, gx_base + row_lbl_w, grid_top, gw - row_lbl_w, grid_h) {
+        if hit(tap, cx, cy, cw, card_h) && hit(tap, clip_x, clip_y, clip_w, clip_h) {
             act = ResearchUiAction::SelectTech(d.id);
         }
+    }
+
+    // Снимаем обрезание (scissor) перед отрисовкой ползунков и рамки
+    {
+        let gl = unsafe { get_internal_gl() };
+        gl.flush();
+        gl.quad_gl.scissor(None);
     }
 
     // Аккуратные индикаторы прокрутки (показывают, что дерево можно листать ↔ ↕)
