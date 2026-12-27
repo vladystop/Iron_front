@@ -4624,6 +4624,39 @@ impl GameState {
         }
     }
 
+    fn reset_new_game(&mut self) {
+        let fresh = Sim::new();
+        let np = fresh.provinces.len();
+        self.prov_stacks = vec![None; np];
+        self.border_flags_buf.resize(np, false);
+        self.border_flags_buf.fill(false);
+        self.shown_enemy_buf.resize(np, false);
+        self.shown_enemy_buf.fill(false);
+        self.owner_div_buf.resize(np, 0);
+        self.owner_div_buf.fill(0);
+        self.sim = fresh;
+        self.paused = true;
+        self.hour_accum = 0.0;
+        self.active_tab = 0;
+        self.selected_prov = None;
+        self.order_mode = false;
+        self.frontline_mode = false;
+        self.selected_army = None;
+        self.selected_marshal = None;
+        self.build_brush = None;
+        self.editing_tpl = false;
+        self.rebase_wing_idx = None;
+        self.diplomacy_target = None;
+        self.research_subtab = 0;
+        self.research_scroll = Vec2::ZERO;
+        self.research_dragging = false;
+        self.research_selected = None;
+        self.last_daynight_hour = -1;
+        self.last_build_sig.clear();
+        self.was_peace_conf = false;
+        self.sim.map_dirty = true;
+    }
+
     fn load_from_slot(&mut self, slot_id: &str) {
         match Sim::load_from_slot(slot_id, &self.prov_grid) {
             Ok(loaded_sim) => {
@@ -6666,6 +6699,7 @@ impl GameState {
                 }
             }
             2 => {
+                self.reset_new_game();
                 self.screen = AppScreen::CountrySelect;
                 self.country_select_modal = true;
                 self.menu_modal = MenuModal::None;
