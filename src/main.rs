@@ -755,6 +755,7 @@ struct GameState {
     was_peace_conf: bool,
 
     used_touch: bool,
+    is_fullscreen: bool,
     drag_start: Vec2,
     drag_last: Vec2,
     drag_started_on_ui: bool,
@@ -4306,6 +4307,7 @@ impl GameState {
             last_daynight_hour: -1,
             was_peace_conf: false,
             used_touch: false,
+            is_fullscreen: false,
             drag_start: Vec2::ZERO,
             drag_last: Vec2::ZERO,
             drag_started_on_ui: false,
@@ -4833,6 +4835,11 @@ impl GameState {
             if is_key_pressed(KeyCode::Equal) { self.zoom = (self.zoom * 1.2).clamp(min_zoom, max_zoom); }
             if is_key_pressed(KeyCode::Minus) { self.zoom = (self.zoom * 0.83).clamp(min_zoom, max_zoom); }
         }
+        #[cfg(not(target_os = "android"))]
+        if is_key_pressed(KeyCode::F11) {
+            self.is_fullscreen = !self.is_fullscreen;
+            set_fullscreen(self.is_fullscreen);
+        }
 
         let all_touches = touches();
         if !all_touches.is_empty() {
@@ -4923,8 +4930,28 @@ impl GameState {
                 self.drag_started_on_ui = false;
             }
         }
+        // Автопереключение обратно на мышь (например, на ноутбуке с сенсорным экраном)
+        if all_touches.is_empty()
+            && self.used_touch
+            && (is_mouse_button_pressed(MouseButton::Left)
+                || is_mouse_button_pressed(MouseButton::Right)
+                || is_mouse_button_pressed(MouseButton::Middle)
+                || mouse_wheel().1 != 0.0)
+        {
+            self.used_touch = false;
+        }
         if !self.used_touch {
             let m = vec2(mouse_position().0, mouse_position().1);
+            // Перетаскивание карты средней кнопкой мыши (СКМ) как в стратегиях на ПК
+            if is_mouse_button_pressed(MouseButton::Middle) {
+                self.drag_last = m;
+            }
+            if is_mouse_button_down(MouseButton::Middle) {
+                let delta = m - self.drag_last;
+                self.cam_x -= delta.x / self.zoom;
+                self.cam_y -= delta.y / (self.zoom * self.camera_tilt().cos().max(0.55));
+                self.drag_last = m;
+            }
             if is_mouse_button_pressed(MouseButton::Left) {
                 self.mouse_down = true;
                 self.drag_start = m;
