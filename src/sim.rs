@@ -1626,8 +1626,106 @@ pub struct Country {
     pub convoy_progress: f32,
     pub econ_spirit_lvl: i8, // -1=нач. индустр. (-20%), 0=нейтр., +1=модерн. (+10%), +2=лидер (+20%)
     pub army_spirit_lvl: i8, // -1=децентрал. армия, 0=нейтр., +1=реформ., +2=элитная армия
+    pub advisors_mask: u8,   // битовая маска 6 советников/офицеров (0..2 полит., 3..5 офицеры)
     pub research: ResearchState,
 }
+
+pub const ADVISOR_COUNT: usize = 6;
+
+pub struct AdvisorDef {
+    pub role: &'static str,
+    pub name: &'static str,
+    pub cost_pp: f32,
+    pub is_officer: bool,
+    pub pp_day: f32,
+    pub prod_mult: f32,
+    pub xp_day: f32,
+    pub stab_day: f32,
+    pub ws_day: f32,
+    pub buff_txt: &'static str,
+    pub debuff_txt: &'static str,
+}
+
+pub const ADVISORS: [AdvisorDef; ADVISOR_COUNT] = [
+    AdvisorDef {
+        role: "Полит. советник",
+        name: "Капитан промышл.",
+        cost_pp: 100.0,
+        is_officer: false,
+        pp_day: 0.0,
+        prod_mult: 0.10,
+        xp_day: 0.0,
+        stab_day: -0.02,
+        ws_day: 0.0,
+        buff_txt: "+10% выпуск заводов",
+        debuff_txt: "-0.02% стаб./д",
+    },
+    AdvisorDef {
+        role: "Полит. советник",
+        name: "Министр агитации",
+        cost_pp: 90.0,
+        is_officer: false,
+        pp_day: 0.22,
+        prod_mult: -0.04,
+        xp_day: 0.0,
+        stab_day: 0.0,
+        ws_day: 0.04,
+        buff_txt: "+0.22 ПВ/д  +0.04% ВП/д",
+        debuff_txt: "-4% выпуск заводов",
+    },
+    AdvisorDef {
+        role: "Полит. советник",
+        name: "Финансист кабинета",
+        cost_pp: 90.0,
+        is_officer: false,
+        pp_day: 0.12,
+        prod_mult: 0.0,
+        xp_day: 0.0,
+        stab_day: 0.04,
+        ws_day: -0.03,
+        buff_txt: "+0.04% стаб./д  +0.12 ПВ/д",
+        debuff_txt: "-0.03% ВП/д",
+    },
+    AdvisorDef {
+        role: "Офицер штаба",
+        name: "Нач. Генштаба",
+        cost_pp: 110.0,
+        is_officer: true,
+        pp_day: -0.08,
+        prod_mult: 0.0,
+        xp_day: 0.14,
+        stab_day: 0.0,
+        ws_day: 0.02,
+        buff_txt: "+0.14 опыт/д  +0.02% ВП/д",
+        debuff_txt: "-0.08 ПВ/д",
+    },
+    AdvisorDef {
+        role: "Офицер штаба",
+        name: "Комиссар снабж.",
+        cost_pp: 100.0,
+        is_officer: true,
+        pp_day: 0.0,
+        prod_mult: 0.07,
+        xp_day: 0.09,
+        stab_day: -0.015,
+        ws_day: 0.0,
+        buff_txt: "+0.09 опыт/д  +7% пр-во",
+        debuff_txt: "-0.015% стаб./д",
+    },
+    AdvisorDef {
+        role: "Офицер штаба",
+        name: "Реформатор армии",
+        cost_pp: 120.0,
+        is_officer: true,
+        pp_day: -0.05,
+        prod_mult: -0.05,
+        xp_day: 0.20,
+        stab_day: 0.0,
+        ws_day: 0.0,
+        buff_txt: "+0.20 опыт армии/д",
+        debuff_txt: "-5% пр-во  -0.05 ПВ/д",
+    },
+];
 
 impl Country {
     pub fn econ_spirit_label(&self) -> (&'static str, &'static str) {
@@ -1655,6 +1753,33 @@ impl Country {
             1 => ("Реформиров. штаб", "+10% орг."),
             _ => ("Военная машина", "+20% орг."),
         }
+    }
+
+    pub fn advisor_active(&self, idx: usize) -> bool {
+        idx < ADVISOR_COUNT && (self.advisors_mask & (1u8 << idx)) != 0
+    }
+
+    pub fn advisor_count(&self) -> usize {
+        self.advisors_mask.count_ones() as usize
+    }
+
+    /// Возвращает суммарные модификаторы советников/офицеров: (pp_day, prod_mult, xp_day, stab_day, ws_day).
+    pub fn advisor_totals(&self) -> (f32, f32, f32, f32, f32) {
+        let mut pp = 0.0;
+        let mut prod = 0.0;
+        let mut xp = 0.0;
+        let mut stab = 0.0;
+        let mut ws = 0.0;
+        for (i, a) in ADVISORS.iter().enumerate() {
+            if self.advisor_active(i) {
+                pp += a.pp_day;
+                prod += a.prod_mult;
+                xp += a.xp_day;
+                stab += a.stab_day;
+                ws += a.ws_day;
+            }
+        }
+        (pp, prod, xp, stab, ws)
     }
 
     /// Плавно меняет популярность указанной идеологии, сохраняя сумму 100%.
@@ -2326,6 +2451,7 @@ impl Sim {
                 convoy_progress: 0.0,
                 econ_spirit_lvl: if cid == 1 || cid == 4 || cid == 7 { 1 } else if cid == 0 || cid == 2 || cid == 3 || cid == 5 || cid == 6 || cid == 9 { -1 } else { 0 },
                 army_spirit_lvl: if cid == 1 || cid == 3 { 1 } else if cid == 0 || cid == 2 || cid == 5 || cid == 6 || cid == 7 || cid == 9 { -1 } else { 0 },
+                advisors_mask: 0,
                 research: ResearchState::init_for_country(cid),
             }})
             .collect();
@@ -6971,19 +7097,21 @@ impl Sim {
                         c.convoys = c.convoys.saturating_add(1);
                     }
                 }
+                let (adv_pp, adv_prod, adv_xp, adv_stab, adv_ws) = c.advisor_totals();
                 let tr_m = c.trade_law.prod_mult();
                 c.manpower += daily_mp;
-                c.pp = (c.pp + 0.65).min(9999.0);
+                c.pp = (c.pp + 0.65 + adv_pp).clamp(0.0, 9999.0);
+                c.army_xp = (c.army_xp + adv_xp).min(500.0);
                 if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
-                    c.war_support = (c.war_support + 0.06).min(100.0);
-                    c.stability = (c.stability - 0.015).max(35.0);
+                    c.war_support = (c.war_support + 0.06 + adv_ws).clamp(15.0, 100.0);
+                    c.stability = (c.stability - 0.015 + adv_stab).clamp(15.0, 100.0);
                 } else {
-                    c.stability = (c.stability + 0.025).min(95.0);
-                    c.war_support = (c.war_support - 0.01).max(30.0);
+                    c.stability = (c.stability + 0.025 + adv_stab).clamp(15.0, 95.0);
+                    c.war_support = (c.war_support - 0.01 + adv_ws).clamp(15.0, 100.0);
                 }
 
-                let out_m = c.research.factory_output_mult() * c.econ_prod_mult();
+                let out_m = c.research.factory_output_mult() * c.econ_prod_mult() * (1.0 + adv_prod).max(0.50);
                 let eff_g = c.research.factory_eff_gain_mult();
                 if c.line_rifles > 0 {
                     c.eff_rifles = (c.eff_rifles + 0.0022 * eff_g).min(1.0);
