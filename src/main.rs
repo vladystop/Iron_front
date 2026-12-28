@@ -780,6 +780,7 @@ struct GameState {
     // Карта (3D-рельеф без мерцания), буфер дивизий и кэш штриховки стройки
     anim_time: f32,
     prov_grid: Vec<Option<usize>>,
+    shared_borders: std::collections::HashMap<(usize, usize), Vec<(f32, f32, f32, f32)>>,
     prov_geom: Vec<ProvGeom>,
     prov_stacks: Vec<Option<ProvDivStack>>,
     atlas: MapAtlas,
@@ -4458,6 +4459,88 @@ fn draw_loading_screen(progress: f32, status: &str, quote: &str, font: Option<&F
     draw_txt(status, bar_x, bar_y + bar_h + 18.0 * s, 13.0 * s, WHITE, font);
 }
 
+fn build_shared_borders(
+    prov_grid: &[Option<usize>],
+) -> std::collections::HashMap<(usize, usize), Vec<(f32, f32, f32, f32)>> {
+    use std::collections::HashMap;
+    let mut borders: HashMap<(usize, usize), Vec<(f32, f32, f32, f32)>> = HashMap::new();
+    let w = MAP_W;
+    let h = MAP_H;
+    if prov_grid.len() < w * h {
+        return borders;
+    }
+
+    // Горизонтальные границы (между строкой y и y + 1), со склейкой соседних пикселей
+    for y in 0..h.saturating_sub(1) {
+        let mut cur_pair: Option<(usize, usize)> = None;
+        let mut x_start = 0usize;
+        let row0 = y * w;
+        let row1 = (y + 1) * w;
+        for x in 0..w {
+            let pair = match (prov_grid[row0 + x], prov_grid[row1 + x]) {
+                (Some(a), Some(b)) if a != b => Some((a.min(b), a.max(b))),
+                _ => None,
+            };
+            if pair != cur_pair {
+                if let Some(p) = cur_pair {
+                    borders.entry(p).or_default().push((
+                        x_start as f32,
+                        (y + 1) as f32,
+                        x as f32,
+                        (y + 1) as f32,
+                    ));
+                }
+                cur_pair = pair;
+                x_start = x;
+            }
+        }
+        if let Some(p) = cur_pair {
+            borders.entry(p).or_default().push((
+                x_start as f32,
+                (y + 1) as f32,
+                w as f32,
+                (y + 1) as f32,
+            ));
+        }
+    }
+
+    // Вертикальные границы (между столбцом x и (x + 1) % w), со склейкой соседних пикселей
+    for x in 0..w {
+        let xn = (x + 1) % w;
+        let mut cur_pair: Option<(usize, usize)> = None;
+        let mut y_start = 0usize;
+        for y in 0..h {
+            let row = y * w;
+            let pair = match (prov_grid[row + x], prov_grid[row + xn]) {
+                (Some(a), Some(b)) if a != b => Some((a.min(b), a.max(b))),
+                _ => None,
+            };
+            if pair != cur_pair {
+                if let Some(p) = cur_pair {
+                    borders.entry(p).or_default().push((
+                        (x + 1) as f32,
+                        y_start as f32,
+                        (x + 1) as f32,
+                        y as f32,
+                    ));
+                }
+                cur_pair = pair;
+                y_start = y;
+            }
+        }
+        if let Some(p) = cur_pair {
+            borders.entry(p).or_default().push((
+                (x + 1) as f32,
+                y_start as f32,
+                (x + 1) as f32,
+                h as f32,
+            ));
+        }
+    }
+
+    borders
+}
+
 impl GameState {
     fn from_parts(
         font: Option<Font>,
@@ -4468,6 +4551,7 @@ impl GameState {
         let num_p = sim.provinces.len();
         let prov_stacks = vec![None; num_p];
         let prov_geom = build_prov_geom(&sim.provinces, &atlas, font.as_ref());
+        let shared_borders = build_shared_borders(&prov_grid);
         let border_flags_buf = vec![false; num_p];
         let shown_enemy_buf = vec![false; num_p];
         let owner_div_buf = vec![0u32; num_p];
@@ -4539,6 +4623,7 @@ impl GameState {
             right_click_pos: None,
             anim_time: 0.0,
             prov_grid,
+            shared_borders,
             prov_geom,
             prov_stacks,
             atlas,
@@ -5634,7 +5719,7 @@ impl GameState {
             }
         }
 
-        // Линии фронта и стрелки батлпланов генералов и фельдмаршалов (как в HoI4!)
+        // Линии фронта и стрелки батлпланов строго по реальной границе (как в HoI4!)
         if self.started {
             let pulse = 0.55 + 0.45 * (self.anim_time * 4.2).sin();
             for army in &self.sim.armies {
@@ -5648,63 +5733,112 @@ impl GameState {
                 }
                 let is_sel = self.selected_army == Some(army.id)
                     || (self.selected_marshal.is_some() && army.marshal_id == self.selected_marshal);
-                let base_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], if is_sel { 255 } else { 210 });
-                let glow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], if is_sel { 130 } else { 75 });
-                let line_w = if is_sel { 4.2 * s } else { 2.8 * s };
+                let base_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], if is_sel { 255 } else { 215 });
+                let glow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], if is_sel { 115 } else { 65 });
+                let casing_col = Color::from_rgba(12, 14, 18, if is_sel { 215 } else { 155 });
+                let line_w = if is_sel { 3.6 * s } else { 2.5 * s };
 
-                for (bi, &bp) in border.iter().enumerate() {
-                    let (x1, y1) = lonlat_to_pixel(self.sim.provinces[bp].lon, self.sim.provinces[bp].lat);
-                    for &bp2 in border.iter().skip(bi + 1) {
-                        if !self.sim.provinces[bp].neighbors.contains(&bp2) {
+                for &bp in border.iter() {
+                    let (bp_x, bp_y) = lonlat_to_pixel(self.sim.provinces[bp].lon, self.sim.provinces[bp].lat);
+                    let mut arrow_drawn = false;
+
+                    for &en_nb in &self.sim.provinces[bp].neighbors {
+                        if self.sim.provinces[en_nb].owner != enemy {
                             continue;
                         }
-                        let (x2, y2) = lonlat_to_pixel(self.sim.provinces[bp2].lon, self.sim.provinces[bp2].lat);
-                        let x2s = x1 + shortest_dx(x1, x2);
-                        for wrap in wraps.clone() {
-                            let ox = wrap as f32 * MAP_W as f32;
-                            let Some(s1) = Self::project_3d(&vp, x1 + ox, self.prov_geom[bp].h_center + 0.30, y1) else { continue; };
-                            let Some(s2) = Self::project_3d(&vp, x2s + ox, self.prov_geom[bp2].h_center + 0.30, y2) else { continue; };
-                            if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
-                                continue;
-                            }
-                            draw_line(s1.x, s1.y, s2.x, s2.y, line_w * 1.9, glow_col);
-                            draw_line(s1.x, s1.y, s2.x, s2.y, line_w, base_col);
-                        }
-                    }
-
-                    if let Some(&en_nb) = self.sim.provinces[bp]
-                        .neighbors
-                        .iter()
-                        .find(|&&nb| self.sim.provinces[nb].owner == enemy)
-                    {
+                        let key = (bp.min(en_nb), bp.max(en_nb));
                         let (ex, ey) = lonlat_to_pixel(self.sim.provinces[en_nb].lon, self.sim.provinces[en_nb].lat);
-                        let exs = x1 + shortest_dx(x1, ex);
-                        let arrow_a = if army.execute_plan {
-                            (165.0 + 90.0 * pulse) as u8
-                        } else if is_sel {
-                            165
-                        } else {
-                            90
-                        };
-                        let arrow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], arrow_a);
-                        for wrap in wraps.clone() {
-                            let ox = wrap as f32 * MAP_W as f32;
-                            let Some(s1) = Self::project_3d(&vp, x1 + ox, self.prov_geom[bp].h_center + 0.30, y1) else { continue; };
-                            let Some(s2) = Self::project_3d(&vp, exs + ox, self.prov_geom[en_nb].h_center + 0.30, ey) else { continue; };
-                            if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
-                                continue;
+                        let exs = bp_x + shortest_dx(bp_x, ex);
+
+                        if let Some(segs) = self.shared_borders.get(&key) {
+                            let mut mid_sx = 0.0f32;
+                            let mut mid_sy = 0.0f32;
+                            let mut mid_n = 0.0f32;
+
+                            for &(x1, y1, x2, y2) in segs {
+                                let seg_len = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
+                                let steps = (seg_len / 10.0).ceil().max(1.0) as usize;
+                                // Усредняем центр границы относительно bp_x для корректного wrap
+                                let mx_raw = (x1 + x2) * 0.5;
+                                let my_raw = (y1 + y2) * 0.5;
+                                let mx_ref = bp_x + shortest_dx(bp_x, mx_raw);
+                                mid_sx += mx_ref * seg_len.max(1.0);
+                                mid_sy += my_raw * seg_len.max(1.0);
+                                mid_n += seg_len.max(1.0);
+
+                                for wrap in wraps.clone() {
+                                    let ox = wrap as f32 * MAP_W as f32;
+                                    let mut prev_pt: Option<Vec2> = None;
+                                    for st in 0..=steps {
+                                        let t = st as f32 / steps as f32;
+                                        let wx = x1 + (x2 - x1) * t;
+                                        let wy = y1 + (y2 - y1) * t;
+                                        let h = self.atlas.sample_height(wx.rem_euclid(MAP_W as f32), wy) + 0.34;
+                                        let cur = Self::project_3d(&vp, wx + ox, h, wy);
+                                        if let (Some(p0), Some(p1)) = (prev_pt, cur) {
+                                            if !((p0.x < -80.0 && p1.x < -80.0) || (p0.x > sw + 80.0 && p1.x > sw + 80.0)) {
+                                                draw_line(p0.x, p0.y, p1.x, p1.y, line_w * 2.05, casing_col);
+                                                draw_line(p0.x, p0.y, p1.x, p1.y, line_w * 1.45, glow_col);
+                                                draw_line(p0.x, p0.y, p1.x, p1.y, line_w, base_col);
+                                            }
+                                        }
+                                        prev_pt = cur;
+                                    }
+                                }
                             }
-                            let reach = if army.execute_plan { 0.72 } else { 0.52 };
-                            let tip = s1.lerp(s2, reach);
-                            let dir = (tip - s1).normalize_or_zero();
-                            let perp = vec2(-dir.y, dir.x);
-                            draw_line(s1.x, s1.y, tip.x, tip.y, if army.execute_plan { 3.2 * s } else { 2.0 * s }, arrow_col);
-                            draw_triangle(
-                                tip,
-                                tip - dir * 7.5 * s + perp * 4.5 * s,
-                                tip - dir * 7.5 * s - perp * 4.5 * s,
-                                arrow_col,
-                            );
+
+                            // Стрелка наступления стартует прямо от реальной линии границы в сторону врага
+                            if !arrow_drawn && mid_n > 0.0 && (army.execute_plan || is_sel) {
+                                arrow_drawn = true;
+                                let bmx = mid_sx / mid_n;
+                                let bmy = mid_sy / mid_n;
+                                let arrow_a = if army.execute_plan {
+                                    (175.0 + 80.0 * pulse) as u8
+                                } else {
+                                    165
+                                };
+                                let arrow_col = Color::from_rgba(army.color[0], army.color[1], army.color[2], arrow_a);
+                                let bh = self.atlas.sample_height(bmx.rem_euclid(MAP_W as f32), bmy) + 0.36;
+                                for wrap in wraps.clone() {
+                                    let ox = wrap as f32 * MAP_W as f32;
+                                    let Some(s1) = Self::project_3d(&vp, bmx + ox, bh, bmy) else { continue; };
+                                    let Some(s2) = Self::project_3d(&vp, exs + ox, self.prov_geom[en_nb].h_center + 0.32, ey) else { continue; };
+                                    if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
+                                        continue;
+                                    }
+                                    let reach = if army.execute_plan { 0.85 } else { 0.58 };
+                                    let tip = s1.lerp(s2, reach);
+                                    let dir = (tip - s1).normalize_or_zero();
+                                    if dir.length_squared() < 0.01 {
+                                        continue;
+                                    }
+                                    let perp = vec2(-dir.y, dir.x);
+                                    let aw = if army.execute_plan { 3.2 * s } else { 2.2 * s };
+                                    draw_line(s1.x, s1.y, tip.x, tip.y, aw, arrow_col);
+                                    draw_triangle(
+                                        tip,
+                                        tip - dir * 8.0 * s + perp * 4.8 * s,
+                                        tip - dir * 8.0 * s - perp * 4.8 * s,
+                                        arrow_col,
+                                    );
+                                }
+                            }
+                        } else {
+                            // Резервная линия для морских проливов без общей пиксельной границы
+                            let mx = (bp_x + exs) * 0.5;
+                            let my = (bp_y + ey) * 0.5;
+                            let dx = exs - bp_x;
+                            let dy = ey - bp_y;
+                            let len = (dx * dx + dy * dy).sqrt().max(1.0);
+                            let px = -dy / len * 6.0;
+                            let py = dx / len * 6.0;
+                            for wrap in wraps.clone() {
+                                let ox = wrap as f32 * MAP_W as f32;
+                                let Some(p0) = Self::project_3d(&vp, mx - px + ox, self.prov_geom[bp].h_center + 0.34, my - py) else { continue; };
+                                let Some(p1) = Self::project_3d(&vp, mx + px + ox, self.prov_geom[en_nb].h_center + 0.34, my + py) else { continue; };
+                                draw_line(p0.x, p0.y, p1.x, p1.y, line_w * 1.6, casing_col);
+                                draw_line(p0.x, p0.y, p1.x, p1.y, line_w, base_col);
+                            }
                         }
                     }
                 }
