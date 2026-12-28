@@ -1299,101 +1299,228 @@ pub fn focus_locked_by_excl(list: &[FocusDef; FOCUS_COUNT], focus_done: u128, ac
     false
 }
 
-/// Тематическая векторная иллюстрация фокуса (как иконки в HoI4).
-fn draw_focus_icon(col: u8, row: u8, cx: f32, cy: f32, sz: f32, dimmed: bool) {
-    let r = sz * 0.5;
-    let a = if dimmed { 125 } else { 250 };
-    let bg = match col {
-        0 => Color::from_rgba(44, 36, 18, a),
-        1 => Color::from_rgba(18, 34, 54, a),
-        2 => Color::from_rgba(52, 18, 18, a),
-        3 => Color::from_rgba(48, 30, 14, a),
-        4 => Color::from_rgba(44, 38, 18, a),
-        5 => Color::from_rgba(24, 40, 24, a),
-        6 => Color::from_rgba(16, 38, 48, a),
-        _ => Color::from_rgba(20, 34, 52, a),
-    };
-    draw_rectangle(cx - r, cy - r, sz, sz, bg);
-    draw_rectangle_lines(cx - r, cy - r, sz, sz, (sz * 0.05).max(0.8), Color::from_rgba(180, 160, 110, if dimmed { 90 } else { 210 }));
+/// Выбирает уникальный номер эмблемы (0..18) по ветке, шагу и названию фокуса — соседние иконки не повторяются!
+fn pick_medallion_kind(col: u8, row: u8, title: &str) -> u8 {
+    let tl = title.to_lowercase();
+    if tl.contains("нефт") { return 9; }                               // Вышка нефти
+    if tl.contains("академ") || tl.contains("институт") || tl.contains("универ") || tl.contains("политех") || tl.contains("mit") || tl.contains("лабор") { return 10; } // Колба науки
+    if tl.contains("ж/д") || tl.contains("дорог") || tl.contains("транссиб") || tl.contains("канал") || tl.contains("транзит") { return 11; } // Паровоз/рельсы
+    if tl.contains("танк") || tl.contains("броне") || tl.contains("a7v") || tl.contains("mark") || tl.contains("lancia") { return 12; } // Танк
+    if tl.contains("форт") || tl.contains("крепост") || tl.contains("оборон") || tl.contains("перемышль") || tl.contains("верден") || tl.contains("стен") { return 13; } // Крепость
+    if tl.contains("артилл") || tl.contains("пушк") || tl.contains("гаубиц") || tl.contains("мортир") || tl.contains("оруд") || tl.contains("берта") { return 6; } // Пушка
+    if tl.contains("подлод") || tl.contains("sm u") || tl.contains("барс") { return 15; } // Подлодка
+    if tl.contains("цеппелин") || tl.contains("дирижабл") { return 17; } // Дирижабль
+    if tl.contains("линкор") || tl.contains("дредноут") || tl.contains("флот") || tl.contains("эскадр") || tl.contains("конвой") { return 14; } // Броненосец
+    if tl.contains("союз") || tl.contains("пакт") || tl.contains("договор") || tl.contains("антан") || tl.contains("конвенц") { return 18; } // Рукопожатие/союз
+    if tl.contains("суд") || tl.contains("закон") || tl.contains("харти") || tl.contains("конституц") || tl.contains("правов") || tl.contains("пресс") || tl.contains("печа") { return 8; } // Весы/свиток
+    if tl.contains("парламент") || tl.contains("дум") || tl.contains("рейхстаг") || tl.contains("собрани") || tl.contains("выбор") { return 1; } // Парламент
+    if tl.contains("штурм") || tl.contains("восста") || tl.contains("бунт") || tl.contains("стачк") || tl.contains("забаст") || tl.contains("экспропр") { return 2; } // Пламя революции
+    if tl.contains("совет") || tl.contains("коммун") || tl.contains("красн") || tl.contains("рабоч") || tl.contains("пролет") { return 7; } // Красная звезда/молот
+    if tl.contains("завод") || tl.contains("арсенал") || tl.contains("шахт") || tl.contains("угол") || tl.contains("стал") || tl.contains("руд") || tl.contains("индустр") { return 4; } // Завод
 
     match col {
+        0 => [0, 18, 8, 13, 0, 3][row as usize % 6],      // Монархия: корона / союз / закон / крепость / щит
+        1 => [1, 8, 18, 10, 4, 1][row as usize % 6],      // Демократия: парламент / закон / союз / наука / завод
+        2 => [7, 2, 7, 4, 2, 18][row as usize % 6],       // Коммунизм: звезда / пламя / завод / союз
+        3 => [3, 5, 13, 3, 6, 3][row as usize % 6],       // Национализм: орёл-щит / винтовки / крепость / пушка
+        4 => [4, 9, 11, 10, 4, 9][row as usize % 6],      // Экономика
+        5 => [5, 6, 13, 12, 5, 6][row as usize % 6],      // Армия
+        6 => [14, 15, 14, 13, 14, 15][row as usize % 6],  // Флот
+        _ => [16, 17, 16, 10, 16, 17][row as usize % 6],  // Авиация
+    }
+}
+
+/// Медальон фокуса в стиле Hearts of Iron 4 (золотой лавровый венок + уникальный щит/эмблема).
+fn draw_focus_medallion(col: u8, row: u8, title: &str, cx: f32, cy: f32, sz: f32, dimmed: bool, done: bool, running: bool) {
+    let kind = pick_medallion_kind(col, row, title);
+    let r = sz * 0.44;
+    let a = if dimmed { 125 } else { 255 };
+
+    // Внешнее свечение для активного / выполненного фокуса
+    if running {
+        draw_circle(cx, cy, r * 1.24, Color::from_rgba(248, 206, 86, 80));
+    } else if done {
+        draw_circle(cx, cy, r * 1.18, Color::from_rgba(112, 224, 126, 65));
+    }
+
+    // Золотой лавровый венок слева и справа (культовый силуэт HoI4!)
+    let laurel = if dimmed {
+        Color::from_rgba(102, 86, 52, 165)
+    } else if done {
+        Color::from_rgba(186, 208, 102, 255)
+    } else {
+        Color::from_rgba(218, 178, 86, 255)
+    };
+    for side in [-1.0f32, 1.0f32] {
+        for li in 0..4 {
+            let ang = (-0.85 + li as f32 * 0.56) * side;
+            let lx = cx + side * (r * 1.02 - (li as f32 - 1.5).abs() * r * 0.08);
+            let ly = cy + r * 0.56 - li as f32 * r * 0.36;
+            draw_circle(lx, ly, r * 0.16, laurel);
+            let _ = ang;
+        }
+    }
+
+    // Основной щит/медальон с цветным фоном ветки
+    let bg = match col {
+        0 => Color::from_rgba(54, 42, 22, a),
+        1 => Color::from_rgba(24, 44, 68, a),
+        2 => Color::from_rgba(68, 24, 24, a),
+        3 => Color::from_rgba(62, 38, 18, a),
+        4 => Color::from_rgba(52, 46, 24, a),
+        5 => Color::from_rgba(30, 48, 30, a),
+        6 => Color::from_rgba(20, 48, 62, a),
+        _ => Color::from_rgba(26, 42, 66, a),
+    };
+    let rim = if running {
+        GOLD
+    } else if done {
+        Color::from_rgba(128, 232, 138, 255)
+    } else if dimmed {
+        Color::from_rgba(102, 92, 74, 210)
+    } else {
+        Color::from_rgba(222, 192, 118, 255)
+    };
+    draw_circle(cx, cy, r * 0.94, bg);
+    draw_circle_lines(cx, cy, r * 0.94, (sz * 0.055).max(1.2), rim);
+
+    let wht = Color::from_rgba(244, 242, 234, a);
+    let gld = Color::from_rgba(238, 198, 92, a);
+    let red = Color::from_rgba(228, 56, 48, a);
+    let blu = Color::from_rgba(116, 190, 248, a);
+    let grn = Color::from_rgba(148, 226, 138, a);
+    let cyn = Color::from_rgba(102, 226, 244, a);
+
+    match kind {
         0 => {
             // Императорская корона
-            let g = Color::from_rgba(232, 198, 92, a);
-            draw_triangle(vec2(cx - r * 0.65, cy + r * 0.35), vec2(cx - r * 0.55, cy - r * 0.25), vec2(cx - r * 0.2, cy + r * 0.1), g);
-            draw_triangle(vec2(cx - r * 0.25, cy + r * 0.35), vec2(cx, cy - r * 0.48), vec2(cx + r * 0.25, cy + r * 0.35), g);
-            draw_triangle(vec2(cx + r * 0.65, cy + r * 0.35), vec2(cx + r * 0.55, cy - r * 0.25), vec2(cx + r * 0.2, cy + r * 0.1), g);
-            draw_rectangle(cx - r * 0.65, cy + r * 0.22, r * 1.3, r * 0.24, g);
-            draw_circle(cx, cy - r * 0.52, r * 0.11, Color::from_rgba(220, 62, 58, a));
+            draw_triangle(vec2(cx - r * 0.56, cy + r * 0.28), vec2(cx - r * 0.48, cy - r * 0.26), vec2(cx - r * 0.14, cy + r * 0.06), gld);
+            draw_triangle(vec2(cx - r * 0.22, cy + r * 0.28), vec2(cx, cy - r * 0.46), vec2(cx + r * 0.22, cy + r * 0.28), gld);
+            draw_triangle(vec2(cx + r * 0.56, cy + r * 0.28), vec2(cx + r * 0.48, cy - r * 0.26), vec2(cx + r * 0.14, cy + r * 0.06), gld);
+            draw_rectangle(cx - r * 0.56, cy + r * 0.16, r * 1.12, r * 0.22, gld);
+            draw_circle(cx, cy - r * 0.50, r * 0.11, red);
         }
         1 => {
             // Парламентский купол и колонны
-            let b = Color::from_rgba(116, 186, 248, a);
-            draw_circle(cx, cy - r * 0.12, r * 0.42, b);
-            draw_rectangle(cx - r * 0.58, cy - r * 0.08, r * 1.16, r * 0.22, b);
-            for ci in [-0.40f32, -0.13, 0.13, 0.40] {
-                draw_rectangle(cx + ci * r - r * 0.06, cy + r * 0.12, r * 0.12, r * 0.42, WHITE);
+            draw_circle(cx, cy - r * 0.14, r * 0.38, blu);
+            draw_rectangle(cx - r * 0.52, cy - r * 0.10, r * 1.04, r * 0.20, blu);
+            for ci in [-0.36f32, -0.12, 0.12, 0.36] {
+                draw_rectangle(cx + ci * r - r * 0.05, cy + r * 0.08, r * 0.10, r * 0.38, wht);
             }
-            draw_rectangle(cx - r * 0.66, cy + r * 0.5, r * 1.32, r * 0.12, b);
+            draw_rectangle(cx - r * 0.58, cy + r * 0.42, r * 1.16, r * 0.12, blu);
         }
         2 => {
-            // Революция: горящее здание, красные флаги и пламя!
-            let bldg = Color::from_rgba(72, 62, 58, a);
-            draw_rectangle(cx - r * 0.58, cy + r * 0.02, r * 1.16, r * 0.56, bldg);
-            // Яркое пламя над зданием
-            draw_triangle(vec2(cx - r * 0.42, cy + r * 0.04), vec2(cx - r * 0.15, cy - r * 0.58), vec2(cx + r * 0.12, cy + r * 0.04), Color::from_rgba(242, 118, 36, a));
-            draw_triangle(vec2(cx - r * 0.10, cy + r * 0.04), vec2(cx + r * 0.18, cy - r * 0.46), vec2(cx + r * 0.44, cy + r * 0.04), Color::from_rgba(255, 204, 62, a));
-            // Красный флаг на переднем плане
-            draw_line(cx - r * 0.52, cy + r * 0.62, cx - r * 0.52, cy - r * 0.42, (sz * 0.06).max(1.0), Color::from_rgba(220, 220, 220, a));
-            draw_triangle(vec2(cx - r * 0.52, cy - r * 0.42), vec2(cx + r * 0.02, cy - r * 0.25), vec2(cx - r * 0.52, cy - r * 0.06), Color::from_rgba(232, 42, 38, a));
-            // Красный флаг справа
-            draw_line(cx + r * 0.48, cy + r * 0.62, cx + r * 0.48, cy - r * 0.26, (sz * 0.05).max(0.9), Color::from_rgba(220, 220, 220, a));
-            draw_triangle(vec2(cx + r * 0.48, cy - r * 0.26), vec2(cx + r * 0.80, cy - r * 0.12), vec2(cx + r * 0.48, cy + r * 0.02), Color::from_rgba(220, 38, 34, a));
+            // Пламя революции + красные флаги
+            draw_rectangle(cx - r * 0.48, cy + r * 0.06, r * 0.96, r * 0.46, Color::from_rgba(88, 72, 66, a));
+            draw_triangle(vec2(cx - r * 0.36, cy + r * 0.08), vec2(cx - r * 0.10, cy - r * 0.52), vec2(cx + r * 0.18, cy + r * 0.08), Color::from_rgba(246, 122, 38, a));
+            draw_triangle(vec2(cx - r * 0.06, cy + r * 0.08), vec2(cx + r * 0.18, cy - r * 0.40), vec2(cx + r * 0.40, cy + r * 0.08), gld);
+            draw_line(cx - r * 0.44, cy + r * 0.52, cx - r * 0.44, cy - r * 0.36, (sz * 0.045).max(1.0), wht);
+            draw_triangle(vec2(cx - r * 0.44, cy - r * 0.36), vec2(cx + r * 0.02, cy - r * 0.20), vec2(cx - r * 0.44, cy - r * 0.02), red);
         }
         3 => {
-            // Национализм: железный щит и крылья
-            let o = Color::from_rgba(240, 152, 62, a);
-            draw_triangle(vec2(cx - r * 0.68, cy - r * 0.22), vec2(cx, cy - r * 0.05), vec2(cx - r * 0.18, cy + r * 0.24), o);
-            draw_triangle(vec2(cx + r * 0.68, cy - r * 0.22), vec2(cx, cy - r * 0.05), vec2(cx + r * 0.18, cy + r * 0.24), o);
-            draw_triangle(vec2(cx - r * 0.34, cy - r * 0.42), vec2(cx + r * 0.34, cy - r * 0.42), vec2(cx, cy + r * 0.58), Color::from_rgba(224, 194, 128, a));
+            // Железный орёл и щит (национализм)
+            let orn = Color::from_rgba(242, 154, 62, a);
+            draw_triangle(vec2(cx - r * 0.64, cy - r * 0.22), vec2(cx, cy - r * 0.04), vec2(cx - r * 0.16, cy + r * 0.22), orn);
+            draw_triangle(vec2(cx + r * 0.64, cy - r * 0.22), vec2(cx, cy - r * 0.04), vec2(cx + r * 0.16, cy + r * 0.22), orn);
+            draw_triangle(vec2(cx - r * 0.30, cy - r * 0.36), vec2(cx + r * 0.30, cy - r * 0.36), vec2(cx, cy + r * 0.52), gld);
         }
         4 => {
-            if row == 4 || row == 9 {
-                // Колба (научная ячейка)
-                let g = Color::from_rgba(116, 238, 192, a);
-                draw_rectangle(cx - r * 0.14, cy - r * 0.54, r * 0.28, r * 0.36, LIGHTGRAY);
-                draw_triangle(vec2(cx - r * 0.52, cy + r * 0.52), vec2(cx + r * 0.52, cy + r * 0.52), vec2(cx, cy - r * 0.20), g);
-            } else {
-                // Завод с трубами и дымом
-                let f = Color::from_rgba(232, 196, 102, a);
-                draw_rectangle(cx - r * 0.58, cy + r * 0.02, r * 1.16, r * 0.54, f);
-                draw_rectangle(cx - r * 0.42, cy - r * 0.46, r * 0.22, r * 0.52, Color::from_rgba(164, 148, 118, a));
-                draw_rectangle(cx + r * 0.12, cy - r * 0.36, r * 0.22, r * 0.42, Color::from_rgba(164, 148, 118, a));
-                draw_circle(cx - r * 0.26, cy - r * 0.56, r * 0.13, Color::from_rgba(210, 210, 216, a));
-            }
+            // Завод с трубами и дымом
+            draw_rectangle(cx - r * 0.52, cy + r * 0.04, r * 1.04, r * 0.46, gld);
+            draw_rectangle(cx - r * 0.38, cy - r * 0.40, r * 0.20, r * 0.46, wht);
+            draw_rectangle(cx + r * 0.10, cy - r * 0.30, r * 0.20, r * 0.36, wht);
+            draw_circle(cx - r * 0.22, cy - r * 0.50, r * 0.12, wht);
         }
         5 => {
-            // Армия: скрещенные винтовки / штыки и шеврон
-            let g = Color::from_rgba(148, 224, 138, a);
-            draw_line(cx - r * 0.55, cy + r * 0.48, cx + r * 0.55, cy - r * 0.48, (sz * 0.11).max(1.4), g);
-            draw_line(cx + r * 0.55, cy + r * 0.48, cx - r * 0.55, cy - r * 0.48, (sz * 0.11).max(1.4), g);
-            draw_circle(cx, cy + r * 0.04, r * 0.18, GOLD);
+            // Скрещённые винтовки
+            draw_line(cx - r * 0.48, cy + r * 0.44, cx + r * 0.48, cy - r * 0.44, (sz * 0.08).max(1.5), grn);
+            draw_line(cx + r * 0.48, cy + r * 0.44, cx - r * 0.48, cy - r * 0.44, (sz * 0.08).max(1.5), grn);
+            draw_circle(cx, cy, r * 0.14, gld);
         }
         6 => {
-            // Флот: броненосец на волнах
-            let c = Color::from_rgba(98, 222, 240, a);
-            draw_triangle(vec2(cx - r * 0.68, cy + r * 0.10), vec2(cx + r * 0.68, cy + r * 0.10), vec2(cx + r * 0.46, cy + r * 0.36), c);
-            draw_rectangle(cx - r * 0.46, cy + r * 0.10, r * 0.92, r * 0.26, c);
-            draw_rectangle(cx - r * 0.24, cy - r * 0.26, r * 0.48, r * 0.36, LIGHTGRAY);
-            draw_rectangle(cx - r * 0.08, cy - r * 0.52, r * 0.16, r * 0.28, c);
+            // Полевая пушка
+            draw_line(cx - r * 0.46, cy + r * 0.24, cx + r * 0.06, cy + r * 0.06, (sz * 0.07).max(1.3), gld);
+            draw_line(cx - r * 0.06, cy, cx + r * 0.48, cy - r * 0.26, (sz * 0.10).max(1.8), grn);
+            draw_circle_lines(cx + r * 0.04, cy + r * 0.20, r * 0.20, (sz * 0.05).max(1.1), gld);
+        }
+        7 => {
+            // Красная звезда (советы/коммунизм)
+            draw_triangle(vec2(cx, cy - r * 0.54), vec2(cx - r * 0.18, cy + r * 0.08), vec2(cx + r * 0.18, cy + r * 0.08), red);
+            draw_triangle(vec2(cx - r * 0.52, cy - r * 0.10), vec2(cx + r * 0.52, cy - r * 0.10), vec2(cx, cy + r * 0.28), red);
+            draw_triangle(vec2(cx - r * 0.36, cy + r * 0.48), vec2(cx, cy + r * 0.04), vec2(cx + r * 0.36, cy + r * 0.48), red);
+            draw_circle(cx, cy + r * 0.04, r * 0.14, gld);
+        }
+        8 => {
+            // Весы / свиток закона
+            draw_rectangle(cx - r * 0.40, cy - r * 0.46, r * 0.80, r * 0.92, Color::from_rgba(232, 222, 192, a));
+            draw_line(cx - r * 0.24, cy - r * 0.20, cx + r * 0.24, cy - r * 0.20, (sz * 0.04).max(0.9), Color::from_rgba(62, 54, 42, a));
+            draw_line(cx - r * 0.24, cy + r * 0.02, cx + r * 0.24, cy + r * 0.02, (sz * 0.04).max(0.9), Color::from_rgba(62, 54, 42, a));
+            draw_line(cx - r * 0.24, cy + r * 0.24, cx + r * 0.10, cy + r * 0.24, (sz * 0.04).max(0.9), Color::from_rgba(62, 54, 42, a));
+        }
+        9 => {
+            // Нефтяная вышка
+            draw_line(cx - r * 0.34, cy + r * 0.46, cx, cy - r * 0.48, (sz * 0.06).max(1.2), gld);
+            draw_line(cx + r * 0.34, cy + r * 0.46, cx, cy - r * 0.48, (sz * 0.06).max(1.2), gld);
+            draw_line(cx - r * 0.22, cy + r * 0.10, cx + r * 0.22, cy + r * 0.10, (sz * 0.05).max(1.0), gld);
+            draw_circle(cx, cy - r * 0.50, r * 0.14, Color::from_rgba(32, 32, 36, a));
+        }
+        10 => {
+            // Колба науки
+            draw_rectangle(cx - r * 0.14, cy - r * 0.48, r * 0.28, r * 0.32, wht);
+            draw_triangle(vec2(cx - r * 0.48, cy + r * 0.46), vec2(cx + r * 0.48, cy + r * 0.46), vec2(cx, cy - r * 0.18), Color::from_rgba(116, 238, 192, a));
+        }
+        11 => {
+            // Паровоз / ж/д
+            draw_rectangle(cx - r * 0.46, cy - r * 0.08, r * 0.92, r * 0.38, wht);
+            draw_rectangle(cx - r * 0.42, cy - r * 0.36, r * 0.34, r * 0.30, gld);
+            draw_rectangle(cx + r * 0.16, cy - r * 0.42, r * 0.18, r * 0.36, gld);
+            draw_circle(cx - r * 0.28, cy + r * 0.34, r * 0.14, gld);
+            draw_circle(cx + r * 0.24, cy + r * 0.34, r * 0.14, gld);
+        }
+        12 => {
+            // Танк / бронемашина
+            draw_rectangle(cx - r * 0.50, cy + r * 0.06, r * 1.00, r * 0.32, grn);
+            draw_rectangle(cx - r * 0.26, cy - r * 0.22, r * 0.52, r * 0.30, grn);
+            draw_line(cx + r * 0.22, cy - r * 0.08, cx + r * 0.58, cy - r * 0.08, (sz * 0.07).max(1.4), wht);
+        }
+        13 => {
+            // Крепость / форт
+            draw_rectangle(cx - r * 0.46, cy - r * 0.06, r * 0.92, r * 0.52, wht);
+            for mi in [-0.46f32, -0.10, 0.26] {
+                draw_rectangle(cx + mi * r, cy - r * 0.34, r * 0.20, r * 0.30, wht);
+            }
+        }
+        14 => {
+            // Броненосец / дредноут
+            draw_triangle(vec2(cx - r * 0.62, cy + r * 0.10), vec2(cx + r * 0.62, cy + r * 0.10), vec2(cx + r * 0.42, cy + r * 0.36), cyn);
+            draw_rectangle(cx - r * 0.42, cy + r * 0.10, r * 0.84, r * 0.26, cyn);
+            draw_rectangle(cx - r * 0.20, cy - r * 0.24, r * 0.40, r * 0.34, wht);
+            draw_rectangle(cx - r * 0.07, cy - r * 0.48, r * 0.14, r * 0.24, cyn);
+        }
+        15 => {
+            // Подлодка
+            draw_circle(cx - r * 0.32, cy + r * 0.14, r * 0.20, cyn);
+            draw_circle(cx + r * 0.32, cy + r * 0.14, r * 0.20, cyn);
+            draw_rectangle(cx - r * 0.32, cy - r * 0.06, r * 0.64, r * 0.40, cyn);
+            draw_rectangle(cx - r * 0.10, cy - r * 0.36, r * 0.20, r * 0.32, wht);
+        }
+        16 => {
+            // Биплан / самолёт
+            draw_rectangle(cx - r * 0.58, cy - r * 0.12, r * 1.16, r * 0.16, blu);
+            draw_rectangle(cx - r * 0.28, cy + r * 0.26, r * 0.56, r * 0.10, blu);
+            draw_triangle(vec2(cx - r * 0.10, cy + r * 0.32), vec2(cx + r * 0.10, cy + r * 0.32), vec2(cx, cy - r * 0.46), wht);
+        }
+        17 => {
+            // Дирижабль
+            draw_circle(cx - r * 0.26, cy - r * 0.04, r * 0.26, wht);
+            draw_circle(cx + r * 0.26, cy - r * 0.04, r * 0.26, wht);
+            draw_rectangle(cx - r * 0.26, cy - r * 0.30, r * 0.52, r * 0.52, wht);
+            draw_rectangle(cx - r * 0.14, cy + r * 0.26, r * 0.28, r * 0.14, gld);
         }
         _ => {
-            // Авиация: биплан
-            let s = Color::from_rgba(164, 212, 250, a);
-            draw_rectangle(cx - r * 0.68, cy - r * 0.16, r * 1.36, r * 0.16, s);
-            draw_rectangle(cx - r * 0.52, cy + r * 0.08, r * 1.04, r * 0.12, s);
-            draw_rectangle(cx - r * 0.12, cy - r * 0.36, r * 0.24, r * 0.72, WHITE);
-            draw_circle(cx, cy - r * 0.42, r * 0.10, GOLD);
+            // Союз / дипломатия (два золотых кольца)
+            draw_circle_lines(cx - r * 0.18, cy, r * 0.28, (sz * 0.06).max(1.2), gld);
+            draw_circle_lines(cx + r * 0.18, cy, r * 0.28, (sz * 0.06).max(1.2), wht);
         }
     }
 }
@@ -1418,7 +1545,9 @@ fn f_hit(tap: Option<Vec2>, x: f32, y: f32, w: f32, h: f32) -> bool {
     tap.map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).unwrap_or(false)
 }
 
-/// Полноценный 2D-холст национальных фокусов HoI4 (8 веток, перетаскивание мышью/пальцем, линии связей)
+/// Древо национальных фокусов в точном визуальном стиле Hearts of Iron 4:
+/// круглые/щитовые лавровые медальоны над компактными бронзовыми плашками,
+/// разные иконки у каждого фокуса, взаимоисключаемость ◄!► и карточка лора при клике!
 pub fn draw_focus_panel(
     cid: usize,
     country: &Country,
@@ -1438,60 +1567,60 @@ pub fn draw_focus_panel(
     let dw = (sw - 16.0 * s).max(320.0 * s);
     let dh = (sh - 74.0 * s).max(240.0 * s);
 
-    draw_rectangle(dx + 3.0 * s, dy + 4.0 * s, dw, dh, Color::from_rgba(0, 0, 0, 145));
-    draw_rectangle(dx, dy, dw, dh, Color::from_rgba(12, 16, 21, 252));
+    draw_rectangle(dx + 3.0 * s, dy + 4.0 * s, dw, dh, Color::from_rgba(0, 0, 0, 155));
+    draw_rectangle(dx, dy, dw, dh, Color::from_rgba(14, 15, 13, 252));
     draw_rectangle_lines(dx, dy, dw, dh, 1.8 * s, Color::from_rgba(168, 140, 78, 245));
 
     // Заголовок
-    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(24, 30, 36, 252));
-    draw_line(dx, dy + 28.0 * s, dx + dw, dy + 28.0 * s, 1.2 * s, Color::from_rgba(140, 118, 70, 235));
+    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(26, 26, 22, 252));
+    draw_line(dx, dy + 28.0 * s, dx + dw, dy + 28.0 * s, 1.2 * s, Color::from_rgba(148, 122, 70, 235));
     let total_done = country.focus_done.count_ones();
     f_txt(
-        &format!("НАЦ. ФОКУСЫ · {} ({}/{}) · тяните карту ↔↕", country.name, total_done, FOCUS_COUNT),
+        &format!("НАЦ. ФОКУСЫ · {} ({}/{}) · клик по медальону раскрывает лор", country.name, total_done, FOCUS_COUNT),
         dx + 12.0 * s,
         dy + 19.5 * s,
-        11.8 * s,
+        11.2 * s,
         GOLD,
         font,
     );
 
     let cx_btn = dx + dw - 30.0 * s;
-    draw_rectangle(cx_btn, dy + 4.0 * s, 24.0 * s, 20.0 * s, Color::from_rgba(44, 34, 34, 245));
-    draw_rectangle_lines(cx_btn, dy + 4.0 * s, 24.0 * s, 20.0 * s, 1.0 * s, Color::from_rgba(168, 108, 92, 230));
+    draw_rectangle(cx_btn, dy + 4.0 * s, 24.0 * s, 20.0 * s, Color::from_rgba(48, 34, 34, 245));
+    draw_rectangle_lines(cx_btn, dy + 4.0 * s, 24.0 * s, 20.0 * s, 1.0 * s, Color::from_rgba(178, 108, 92, 230));
     f_txt_c("X", cx_btn + 12.0 * s, dy + 18.0 * s, 11.5 * s, WHITE, font);
     if f_hit(tap, cx_btn, dy + 4.0 * s, 24.0 * s, 20.0 * s) {
         return FocusUiAction::Close;
     }
 
-    // Геометрия 2D-холста
+    // Геометрия 2D-холста HoI4 (больше воздуха между узлами!)
     let view_x = dx + 4.0 * s;
     let view_y = dy + 30.0 * s;
     let view_w = dw - 8.0 * s;
-    let insp_h = 68.0 * s;
+    let insp_h = 84.0 * s;
     let view_h = dh - 36.0 * s - insp_h;
 
-    let card_w = 132.0 * s;
-    let card_h = 48.0 * s;
-    let col_step = 148.0 * s;
-    let row_step = 68.0 * s;
-    let pad_x = 16.0 * s;
-    let pad_y = 32.0 * s;
+    let node_w = 128.0 * s;
+    let med_sz = 44.0 * s;
+    let pill_h = 24.0 * s;
+    let col_step = 152.0 * s;
+    let row_step = 94.0 * s;
+    let pad_x = 18.0 * s;
+    let pad_y = 38.0 * s;
 
     let content_w = pad_x * 2.0 + FOCUS_COLS as f32 * col_step;
-    let content_h = pad_y + 15.0 * row_step + 24.0 * s;
+    let content_h = pad_y + 15.0 * row_step + 40.0 * s;
     let max_sx = (content_w - view_w).max(0.0);
     let max_sy = (content_h - view_h).max(0.0);
 
-    // Свободное перетаскивание мышью/пальцем + колёсико мыши
     let mp = Vec2::from(mouse_position());
     let in_view = mp.x >= view_x && mp.x <= view_x + view_w && mp.y >= view_y && mp.y <= view_y + view_h;
     if in_view {
         let wheel = mouse_wheel();
         if wheel.1.abs() > 0.01 {
-            scroll.y = (scroll.y - wheel.1 * 34.0 * s).clamp(0.0, max_sy);
+            scroll.y = (scroll.y - wheel.1 * 38.0 * s).clamp(0.0, max_sy);
         }
         if wheel.0.abs() > 0.01 {
-            scroll.x = (scroll.x - wheel.0 * 34.0 * s).clamp(0.0, max_sx);
+            scroll.x = (scroll.x - wheel.0 * 38.0 * s).clamp(0.0, max_sx);
         }
         if is_mouse_button_down(MouseButton::Left) {
             let md = mouse_delta_position();
@@ -1506,7 +1635,6 @@ pub fn draw_focus_panel(
     scroll.x = scroll.x.clamp(0.0, max_sx);
     scroll.y = scroll.y.clamp(0.0, max_sy);
 
-    // Scissor-обрезка (top-left Y в macroquad 0.4)
     let dpi = screen_dpi_scale().max(1.0);
     {
         let mut gl = unsafe { get_internal_gl() };
@@ -1519,40 +1647,53 @@ pub fn draw_focus_panel(
         )));
     }
 
-    // 1. Заголовки 8 колонок (привязаны к X, зафиксированы по Y вверху холста)
+    // 1. Заголовки 8 веток
     let hdr_h = 22.0 * s;
     for c in 0..FOCUS_COLS as u8 {
         let hx = view_x + pad_x + c as f32 * col_step - scroll.x;
         let col_c = focus_col_color(c);
-        draw_rectangle(hx, view_y + 3.0 * s, card_w, hdr_h, Color::from_rgba(20, 26, 34, 245));
-        draw_rectangle(hx, view_y + 3.0 * s, card_w, 2.2 * s, col_c);
-        draw_rectangle_lines(hx, view_y + 3.0 * s, card_w, hdr_h, 1.0 * s, Color::from_rgba(74, 82, 92, 220));
+        draw_rectangle(hx, view_y + 3.0 * s, node_w, hdr_h, Color::from_rgba(24, 24, 20, 248));
+        draw_rectangle(hx, view_y + 3.0 * s, node_w, 2.2 * s, col_c);
+        draw_rectangle_lines(hx, view_y + 3.0 * s, node_w, hdr_h, 1.0 * s, Color::from_rgba(88, 82, 64, 220));
         let b_tot = list.iter().filter(|f| f.col == c).count();
         let b_done = list.iter().filter(|f| f.col == c && (country.focus_done & (1u128 << f.idx)) != 0).count();
-        f_txt_c(&format!("{} {}/{}", focus_col_name(c), b_done, b_tot), hx + card_w * 0.5, view_y + 18.0 * s, 9.2 * s, col_c, font);
+        f_txt_c(&format!("{} {}/{}", focus_col_name(c), b_done, b_tot), hx + node_w * 0.5, view_y + 18.0 * s, 9.2 * s, col_c, font);
     }
 
-    // 2. Ортогональные линии связей (HoI4)
+    // 2. Линии связей (строгие стальные/зелёные линии как в HoI4!)
     for f in list.iter() {
         let Some(p) = f.prereq else { continue; };
         let pf = &list[p];
-        let x1 = view_x + pad_x + pf.col as f32 * col_step + card_w * 0.5 - scroll.x;
-        let y1 = view_y + pad_y + pf.row as f32 * row_step + card_h - scroll.y;
-        let x2 = view_x + pad_x + f.col as f32 * col_step + card_w * 0.5 - scroll.x;
-        let y2 = view_y + pad_y + f.row as f32 * row_step - scroll.y;
+        let x1 = view_x + pad_x + pf.col as f32 * col_step + node_w * 0.5 - scroll.x;
+        let y1 = view_y + pad_y + pf.row as f32 * row_step + med_sz + pill_h - 4.0 * s - scroll.y;
+        let x2 = view_x + pad_x + f.col as f32 * col_step + node_w * 0.5 - scroll.x;
+        let y2 = view_y + pad_y + f.row as f32 * row_step + 4.0 * s - scroll.y;
         let p_done = (country.focus_done & (1u128 << p)) != 0;
-        let lcol = if p_done { Color::from_rgba(116, 214, 128, 220) } else { Color::from_rgba(88, 96, 108, 175) };
+        let lcol = if p_done { Color::from_rgba(116, 222, 132, 230) } else { Color::from_rgba(112, 128, 146, 175) };
         let mid_y = (y1 + y2) * 0.5;
-        draw_line(x1, y1, x1, mid_y, 1.6 * s, lcol);
-        draw_line(x1, mid_y, x2, mid_y, 1.6 * s, lcol);
-        draw_line(x2, mid_y, x2, y2, 1.6 * s, lcol);
+        draw_line(x1, y1, x1, mid_y, 2.0 * s, lcol);
+        draw_line(x1, mid_y, x2, mid_y, 2.0 * s, lcol);
+        draw_line(x2, mid_y, x2, y2, 2.0 * s, lcol);
     }
 
-    // 3. Карточки фокусов
+    // Индикаторы взаимоисключаемости ◄!► между головами идеологических путей
+    for c in 0..3u8 {
+        let ax = view_x + pad_x + c as f32 * col_step + node_w - scroll.x;
+        let bx = view_x + pad_x + (c + 1) as f32 * col_step - scroll.x;
+        let my = view_y + pad_y + med_sz * 0.55 - scroll.y;
+        let mx = (ax + bx) * 0.5;
+        draw_line(ax, my, bx, my, 1.4 * s, Color::from_rgba(156, 84, 72, 200));
+        draw_circle(mx, my, 6.5 * s, Color::from_rgba(32, 20, 20, 245));
+        draw_circle_lines(mx, my, 6.5 * s, 1.0 * s, Color::from_rgba(228, 92, 78, 235));
+        f_txt_c("!", mx, my + 3.4 * s, 8.2 * s, Color::from_rgba(255, 198, 92, 255), font);
+    }
+
+    // 3. Культовые узлы HoI4: крупный лавровый медальон НАД компактной плашкой названия (БЕЗ перегруза текста!)
     for f in list.iter() {
         let x = view_x + pad_x + f.col as f32 * col_step - scroll.x;
         let y = view_y + pad_y + f.row as f32 * row_step - scroll.y;
-        if x + card_w < view_x || x > view_x + view_w || y + card_h < view_y + hdr_h || y > view_y + view_h {
+        let total_h = med_sz + pill_h;
+        if x + node_w < view_x || x > view_x + view_w || y + total_h < view_y + hdr_h || y > view_y + view_h {
             continue;
         }
         let done = (country.focus_done & (1u128 << f.idx)) != 0;
@@ -1561,49 +1702,35 @@ pub fn draw_focus_panel(
         let excl_locked = focus_locked_by_excl(list, country.focus_done, country.active_focus, f);
         let can_start = !done && !running && !excl_locked && country.active_focus.is_none() && pre_ok;
         let is_sel = *selected_focus == Some(f.idx);
-        let acc = focus_col_color(f.col);
 
-        let (bg, brd) = if done {
-            (Color::from_rgba(28, 48, 34, 248), Color::from_rgba(104, 206, 118, 240))
+        // Лавровый медальон по центру над плашкой
+        let mcx = x + node_w * 0.5;
+        let mcy = y + med_sz * 0.50;
+        draw_focus_medallion(f.col, f.row, f.title, mcx, mcy, med_sz, excl_locked, done, running);
+
+        // Компактная бронзовая плашка названия под медальоном (как в HoI4!)
+        let py = y + med_sz - 6.0 * s;
+        let (pbg, pbrd, tcol) = if done {
+            (Color::from_rgba(34, 58, 36, 250), Color::from_rgba(116, 224, 130, 245), WHITE)
         } else if running {
-            (Color::from_rgba(26, 46, 58, 250), GOLD)
+            (Color::from_rgba(30, 48, 62, 252), GOLD, GOLD)
         } else if excl_locked {
-            (Color::from_rgba(26, 18, 20, 230), Color::from_rgba(110, 56, 56, 195))
+            (Color::from_rgba(34, 22, 22, 238), Color::from_rgba(130, 68, 68, 210), Color::from_rgba(164, 128, 128, 210))
         } else if can_start {
-            (Color::from_rgba(30, 36, 46, 248), acc)
+            (Color::from_rgba(40, 36, 28, 250), Color::from_rgba(218, 186, 108, 240), WHITE)
         } else {
-            (Color::from_rgba(20, 23, 28, 235), Color::from_rgba(58, 64, 72, 205))
+            (Color::from_rgba(26, 24, 22, 242), Color::from_rgba(84, 78, 68, 215), LIGHTGRAY)
         };
-        draw_rectangle(x, y, card_w, card_h, bg);
-        draw_rectangle(x, y, card_w, 2.4 * s, if done { Color::from_rgba(104, 206, 118, 255) } else if excl_locked { Color::from_rgba(130, 58, 58, 220) } else { acc });
-        draw_rectangle_lines(x, y, card_w, card_h, if running || is_sel { 2.0 * s } else { 1.0 * s }, if is_sel { WHITE } else { brd });
-
-        // Картинка/эмблема фокуса слева на карточке
-        draw_focus_icon(f.col, f.row, x + 15.0 * s, y + 24.0 * s, 22.0 * s, excl_locked);
-        f_txt(f.title, x + 29.0 * s, y + 15.5 * s, 8.2 * s, if done || running || can_start { WHITE } else { GRAY }, font);
-        f_txt(f.hint, x + 29.0 * s, y + 28.5 * s, 7.2 * s, if pre_ok { Color::from_rgba(182, 212, 230, 240) } else { Color::from_rgba(130, 136, 144, 200) }, font);
+        draw_rectangle(x, py, node_w, pill_h, pbg);
+        draw_rectangle_lines(x, py, node_w, pill_h, if running || is_sel { 2.0 * s } else { 1.1 * s }, if is_sel { WHITE } else { pbrd });
+        f_txt_c(f.title, mcx, py + 15.5 * s, 8.2 * s, tcol, font);
 
         if running {
             let pct = (country.focus_progress / f.days as f32).clamp(0.0, 1.0);
-            let left = (f.days as f32 - country.focus_progress).max(0.0).ceil() as u32;
-            draw_rectangle(x + 6.0 * s, y + 36.0 * s, card_w - 12.0 * s, 8.0 * s, Color::from_rgba(14, 20, 26, 255));
-            draw_rectangle(x + 6.0 * s, y + 36.0 * s, (card_w - 12.0 * s) * pct, 8.0 * s, GOLD);
-            f_txt_c(&format!("{} дн.", left), x + card_w * 0.5, y + 43.0 * s, 7.2 * s, BLACK, font);
-        } else {
-            let st_txt = if done {
-                "ГОТОВО".to_string()
-            } else if excl_locked {
-                "БЛОК (ВЫБОР ПУТИ)".to_string()
-            } else if can_start {
-                format!("ДОСТУПЕН · {}д", f.days)
-            } else {
-                format!("{} дн.", f.days)
-            };
-            let st_col = if done { Color::from_rgba(116, 224, 130, 255) } else if excl_locked { Color::from_rgba(218, 108, 108, 240) } else if can_start { GOLD } else { DARKGRAY };
-            f_txt_c(&st_txt, x + card_w * 0.5, y + 42.5 * s, 7.4 * s, st_col, font);
+            draw_rectangle(x + 2.0 * s, py + pill_h - 3.5 * s, (node_w - 4.0 * s) * pct, 3.0 * s, GOLD);
         }
 
-        if y >= view_y + hdr_h * 0.5 && f_hit(tap, x, y, card_w, card_h) {
+        if y >= view_y + hdr_h * 0.4 && f_hit(tap, x, y, node_w, total_h) {
             *selected_focus = Some(f.idx);
         }
     }
@@ -1614,26 +1741,26 @@ pub fn draw_focus_panel(
         gl.quad_gl.scissor(None);
     }
 
-    // Полосы прокрутки (горизонтальная и вертикальная)
+    // Полосы прокрутки
     if max_sx > 1.0 {
         let sb_y = view_y + view_h - 4.0 * s;
-        draw_rectangle(view_x, sb_y, view_w, 3.5 * s, Color::from_rgba(28, 34, 42, 220));
+        draw_rectangle(view_x, sb_y, view_w, 3.5 * s, Color::from_rgba(28, 28, 24, 220));
         let tw = (view_w * (view_w / content_w)).clamp(28.0 * s, view_w);
         let tx = view_x + (scroll.x / max_sx) * (view_w - tw);
         draw_rectangle(tx, sb_y, tw, 3.5 * s, GOLD);
     }
     if max_sy > 1.0 {
         let sb_x = view_x + view_w - 4.0 * s;
-        draw_rectangle(sb_x, view_y, 3.5 * s, view_h, Color::from_rgba(28, 34, 42, 220));
+        draw_rectangle(sb_x, view_y, 3.5 * s, view_h, Color::from_rgba(28, 28, 24, 220));
         let th = (view_h * (view_h / content_h)).clamp(24.0 * s, view_h);
         let ty = view_y + (scroll.y / max_sy) * (view_h - th);
         draw_rectangle(sb_x, ty, 3.5 * s, th, GOLD);
     }
 
-    // Нижняя панель лора, контекста и запуска выбранного фокуса (HoI4)
+    // ===== РАСКРЫТОЕ ПРИМЕЧАНИЕ ФОКУСА (ЛОР, КОМПРОМИССЫ И КНОПКА НАЧАТЬ) =====
     let iy = view_y + view_h + 4.0 * s;
-    draw_rectangle(dx + 4.0 * s, iy, dw - 8.0 * s, insp_h - 4.0 * s, Color::from_rgba(18, 24, 32, 250));
-    draw_rectangle_lines(dx + 4.0 * s, iy, dw - 8.0 * s, insp_h - 4.0 * s, 1.2 * s, Color::from_rgba(136, 114, 68, 225));
+    draw_rectangle(dx + 4.0 * s, iy, dw - 8.0 * s, insp_h - 4.0 * s, Color::from_rgba(22, 22, 18, 252));
+    draw_rectangle_lines(dx + 4.0 * s, iy, dw - 8.0 * s, insp_h - 4.0 * s, 1.5 * s, Color::from_rgba(168, 140, 78, 240));
     let sel_idx = selected_focus.unwrap_or(0).min(FOCUS_COUNT - 1);
     let sf = &list[sel_idx];
     let s_done = (country.focus_done & (1u128 << sf.idx)) != 0;
@@ -1642,39 +1769,40 @@ pub fn draw_focus_panel(
     let s_pre = sf.prereq.map(|p| (country.focus_done & (1u128 << p)) != 0).unwrap_or(true);
     let s_can = !s_done && !s_run && !s_excl && country.active_focus.is_none() && s_pre;
     let s_col = focus_col_color(sf.col);
-    // Увеличенная иллюстрация фокуса в инспекторе лора
-    draw_focus_icon(sf.col, sf.row, dx + 34.0 * s, iy + 32.0 * s, 46.0 * s, s_excl);
-    f_txt(&format!("{}  [{}]", sf.title, focus_col_name(sf.col)), dx + 64.0 * s, iy + 16.5 * s, 11.4 * s, s_col, font);
+
+    // Большой лавровый медальон слева в карточке лора
+    draw_focus_medallion(sf.col, sf.row, sf.title, dx + 40.0 * s, iy + 40.0 * s, 58.0 * s, s_excl, s_done, s_run);
+    f_txt(&format!("{}  ·  [{} · {} дн.]", sf.title, focus_col_name(sf.col), sf.days), dx + 78.0 * s, iy + 20.0 * s, 12.0 * s, s_col, font);
     let lore = focus_lore_text(sf.col, sf.row, sf.title, country.name);
-    f_txt(&lore, dx + 64.0 * s, iy + 33.5 * s, 9.0 * s, Color::from_rgba(208, 218, 228, 240), font);
+    f_txt(&lore, dx + 78.0 * s, iy + 40.0 * s, 9.4 * s, Color::from_rgba(222, 224, 212, 245), font);
     let rline = if s_excl {
-        "Заблокировано: уже выбран другой идеологический путь!".to_string()
+        "✖ Заблокировано: уже выбран другой идеологический путь!".to_string()
     } else if !s_pre {
-        format!("Эффект: {}  ·  Сначала: {}", sf.hint, sf.prereq.map(|p| list[p].title).unwrap_or("—"))
+        format!("Эффект: {}  ·  Сначала нужен фокус: {}", sf.hint, sf.prereq.map(|p| list[p].title).unwrap_or("—"))
     } else {
         format!("Эффект: {}", sf.hint)
     };
-    f_txt(&rline, dx + 64.0 * s, iy + 50.5 * s, 9.0 * s, if s_excl { Color::from_rgba(232, 112, 108, 255) } else { GOLD }, font);
+    f_txt(&rline, dx + 78.0 * s, iy + 61.0 * s, 9.4 * s, if s_excl { Color::from_rgba(236, 112, 108, 255) } else { GOLD }, font);
 
-    let bbw = 118.0 * s;
-    let bbh = 34.0 * s;
+    let bbw = 122.0 * s;
+    let bbh = 38.0 * s;
     let bbx = dx + dw - bbw - 14.0 * s;
     let bby = iy + (insp_h - 4.0 * s - bbh) * 0.5;
     let (blbl, bbg, bbrd) = if s_done {
-        ("ГОТОВО".to_string(), Color::from_rgba(32, 54, 36, 240), Color::from_rgba(104, 206, 118, 230))
+        ("ГОТОВО ✓".to_string(), Color::from_rgba(32, 58, 36, 242), Color::from_rgba(116, 224, 130, 235))
     } else if s_run {
         let left = (sf.days as f32 - country.focus_progress).max(0.0).ceil() as u32;
-        (format!("ИДЁТ ({}д)", left), Color::from_rgba(36, 56, 70, 246), GOLD)
+        (format!("ИДЁТ ({}д)", left), Color::from_rgba(36, 56, 70, 248), GOLD)
     } else if s_excl {
-        ("ПУТЬ ЗАКРЫТ".to_string(), Color::from_rgba(48, 26, 28, 240), Color::from_rgba(182, 84, 84, 230))
+        ("ПУТЬ ЗАКРЫТ".to_string(), Color::from_rgba(52, 26, 28, 242), Color::from_rgba(192, 84, 84, 230))
     } else if s_can {
-        (format!("НАЧАТЬ ({}д)", sf.days), Color::from_rgba(48, 88, 54, 250), GOLD)
+        (format!("НАЧАТЬ ({}д)", sf.days), Color::from_rgba(52, 96, 56, 252), GOLD)
     } else {
-        ("ЗАКРЫТО".to_string(), Color::from_rgba(32, 36, 42, 235), DARKGRAY)
+        ("ЗАКРЫТО".to_string(), Color::from_rgba(32, 34, 32, 238), DARKGRAY)
     };
     draw_rectangle(bbx, bby, bbw, bbh, bbg);
-    draw_rectangle_lines(bbx, bby, bbw, bbh, 1.4 * s, bbrd);
-    f_txt_c(&blbl, bbx + bbw * 0.5, bby + 21.0 * s, 9.8 * s, if s_can || s_run { WHITE } else { LIGHTGRAY }, font);
+    draw_rectangle_lines(bbx, bby, bbw, bbh, 1.5 * s, bbrd);
+    f_txt_c(&blbl, bbx + bbw * 0.5, bby + 23.0 * s, 10.2 * s, if s_can || s_run { WHITE } else { LIGHTGRAY }, font);
     if s_can && f_hit(tap, bbx, bby, bbw, bbh) {
         act = FocusUiAction::Start(sf.idx);
     }
