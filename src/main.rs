@@ -753,8 +753,7 @@ struct GameState {
     research_scroll: Vec2,
     research_dragging: bool,
     decision_cat: DecisionCategory,
-    focus_branch: u8,
-    focus_scroll: f32,
+    focus_scroll: Vec2,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4599,8 +4598,7 @@ impl GameState {
             research_scroll: Vec2::ZERO,
             research_dragging: false,
             decision_cat: DecisionCategory::Politics,
-            focus_branch: 0,
-            focus_scroll: 0.0,
+            focus_scroll: Vec2::ZERO,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -7422,7 +7420,7 @@ impl GameState {
         let mut px_cur = 74.0 * s;
         let py_top = 3.5 * s;
         let ph_top = 22.5 * s;
-        let right_guard = sw - 268.0 * s;
+        let right_guard = sw - 332.0 * s;
 
         let pills: [(u8, f32, String, Color); 7] = [
             (0, 62.0, format!("{:.0}", pc.pp), WHITE),
@@ -7452,26 +7450,64 @@ impl GameState {
             );
         }
 
-        // Правый блок HoI4: Дата + Пауза/Пуск + 5 полосок скорости
+        // Правый блок HoI4: Мировая напряжённость + Дата + Пауза/Пуск + МЕНЮ + 5 полосок скорости
+        let wt = self.sim.world_tension.clamp(0.0, 100.0);
+        let wt_x = sw - 328.0 * s;
+        let wt_w = 60.0 * s;
+        let wt_col = if wt >= 75.0 {
+            Color::from_rgba(232, 72, 62, 255)
+        } else if wt >= 40.0 {
+            Color::from_rgba(242, 168, 56, 255)
+        } else if wt >= 15.0 {
+            Color::from_rgba(222, 206, 86, 255)
+        } else {
+            Color::from_rgba(116, 198, 128, 255)
+        };
+        draw_rectangle(wt_x, 3.0 * s, wt_w, 55.0 * s, Color::from_rgba(14, 17, 22, 245));
+        draw_rectangle_lines(wt_x, 3.0 * s, wt_w, 55.0 * s, 1.2 * s, wt_col);
+        let gcx = wt_x + wt_w * 0.5;
+        let gcy = 20.5 * s;
+        draw_circle(gcx, gcy, 10.5 * s, Color::from_rgba(26, 48, 72, 240));
+        draw_circle_lines(gcx, gcy, 10.5 * s, 1.3 * s, wt_col);
+        draw_line(gcx - 10.0 * s, gcy, gcx + 10.0 * s, gcy, 0.9 * s, wt_col);
+        draw_line(gcx, gcy - 10.0 * s, gcx, gcy + 10.0 * s, 0.9 * s, wt_col);
+        draw_txt_centered(&format!("{:.0}%", wt), gcx, 45.0 * s, 12.0 * s, wt_col, font);
+        draw_txt_centered("НАПР.", gcx, 54.5 * s, 6.8 * s, LIGHTGRAY, font);
+
         let rx_top = sw - 262.0 * s;
         draw_rectangle(rx_top, 3.0 * s, 257.0 * s, 55.0 * s, Color::from_rgba(14, 17, 22, 245));
         draw_rectangle_lines(rx_top, 3.0 * s, 257.0 * s, 55.0 * s, 1.2 * s, Color::from_rgba(146, 122, 68, 235));
-        let date_str = format!("{:04}-{:02}-{:02}  {:02}:00", self.sim.year, self.sim.month, self.sim.day, self.sim.hour);
-        draw_txt(&date_str, rx_top + 10.0 * s, 21.5 * s, 14.5 * s, GOLD, font);
+        let date_str = format!("{:04}-{:02}-{:02} {:02}:00", self.sim.year, self.sim.month, self.sim.day, self.sim.hour);
+        draw_txt(&date_str, rx_top + 8.0 * s, 21.5 * s, 13.0 * s, GOLD, font);
 
         if self.started {
             if ui_button(
-                rx_top + 178.0 * s,
+                rx_top + 136.0 * s,
                 6.0 * s,
-                74.0 * s,
+                66.0 * s,
                 22.0 * s,
-                if self.paused { "▶ ПУСК" } else { "❚❚ ПАУЗА" },
+                if self.paused { "▶ ПУСК" } else { "❚❚ ПАУЗ" },
                 !self.paused,
                 s,
                 tap,
                 font,
             ) {
                 self.paused = !self.paused;
+                ui_hit = true;
+            }
+            // Кнопка МЕНЮ перенесена в правый верхний угол рядом с временем!
+            let mx = rx_top + 206.0 * s;
+            let mw = 46.0 * s;
+            let m_clicked = tap
+                .map(|p| p.x >= mx && p.x <= mx + mw && p.y >= 6.0 * s && p.y <= 28.0 * s)
+                .unwrap_or(false);
+            draw_rectangle(mx, 6.0 * s, mw, 22.0 * s, Color::from_rgba(40, 44, 38, 248));
+            draw_rectangle_lines(mx, 6.0 * s, mw, 22.0 * s, 1.1 * s, Color::from_rgba(168, 138, 72, 235));
+            draw_txt_centered("МЕНЮ", mx + mw * 0.5, 20.5 * s, 8.8 * s, GOLD, font);
+            if m_clicked {
+                self.menu_modal = MenuModal::PauseMenu;
+                self.modal_return_to_pause = false;
+                self.save_slots = list_save_slots();
                 ui_hit = true;
             }
             for sp in 1..=5u8 {
@@ -7525,7 +7561,25 @@ impl GameState {
                 clicked
             };
 
-            if draw_hoi4_tab(74.0 * s, 76.0 * s, "СТРОЙ.", self.active_tab == 1, 1) {
+            // Кнопка «РЕШЕНИЯ» прямо рядом с иконкой/флагом страны!
+            {
+                let d_x = 74.0 * s;
+                let d_w = 72.0 * s;
+                let d_act = self.active_tab == 8;
+                draw_rectangle(d_x, tb_y, d_w, tb_h, if d_act { Color::from_rgba(68, 56, 32, 250) } else { Color::from_rgba(36, 40, 36, 248) });
+                draw_rectangle(d_x, tb_y, d_w, 2.0 * s, if d_act { GOLD } else { Color::from_rgba(148, 128, 72, 225) });
+                draw_rectangle_lines(d_x, tb_y, d_w, tb_h, if d_act { 1.4 * s } else { 1.0 * s }, if d_act { GOLD } else { Color::from_rgba(128, 118, 86, 240) });
+                draw_txt_centered("РЕШЕНИЯ", d_x + d_w * 0.5, tb_y + 17.5 * s, 9.6 * s, if d_act { GOLD } else { WHITE }, font);
+                if tap.map(|p| p.x >= d_x && p.x <= d_x + d_w && p.y >= tb_y && p.y <= tb_y + tb_h).unwrap_or(false) {
+                    self.active_tab = if self.active_tab == 8 { 0 } else { 8 };
+                    self.build_brush = None;
+                    self.rebase_wing_idx = None;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+            }
+
+            if draw_hoi4_tab(150.0 * s, 72.0 * s, "СТРОЙ.", self.active_tab == 1, 1) {
                 if self.active_tab == 1 && self.sim.peace_conf.is_none() {
                     self.active_tab = 0;
                     self.build_brush = None;
@@ -7543,74 +7597,60 @@ impl GameState {
             } else {
                 "ЗАВОДЫ".to_string()
             };
-            if draw_hoi4_tab(154.0 * s, 88.0 * s, &prod_lbl, self.active_tab == 2, 2) {
+            if draw_hoi4_tab(226.0 * s, 82.0 * s, &prod_lbl, self.active_tab == 2, 2) {
                 self.active_tab = if self.active_tab == 2 { 0 } else { 2 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
             }
-            if draw_hoi4_tab(246.0 * s, 74.0 * s, "АРМИЯ", self.active_tab == 3, 3) {
+            if draw_hoi4_tab(312.0 * s, 72.0 * s, "АРМИЯ", self.active_tab == 3, 3) {
                 self.active_tab = if self.active_tab == 3 { 0 } else { 3 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
             }
-            if draw_hoi4_tab(324.0 * s, 88.0 * s, "ВМФ/ВВС", self.active_tab == 4, 4) {
+            if draw_hoi4_tab(388.0 * s, 84.0 * s, "ВМФ/ВВС", self.active_tab == 4, 4) {
                 self.active_tab = if self.active_tab == 4 { 0 } else { 4 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 ui_hit = true;
             }
-            let res_lbl = if free_res_top > 0 {
+            let res_lbl = if self.sim.tech_alert_count > 0 {
+                format!("НАУКА !{}", self.sim.tech_alert_count)
+            } else if free_res_top > 0 {
                 format!("НАУКА {}", free_res_top)
             } else {
                 "НАУКА".to_string()
             };
-            if draw_hoi4_tab(416.0 * s, 88.0 * s, &res_lbl, self.active_tab == 7, 7) {
+            if draw_hoi4_tab(476.0 * s, 88.0 * s, &res_lbl, self.active_tab == 7, 7) {
                 self.active_tab = if self.active_tab == 7 { 0 } else { 7 };
+                self.sim.tech_alert_count = 0;
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
                 self.editing_tpl = false;
                 ui_hit = true;
             }
-            if free_res_top > 0 {
-                draw_circle(497.0 * s, tb_y + 6.0 * s, 3.6 * s, Color::from_rgba(92, 232, 132, 255));
+            if self.sim.tech_alert_count > 0 || free_res_top > 0 {
+                let pulse_dot = 0.6 + 0.4 * (self.anim_time * 5.0).sin();
+                let dot_col = if self.sim.tech_alert_count > 0 {
+                    Color::from_rgba(255, 208, 72, (190.0 + 65.0 * pulse_dot) as u8)
+                } else {
+                    Color::from_rgba(92, 232, 132, 255)
+                };
+                draw_circle(557.0 * s, tb_y + 6.0 * s, 4.2 * s, dot_col);
             }
-            if 570.0 * s <= right_guard + 6.0 * s {
-                let mx = 508.0 * s;
-                let mw = 62.0 * s;
-                let clicked = tap
-                    .map(|p| p.x >= mx && p.x <= mx + mw && p.y >= tb_y && p.y <= tb_y + tb_h)
-                    .unwrap_or(false);
-                draw_rectangle(mx, tb_y, mw, tb_h, Color::from_rgba(40, 44, 38, 248));
-                draw_rectangle(mx, tb_y, mw, 2.0 * s, Color::from_rgba(168, 138, 72, 235));
-                draw_rectangle_lines(mx, tb_y, mw, tb_h, 1.1 * s, Color::from_rgba(128, 118, 86, 240));
-                for li in 0..3 {
-                    let ly = tb_y + (8.0 + li as f32 * 5.0) * s;
-                    draw_line(mx + 6.0 * s, ly, mx + 14.0 * s, ly, 1.4 * s, GOLD);
-                }
-                draw_txt("МЕНЮ", mx + 18.0 * s, tb_y + 17.5 * s, 10.4 * s, WHITE, font);
-                if clicked {
-                    self.menu_modal = MenuModal::PauseMenu;
-                    self.modal_return_to_pause = false;
-                    self.save_slots = list_save_slots();
-                    ui_hit = true;
-                }
-            }
-            // Вкладка «РЕШЕНИЯ» (active_tab == 8)
-            if 658.0 * s <= right_guard + 6.0 * s {
-                let d_x = 574.0 * s;
-                let d_w = 82.0 * s;
-                let d_act = self.active_tab == 8;
-                draw_rectangle(d_x, tb_y, d_w, tb_h, if d_act { Color::from_rgba(68, 56, 32, 250) } else { Color::from_rgba(36, 40, 36, 248) });
-                draw_rectangle(d_x, tb_y, d_w, 2.0 * s, if d_act { GOLD } else { Color::from_rgba(148, 128, 72, 225) });
-                draw_rectangle_lines(d_x, tb_y, d_w, tb_h, if d_act { 1.4 * s } else { 1.0 * s }, if d_act { GOLD } else { Color::from_rgba(128, 118, 86, 240) });
-                draw_txt_centered("РЕШЕНИЯ", d_x + d_w * 0.5, tb_y + 17.5 * s, 9.8 * s, if d_act { GOLD } else { WHITE }, font);
-                if tap.map(|p| p.x >= d_x && p.x <= d_x + d_w && p.y >= tb_y && p.y <= tb_y + tb_h).unwrap_or(false) {
-                    self.active_tab = if self.active_tab == 8 { 0 } else { 8 };
-                    self.build_brush = None;
-                    self.rebase_wing_idx = None;
-                    self.editing_tpl = false;
+            // Всплывающее оповещение о завершении исследования (кликабельно!)
+            if self.sim.tech_alert_count > 0 && self.active_tab != 7 && !self.sim.tech_alert_title.is_empty() {
+                let ax = 74.0 * s;
+                let ay = top_h + 6.0 * s;
+                let aw = 264.0 * s;
+                let ah = 24.0 * s;
+                draw_rectangle(ax, ay, aw, ah, Color::from_rgba(22, 46, 34, 244));
+                draw_rectangle_lines(ax, ay, aw, ah, 1.4 * s, GOLD);
+                draw_txt(&format!("★ Изучено: {}", short_name(&self.sim.tech_alert_title, 26)), ax + 8.0 * s, ay + 16.0 * s, 9.6 * s, GOLD, font);
+                if tap.map(|p| p.x >= ax && p.x <= ax + aw && p.y >= ay && p.y <= ay + ah).unwrap_or(false) {
+                    self.active_tab = 7;
+                    self.sim.tech_alert_count = 0;
                     ui_hit = true;
                 }
             }
@@ -8059,28 +8099,24 @@ impl GameState {
                 }
             }
 
-            // ===== ВКЛАДКА 9: НАЦИОНАЛЬНЫЕ ФОКУСЫ (5 ВЕТОК · 36 ФОКУСОВ НА ДЕРЖАВУ) =====
+            // ===== ВКЛАДКА 9: НАЦИОНАЛЬНЫЕ ФОКУСЫ (2D-ХОЛСТ HoI4 · 56 ФОКУСОВ НА ДЕРЖАВУ) =====
             if self.active_tab == 9 && self.sim.peace_conf.is_none() {
                 let f_act = draw_focus_panel(
                     self.player,
                     &self.sim.countries[self.player],
-                    self.focus_branch,
                     &mut self.focus_scroll,
                     s,
+                    sw,
+                    sh,
                     tap,
                     font,
                 );
-                if tap.map(|p| p.x >= 10.0 * s && p.x <= 496.0 * s && p.y >= 64.0 * s && p.y <= 426.0 * s).unwrap_or(false) {
+                if tap.map(|p| p.x >= 8.0 * s && p.x <= sw - 8.0 * s && p.y >= 64.0 * s && p.y <= sh - 10.0 * s).unwrap_or(false) {
                     ui_hit = true;
                 }
                 match f_act {
                     FocusUiAction::Close => {
                         self.active_tab = 5;
-                        ui_hit = true;
-                    }
-                    FocusUiAction::SelectBranch(br) => {
-                        self.focus_branch = br;
-                        self.focus_scroll = 0.0;
                         ui_hit = true;
                     }
                     FocusUiAction::Start(fi) => {
@@ -9512,7 +9548,7 @@ impl GameState {
                 let dx = 10.0 * s;
                 let dy = 68.0 * s;
                 let dw = 446.0 * s;
-                let dh = 400.0 * s;
+                let dh = 434.0 * s;
                 draw_hoi4_frame(dx, dy, dw, dh, s);
 
                 let (c_tag, c_name, c_col, c_pp, c_stab, c_ws, c_con, c_eco, c_tr, c_ov, c_aut, c_aut_pts) = {
@@ -9595,8 +9631,8 @@ impl GameState {
                     (c.ideology, c.gov_type, c.party_pop, c.party_names)
                 };
                 let sy0 = dy + 98.0 * s;
-                draw_rectangle(fx0, sy0, fw0, 64.0 * s, Color::from_rgba(22, 27, 23, 242));
-                draw_rectangle_lines(fx0, sy0, fw0, 64.0 * s, 1.0 * s, Color::from_rgba(88, 92, 76, 220));
+                draw_rectangle(fx0, sy0, fw0, 96.0 * s, Color::from_rgba(22, 27, 23, 242));
+                draw_rectangle_lines(fx0, sy0, fw0, 96.0 * s, 1.0 * s, Color::from_rgba(88, 92, 76, 220));
                 draw_txt(&format!("{} · {}", c_gov, c_parties[c_ideo.idx()]), fx0 + 8.0 * s, sy0 + 13.5 * s, 10.2 * s, Color::from_rgba(160, 215, 250, 255), font);
                 // 4-цветная полоса популярности партий (как в HoI4)
                 let bar_x = fx0 + 8.0 * s;
@@ -9616,7 +9652,7 @@ impl GameState {
                     bx_cur += seg_w;
                 }
                 draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 0.8 * s, Color::from_rgba(120, 120, 108, 220));
-                // Короткая легенда 4 партий (2×2)
+                // Короткая легенда 4 партий (2×2) — без перекрытия!
                 for i in 0..4 {
                     let lx = fx0 + 8.0 * s + (i % 2) as f32 * (fw0 * 0.49);
                     let ly = sy0 + 36.5 * s + (i / 2) as f32 * 11.0 * s;
@@ -9624,13 +9660,14 @@ impl GameState {
                     let lbl = format!("{} {:.0}%", short_name(c_parties[i], 13), c_pop[i]);
                     draw_txt(&lbl, lx + 8.5 * s, ly, 8.2 * s, if i == c_ideo.idx() { GOLD } else { LIGHTGRAY }, font);
                 }
+                // Строка альянса/духа/автономии ниже легенды
                 if let Some(ov) = c_ov {
                     let ov_tag = self.sim.countries[ov].tag;
                     draw_txt(
                         &format!("{}: {} ({:.0}) | Дань -{}/-{}", c_aut.label(), ov_tag, c_aut_pts, trib_paid_c, trib_paid_m),
                         fx0 + 8.0 * s,
-                        sy0 + 33.0 * s,
-                        9.8 * s,
+                        sy0 + 63.0 * s,
+                        9.4 * s,
                         Color::from_rgba(245, 205, 115, 255),
                         font,
                     );
@@ -9650,18 +9687,18 @@ impl GameState {
                     } else {
                         format!("Альянс/дух: {}", base_al)
                     };
-                    draw_txt(&short_name(&my_al_str, 40), fx0 + 8.0 * s, sy0 + 33.0 * s, 10.2 * s, Color::from_rgba(245, 205, 115, 255), font);
+                    draw_txt(&short_name(&my_al_str, 40), fx0 + 8.0 * s, sy0 + 63.0 * s, 9.6 * s, Color::from_rgba(245, 205, 115, 255), font);
                 }
-                // 3 мини-капсулы ПВ | Стаб | Поддержка войны + свободное место под Д/Ф
-                draw_hoi4_pill(fx0 + 6.0 * s, sy0 + 39.5 * s, 58.0 * s, 19.5 * s, 0, &format!("{:.0}", c_pp), WHITE, s, font);
-                draw_hoi4_pill(fx0 + 68.0 * s, sy0 + 39.5 * s, 60.0 * s, 19.5 * s, 1, &format!("{:.0}%", c_stab), Color::from_rgba(165, 220, 255, 255), s, font);
-                draw_hoi4_pill(fx0 + 132.0 * s, sy0 + 39.5 * s, 60.0 * s, 19.5 * s, 2, &format!("{:.0}%", c_ws), Color::from_rgba(248, 200, 112, 255), s, font);
-                draw_txt(&format!("Д:{}", my_divs), fx0 + 198.0 * s, sy0 + 53.0 * s, 9.6 * s, Color::from_rgba(208, 220, 198, 240), font);
-                draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 231.0 * s, sy0 + 53.0 * s, 9.4 * s, GOLD, font);
+                // 3 мини-капсулы ПВ | Стаб | Поддержка войны + Д/Ф в отдельном нижнем ряду!
+                draw_hoi4_pill(fx0 + 6.0 * s, sy0 + 70.5 * s, 58.0 * s, 19.5 * s, 0, &format!("{:.0}", c_pp), WHITE, s, font);
+                draw_hoi4_pill(fx0 + 68.0 * s, sy0 + 70.5 * s, 60.0 * s, 19.5 * s, 1, &format!("{:.0}%", c_stab), Color::from_rgba(165, 220, 255, 255), s, font);
+                draw_hoi4_pill(fx0 + 132.0 * s, sy0 + 70.5 * s, 60.0 * s, 19.5 * s, 2, &format!("{:.0}%", c_ws), Color::from_rgba(248, 200, 112, 255), s, font);
+                draw_txt(&format!("Д:{}", my_divs), fx0 + 198.0 * s, sy0 + 84.0 * s, 9.6 * s, Color::from_rgba(208, 220, 198, 240), font);
+                draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 231.0 * s, sy0 + 84.0 * s, 9.4 * s, GOLD, font);
 
                 // Кнопка оккупированных территорий
                 let occ_lbl = format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt);
-                if ui_button(dx + 10.0 * s, dy + 168.0 * s, dw - 20.0 * s, 24.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
+                if ui_button(dx + 10.0 * s, dy + 200.0 * s, dw - 20.0 * s, 24.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
                     self.active_tab = 3;
                     self.army_subtab = 1;
                     self.editing_tpl = false;
@@ -9669,9 +9706,9 @@ impl GameState {
                 }
 
                 // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО: КОМПАКТНАЯ ИКОНОЧНАЯ СЕТКА (50 ПВ) =====
-                draw_line(dx + 10.0 * s, dy + 198.0 * s, dx + dw - 10.0 * s, dy + 198.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
-                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО", dx + 10.0 * s, dy + 213.0 * s, 11.4 * s, GOLD, font);
-                draw_txt("50 ПВ", dx + dw - 48.0 * s, dy + 213.0 * s, 10.2 * s, Color::from_rgba(220, 214, 188, 220), font);
+                draw_line(dx + 10.0 * s, dy + 230.0 * s, dx + dw - 10.0 * s, dy + 230.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
+                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО", dx + 10.0 * s, dy + 245.0 * s, 11.4 * s, GOLD, font);
+                draw_txt("50 ПВ", dx + dw - 48.0 * s, dy + 245.0 * s, 10.2 * s, Color::from_rgba(220, 214, 188, 220), font);
 
                 let icon_w = 54.0 * s;
                 let icon_h = 46.0 * s;
@@ -9680,7 +9717,7 @@ impl GameState {
 
                 // --- 1. Призыв ---
                 let monthly_mp = self.sim.daily_manpower_gain(self.player) * 30.0;
-                let r1_y = dy + 221.0 * s;
+                let r1_y = dy + 253.0 * s;
                 draw_rectangle(dx + 10.0 * s, r1_y, 170.0 * s, icon_h, Color::from_rgba(22, 27, 23, 238));
                 draw_rectangle_lines(dx + 10.0 * s, r1_y, 170.0 * s, icon_h, 1.0 * s, Color::from_rgba(78, 92, 74, 215));
                 draw_txt("ПРИЗЫВ", dx + 17.0 * s, r1_y + 15.0 * s, 10.8 * s, Color::from_rgba(182, 228, 192, 255), font);
