@@ -8459,7 +8459,7 @@ impl GameState {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
                 let dw = 420.0 * s;
-                let dh = 364.0 * s;
+                let dh = 432.0 * s;
                 draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 245));
                 draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
 
@@ -8504,62 +8504,62 @@ impl GameState {
 
                 let mut adj_cmd: Option<(u8, i32)> = None;
                 for (idx, (line_id, name, assigned, eff, daily, stock)) in rows.iter().enumerate() {
-                    let ry = dy + 48.0 * s + idx as f32 * 76.0 * s;
-                    draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 70.0 * s, Color::from_rgba(26, 32, 42, 240));
-                    draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 70.0 * s, 1.0 * s, Color::from_rgba(74, 84, 100, 255));
+                    let ry = dy + 48.0 * s + idx as f32 * 62.0 * s;
+                    draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 57.0 * s, Color::from_rgba(26, 32, 42, 240));
+                    draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 57.0 * s, 1.0 * s, Color::from_rgba(74, 84, 100, 255));
 
-                    draw_rectangle(dx + 14.0 * s, ry + 5.0 * s, 28.0 * s, 28.0 * s, Color::from_rgba(18, 22, 28, 255));
-                    draw_equip_icon(*line_id, dx + 28.0 * s, ry + 19.0 * s, 22.0 * s);
+                    draw_rectangle(dx + 14.0 * s, ry + 5.0 * s, 26.0 * s, 26.0 * s, Color::from_rgba(18, 22, 28, 255));
+                    draw_equip_icon(*line_id, dx + 27.0 * s, ry + 18.0 * s, 20.0 * s);
 
-                    draw_txt(name, dx + 48.0 * s, ry + 16.0 * s, 13.0 * s, WHITE, font);
+                    draw_txt(name, dx + 46.0 * s, ry + 15.0 * s, 12.2 * s, WHITE, font);
                     draw_txt(
                         &format!("+{:.1}/д  |  Склад: {:.0}", daily, stock),
-                        dx + 252.0 * s,
-                        ry + 16.0 * s,
-                        11.8 * s,
+                        dx + 250.0 * s,
+                        ry + 15.0 * s,
+                        11.0 * s,
                         if *stock >= 20.0 { Color::from_rgba(140, 240, 150, 255) } else { ORANGE },
                         font,
                     );
 
-                    draw_txt(&format!("Эфф: {:.0}%", eff * 100.0), dx + 48.0 * s, ry + 32.0 * s, 11.0 * s, LIGHTGRAY, font);
-                    draw_rectangle(dx + 112.0 * s, ry + 24.0 * s, 140.0 * s, 9.0 * s, Color::from_rgba(38, 44, 54, 255));
+                    draw_txt(&format!("Эфф: {:.0}%", eff * 100.0), dx + 46.0 * s, ry + 29.0 * s, 10.4 * s, LIGHTGRAY, font);
+                    draw_rectangle(dx + 110.0 * s, ry + 22.0 * s, 136.0 * s, 8.0 * s, Color::from_rgba(38, 44, 54, 255));
                     let eff_col = if *eff >= 0.75 {
                         Color::from_rgba(85, 205, 105, 255)
                     } else {
                         Color::from_rgba(215, 175, 55, 255)
                     };
-                    draw_rectangle(dx + 112.0 * s, ry + 24.0 * s, 140.0 * s * eff.clamp(0.0, 1.0), 9.0 * s, eff_col);
+                    draw_rectangle(dx + 110.0 * s, ry + 22.0 * s, 136.0 * s * eff.clamp(0.0, 1.0), 8.0 * s, eff_col);
 
                     let shown_slots = (*assigned).min(15);
                     for slot in 0..15u32 {
                         let sx = dx + 14.0 * s + slot as f32 * 13.5 * s;
-                        let sy = ry + 41.0 * s;
+                        let sy = ry + 36.0 * s;
                         let col = if slot < shown_slots {
                             Color::from_rgba(84, 198, 96, 255)
                         } else {
                             Color::from_rgba(45, 52, 64, 255)
                         };
-                        draw_rectangle(sx, sy, 11.0 * s, 16.0 * s, col);
+                        draw_rectangle(sx, sy, 11.0 * s, 14.0 * s, col);
                     }
                     if *assigned > 15 {
-                        draw_txt(&format!("+{}", assigned - 15), dx + 220.0 * s, ry + 54.0 * s, 11.8 * s, GOLD, font);
+                        draw_txt(&format!("+{}", assigned - 15), dx + 220.0 * s, ry + 48.0 * s, 11.0 * s, GOLD, font);
                     } else {
-                        draw_txt(&format!("{} зав.", assigned), dx + 220.0 * s, ry + 54.0 * s, 11.5 * s, GOLD, font);
+                        draw_txt(&format!("{} зав.", assigned), dx + 220.0 * s, ry + 48.0 * s, 10.8 * s, GOLD, font);
                     }
 
-                    if ui_button(dx + 272.0 * s, ry + 37.0 * s, 30.0 * s, 25.0 * s, "-5", false, s, tap, font) {
+                    if ui_button(dx + 272.0 * s, ry + 30.0 * s, 30.0 * s, 22.0 * s, "-5", false, s, tap, font) {
                         adj_cmd = Some((*line_id, -5));
                         ui_hit = true;
                     }
-                    if ui_button(dx + 305.0 * s, ry + 37.0 * s, 30.0 * s, 25.0 * s, " -", false, s, tap, font) {
+                    if ui_button(dx + 305.0 * s, ry + 30.0 * s, 30.0 * s, 22.0 * s, " -", false, s, tap, font) {
                         adj_cmd = Some((*line_id, -1));
                         ui_hit = true;
                     }
-                    if ui_button(dx + 338.0 * s, ry + 37.0 * s, 30.0 * s, 25.0 * s, " +", false, s, tap, font) {
+                    if ui_button(dx + 338.0 * s, ry + 30.0 * s, 30.0 * s, 22.0 * s, " +", false, s, tap, font) {
                         adj_cmd = Some((*line_id, 1));
                         ui_hit = true;
                     }
-                    if ui_button(dx + 371.0 * s, ry + 37.0 * s, 32.0 * s, 25.0 * s, "+5", false, s, tap, font) {
+                    if ui_button(dx + 371.0 * s, ry + 30.0 * s, 32.0 * s, 22.0 * s, "+5", false, s, tap, font) {
                         adj_cmd = Some((*line_id, 5));
                         ui_hit = true;
                     }
@@ -8567,6 +8567,93 @@ impl GameState {
                 if let Some((lid, dlt)) = adj_cmd {
                     self.sim.adjust_prod_line(self.player, lid, dlt);
                 }
+
+                // ===== ВЕРФИ: СТРОИТЕЛЬСТВО КОРАБЛЕЙ И КОНВОЕВ (КАК В HoI4) =====
+                let ny = dy + 300.0 * s;
+                draw_rectangle(dx + 8.0 * s, ny, dw - 16.0 * s, 122.0 * s, Color::from_rgba(20, 28, 38, 244));
+                draw_rectangle_lines(dx + 8.0 * s, ny, dw - 16.0 * s, 122.0 * s, 1.2 * s, Color::from_rgba(64, 152, 178, 235));
+                let my_conv = self.sim.countries[self.player].convoys;
+                let conv_on = self.sim.countries[self.player].convoy_prod_on;
+                draw_txt(
+                    &format!("ВЕРФИ: {}  |  КОНВОИ: {}", docks_f, my_conv),
+                    dx + 16.0 * s,
+                    ny + 18.0 * s,
+                    11.8 * s,
+                    Color::from_rgba(110, 226, 236, 255),
+                    font,
+                );
+                let conv_lbl = if conv_on { "КОНВ: ВКЛ" } else { "КОНВ: ВЫКЛ" };
+                if ui_button(dx + dw - 102.0 * s, ny + 4.0 * s, 86.0 * s, 20.0 * s, conv_lbl, conv_on, s, tap, font) {
+                    self.sim.toggle_convoy_prod(self.player);
+                    ui_hit = true;
+                }
+
+                let st_len = self.sim.countries[self.player].ship_templates.len();
+                let show_ships = st_len.min(3);
+                let btn_w = (dw - 32.0 * s - (show_ships.saturating_sub(1) as f32 * 4.0 * s)) / show_ships.max(1) as f32;
+                for si in 0..show_ships {
+                    let (sname, scost) = {
+                        let st = &self.sim.countries[self.player].ship_templates[si];
+                        (short_name(&st.name, 10), st.cost)
+                    };
+                    let bx = dx + 14.0 * s + si as f32 * (btn_w + 4.0 * s);
+                    if ui_button(bx, ny + 30.0 * s, btn_w, 26.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
+                        self.sim.queue_ship_template(self.player, si);
+                        ui_hit = true;
+                    }
+                }
+
+                let first_ship_info = self.sim.countries[self.player]
+                    .naval_queue
+                    .first()
+                    .map(|sh_ord| {
+                        let nm = self.sim.countries[self.player]
+                            .ship_templates
+                            .get(sh_ord.template_idx)
+                            .map(|t| t.name.clone())
+                            .unwrap_or_else(|| sh_ord.kind.label().to_string());
+                        (nm, sh_ord.count, sh_ord.progress, sh_ord.cost)
+                    });
+                if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
+                    let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
+                    draw_txt(
+                        &format!("Строится: {} x{} ({:.0}%)", short_name(&sh_lbl, 22), sh_cnt, pct),
+                        dx + 16.0 * s,
+                        ny + 78.0 * s,
+                        11.2 * s,
+                        WHITE,
+                        font,
+                    );
+                    draw_rectangle(dx + 16.0 * s, ny + 86.0 * s, dw - 68.0 * s, 10.0 * s, Color::from_rgba(32, 42, 52, 255));
+                    draw_rectangle(dx + 16.0 * s, ny + 86.0 * s, (dw - 68.0 * s) * (pct / 100.0), 10.0 * s, Color::from_rgba(46, 214, 198, 255));
+                    if ui_button(dx + dw - 44.0 * s, ny + 74.0 * s, 28.0 * s, 24.0 * s, "X", false, s, tap, font) {
+                        self.sim.cancel_ship(self.player, 0);
+                        ui_hit = true;
+                    }
+                } else {
+                    draw_txt(
+                        "Очередь верфей пуста — выберите проект выше.",
+                        dx + 16.0 * s,
+                        ny + 84.0 * s,
+                        10.6 * s,
+                        GRAY,
+                        font,
+                    );
+                }
+                draw_txt(
+                    if conv_on && docks_f > 0 {
+                        "Верфи строят конвои автоматически каждый день."
+                    } else if docks_f == 0 {
+                        "Постройте военную верфь в прибрежной провинции."
+                    } else {
+                        "Производство конвоев приостановлено."
+                    },
+                    dx + 16.0 * s,
+                    ny + 112.0 * s,
+                    9.4 * s,
+                    LIGHTGRAY,
+                    font,
+                );
             }
             // ===== ВКЛАДКА 3: АРМИЯ И КОНСТРУКТОР ШАБЛОНОВ HoI4 (КАСКИ, ПОЛКИ, ШИРИНА ФРОНТА) =====
             else if self.active_tab == 3 && self.sim.peace_conf.is_none() {
@@ -9155,20 +9242,13 @@ impl GameState {
 
                 if self.nav_air_mode == 0 {
                     // ----- РЕЖИМ 0: ОБЗОР ФЛОТА И АВИАЦИИ -----
-                    draw_txt("ВЕРФИ: ЗАЛОЖИТЬ КОРАБЛЬ ПО ПРОЕКТУ", dx + 10.0 * s, dy + 68.0 * s, 11.8 * s, GOLD, font);
-                    let st_len = self.sim.countries[self.player].ship_templates.len();
-                    let show_ships = st_len.min(3);
-                    let btn_w = (dw - 24.0 * s) / show_ships.max(1) as f32;
-                    for si in 0..show_ships {
-                        let (sname, scost) = {
-                            let st = &self.sim.countries[self.player].ship_templates[si];
-                            (short_name(&st.name, 11), st.cost)
-                        };
-                        let bx = dx + 8.0 * s + si as f32 * (btn_w + 4.0 * s);
-                        if ui_button(bx, dy + 74.0 * s, btn_w, 26.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
-                            self.sim.queue_ship_template(self.player, si);
-                            ui_hit = true;
-                        }
+                    draw_rectangle(dx + 8.0 * s, dy + 64.0 * s, dw - 16.0 * s, 36.0 * s, Color::from_rgba(22, 32, 42, 240));
+                    draw_rectangle_lines(dx + 8.0 * s, dy + 64.0 * s, dw - 16.0 * s, 36.0 * s, 1.0 * s, Color::from_rgba(72, 138, 162, 225));
+                    draw_txt("Постройка кораблей и конвоев — в «ЗАВОДЫ»", dx + 16.0 * s, dy + 86.0 * s, 10.6 * s, Color::from_rgba(170, 224, 238, 245), font);
+                    if ui_button(dx + dw - 118.0 * s, dy + 70.0 * s, 102.0 * s, 24.0 * s, "В ЗАВОДЫ →", false, s, tap, font) {
+                        self.active_tab = 2;
+                        self.rebase_wing_idx = None;
+                        ui_hit = true;
                     }
 
                     let first_ship_info = self.sim.countries[self.player]
