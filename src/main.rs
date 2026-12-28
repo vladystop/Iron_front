@@ -8652,13 +8652,19 @@ impl GameState {
 
                 let st_len = self.sim.countries[self.player].ship_templates.len();
                 let show_ships = st_len.min(3);
-                let btn_w = (dw - 32.0 * s - (show_ships.saturating_sub(1) as f32 * 4.0 * s)) / show_ships.max(1) as f32;
+                let total_nb = 1 + show_ships;
+                let btn_w = (dw - 32.0 * s - ((total_nb - 1) as f32 * 4.0 * s)) / total_nb as f32;
+                // Кнопка прямой постановки конвоя на верфи (как в HoI4!)
+                if ui_button(dx + 14.0 * s, ny + 30.0 * s, btn_w, 26.0 * s, if conv_on { "КОНВ ✓" } else { "+КОНВОЙ" }, conv_on, s, tap, font) {
+                    self.sim.toggle_convoy_prod(self.player);
+                    ui_hit = true;
+                }
                 for si in 0..show_ships {
                     let (sname, scost) = {
                         let st = &self.sim.countries[self.player].ship_templates[si];
-                        (short_name(&st.name, 10), st.cost)
+                        (short_name(&st.name, 8), st.cost)
                     };
-                    let bx = dx + 14.0 * s + si as f32 * (btn_w + 4.0 * s);
+                    let bx = dx + 14.0 * s + (si + 1) as f32 * (btn_w + 4.0 * s);
                     if ui_button(bx, ny + 30.0 * s, btn_w, 26.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
                         self.sim.queue_ship_template(self.player, si);
                         ui_hit = true;
