@@ -1567,12 +1567,13 @@ pub struct Province {
     pub resistance: f32,
     pub compliance: f32,
     pub garrison_fill: f32,
-    // Исторические ресурсы (1910): (уголь, нефть, железо, каучук, вольфрам)
+    // Исторические ресурсы (1910): (уголь, нефть, железо, каучук, вольфрам, алюминий)
     pub coal: u16,
     pub oil: u16,
     pub iron: u16,
     pub rubber: u16,
     pub tungsten: u16,
+    pub aluminum: u16,
 }
 
 impl Province {
@@ -2249,7 +2250,7 @@ impl Sim {
                     p.terrain,
                     total,
                 );
-                let (coal, oil, iron, rubber, tungsten) = province_resources_1910(p.name, p.terrain);
+                let (coal, oil, iron, rubber, tungsten, aluminum) = province_resources_1910(p.name, p.terrain);
                 Province {
                     name: p.name,
                     owner: p.owner,
@@ -2277,6 +2278,7 @@ impl Sim {
                     iron,
                     rubber,
                     tungsten,
+                    aluminum,
                 }
             })
             .collect();
@@ -2719,20 +2721,22 @@ impl Sim {
         (dock_f.round() as u32).max(if raw_d > 0 { 1 } else { 0 })
     }
 
-    /// Суммарная добыча ресурсов страны с учётом технологий добычи и НПЗ: (уголь, нефть, железо, каучук, вольфрам).
+    /// Суммарная добыча ресурсов страны с учётом технологий добычи и НПЗ: (уголь, нефть, железо, каучук, вольфрам, алюминий).
     #[allow(dead_code)]
-    pub fn country_resources(&self, cid: usize) -> (u32, u32, u32, u32, u32) {
+    pub fn country_resources(&self, cid: usize) -> (u32, u32, u32, u32, u32, u32) {
         let mut c_sum = 0u32;
         let mut o_sum = 0u32;
         let mut i_sum = 0u32;
         let mut r_sum = 0u32;
         let mut t_sum = 0u32;
+        let mut a_sum = 0u32;
         for p in self.provinces.iter().filter(|p| p.owner == cid) {
             c_sum += p.coal as u32;
             o_sum += p.oil as u32;
             i_sum += p.iron as u32;
             r_sum += p.rubber as u32;
             t_sum += p.tungsten as u32;
+            a_sum += p.aluminum as u32;
         }
         let mult = self.countries[cid].research.resource_yield_mult();
         let ref_t = self.countries[cid].research.refinery_tier() as u32;
@@ -2744,6 +2748,7 @@ impl Sim {
             ((i_sum as f32) * mult).round() as u32,
             ((r_sum as f32) * mult).round() as u32 + syn_rub,
             ((t_sum as f32) * mult).round() as u32,
+            ((a_sum as f32) * mult).round() as u32,
         )
     }
 
