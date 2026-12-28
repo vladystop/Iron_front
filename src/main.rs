@@ -1,11 +1,13 @@
 mod geo_shapes;
 mod decisions;
+mod focuses;
 mod research;
 mod sim;
 mod world_1910;
 
 use crate::geo_shapes::*;
 use crate::decisions::*;
+use crate::focuses::*;
 use crate::research::*;
 use crate::sim::*;
 use macroquad::prelude::*;
@@ -4779,6 +4781,11 @@ impl GameState {
                 return true;
             }
         }
+        if self.started && self.active_tab == 9 && self.sim.peace_conf.is_none() {
+            if p.x <= 482.0 * s && p.y >= 64.0 * s && p.y <= 410.0 * s {
+                return true;
+            }
+        }
         if self.started && self.active_tab == 8 && self.sim.peace_conf.is_none() {
             if p.x <= 482.0 * s && p.y >= 64.0 * s && p.y <= 440.0 * s {
                 return true;
@@ -7914,6 +7921,25 @@ impl GameState {
                 }
             }
 
+            // ===== ВКЛАДКА 9: НАЦИОНАЛЬНЫЕ ФОКУСЫ (АНТАНТА И ЦЕНТРАЛЬНЫЕ ДЕРЖАВЫ) =====
+            if self.active_tab == 9 && self.sim.peace_conf.is_none() {
+                let f_act = draw_focus_panel(self.player, &self.sim.countries[self.player], s, tap, font);
+                if tap.map(|p| p.x >= 10.0 * s && p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 406.0 * s).unwrap_or(false) {
+                    ui_hit = true;
+                }
+                match f_act {
+                    FocusUiAction::Close => {
+                        self.active_tab = 5;
+                        ui_hit = true;
+                    }
+                    FocusUiAction::Start(fi) => {
+                        self.sim.start_focus(self.player, fi);
+                        ui_hit = true;
+                    }
+                    FocusUiAction::None => {}
+                }
+            }
+
             // ===== ВКЛАДКА 8: РЕШЕНИЯ (ПОЛИТИКА И ГЕОЛОГОРАЗВЕДКА 1910) =====
             if self.active_tab == 8 && self.sim.peace_conf.is_none() {
                 let res_tot = self.sim.country_resources(self.player);
@@ -9395,8 +9421,22 @@ impl GameState {
                 draw_circle(fx0 + 22.0 * s, fy0 + 36.5 * s, 13.0 * s, Color::from_rgba(36, 42, 34, 245));
                 draw_circle_lines(fx0 + 22.0 * s, fy0 + 36.5 * s, 13.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 220));
                 draw_topbar_icon(0, fx0 + 22.0 * s, fy0 + 36.5 * s, 15.0 * s);
-                draw_txt("Фокус не выбран", fx0 + 42.0 * s, fy0 + 33.5 * s, 11.8 * s, WHITE, font);
-                draw_txt("Дерево фокусов будет в след. обновлении", fx0 + 42.0 * s, fy0 + 48.0 * s, 9.4 * s, GRAY, font);
+                if let Some(afi) = self.sim.countries[self.player].active_focus {
+                    let fdef = &focuses_for_country(self.player)[afi as usize];
+                    let pct = (self.sim.countries[self.player].focus_progress / fdef.days as f32).clamp(0.0, 1.0);
+                    let left = (fdef.days as f32 - self.sim.countries[self.player].focus_progress).max(0.0).ceil() as u32;
+                    draw_txt(fdef.title, fx0 + 42.0 * s, fy0 + 33.0 * s, 11.4 * s, GOLD, font);
+                    draw_txt(&format!("Осталось {} дн. · нажмите для списка", left), fx0 + 42.0 * s, fy0 + 46.0 * s, 9.0 * s, WHITE, font);
+                    draw_rectangle(fx0 + 42.0 * s, fy0 + 50.0 * s, fw0 - 50.0 * s, 3.0 * s, Color::from_rgba(16, 22, 26, 255));
+                    draw_rectangle(fx0 + 42.0 * s, fy0 + 50.0 * s, (fw0 - 50.0 * s) * pct, 3.0 * s, GOLD);
+                } else {
+                    draw_txt("Фокус не выбран", fx0 + 42.0 * s, fy0 + 33.5 * s, 11.8 * s, WHITE, font);
+                    draw_txt("Нажмите, чтобы выбрать нац. фокус", fx0 + 42.0 * s, fy0 + 48.0 * s, 9.4 * s, GOLD, font);
+                }
+                if tap.map(|p| p.x >= fx0 && p.x <= fx0 + fw0 && p.y >= fy0 && p.y <= fy0 + 56.0 * s).unwrap_or(false) {
+                    self.active_tab = 9;
+                    ui_hit = true;
+                }
 
                 // Блок: строй, 4-цветная диаграмма популярности партий (1910) + правящая и альт. партии
                 let (c_ideo, c_gov, c_pop, c_parties) = {
