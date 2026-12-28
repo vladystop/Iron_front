@@ -8923,8 +8923,10 @@ impl GameState {
                         draw_rectangle_lines(rx + 6.0 * s, cy_cat, rw - 12.0 * s, 54.0 * s, 1.1 * s, Color::from_rgba(96, 188, 214, 235));
                         draw_txt("⚓ Конвой (транспорт)", rx + 14.0 * s, cy_cat + 18.0 * s, 11.2 * s, Color::from_rgba(164, 236, 248, 255), font);
                         draw_txt("Торговый флот · +0.55/д на верфь", rx + 14.0 * s, cy_cat + 34.0 * s, 8.6 * s, LIGHTGRAY, font);
-                        if ui_button(rx + rw - 92.0 * s, cy_cat + 14.0 * s, 78.0 * s, 26.0 * s, if conv_on2 { "ВКЛ ✓" } else { "+ В ОЧЕР." }, conv_on2, s, tap, font) {
-                            self.sim.toggle_convoy_prod(self.player);
+                        if ui_button(rx + rw - 92.0 * s, cy_cat + 14.0 * s, 78.0 * s, 26.0 * s, if conv_on2 { "В ОЧЕР." } else { "+ В ОЧЕР." }, conv_on2, s, tap, font) {
+                            if !conv_on2 {
+                                self.sim.countries[self.player].convoy_prod_on = true;
+                            }
                             ui_hit = true;
                         }
                         cy_cat += 60.0 * s;
@@ -8988,7 +8990,7 @@ impl GameState {
                             draw_equip_icon(li as u8, rx + 30.0 * s, cy_cat + 30.0 * s, 26.0 * s);
                             draw_txt(&format!("{}{}", mname, if is_old { " [УСТАР.]" } else { "" }), rx + 54.0 * s, cy_cat + 17.0 * s, 10.6 * s, WHITE, font);
                             draw_txt(msub, rx + 54.0 * s, cy_cat + 31.0 * s, 8.2 * s, Color::from_rgba(220, 224, 198, 235), font);
-                            draw_txt(&format!("🔧 {}", mcost), rx + 54.0 * s, cy_cat + 45.0 * s, 8.6 * s, Color::from_rgba(146, 238, 128, 255), font);
+                            draw_txt(&format!("Стоим. {}", mcost), rx + 54.0 * s, cy_cat + 45.0 * s, 8.6 * s, Color::from_rgba(146, 238, 128, 255), font);
                             if ui_button(rx + rw - 88.0 * s, cy_cat + 14.0 * s, 74.0 * s, 26.0 * s, if is_cur { "ВЫБРАНО" } else { "ВЫБРАТЬ" }, is_cur, s, tap, font) {
                                 self.prod_selected_model[li] = mi;
                                 ui_hit = true;
@@ -10869,13 +10871,15 @@ impl GameState {
         }
 
         let (min_zoom, max_zoom) = self.zoom_bounds();
-        if ui_button(sw - 46.0 * s, 72.0 * s, 38.0 * s, 38.0 * s, " +", false, s, tap, font) {
-            self.zoom = (self.zoom * 1.28).clamp(min_zoom, max_zoom);
-            ui_hit = true;
-        }
-        if ui_button(sw - 46.0 * s, 116.0 * s, 38.0 * s, 38.0 * s, " -", false, s, tap, font) {
-            self.zoom = (self.zoom * 0.78).clamp(min_zoom, max_zoom);
-            ui_hit = true;
+        if self.active_tab != 7 && self.active_tab != 9 {
+            if ui_button(sw - 46.0 * s, 72.0 * s, 38.0 * s, 38.0 * s, " +", false, s, tap, font) {
+                self.zoom = (self.zoom * 1.28).clamp(min_zoom, max_zoom);
+                ui_hit = true;
+            }
+            if ui_button(sw - 46.0 * s, 116.0 * s, 38.0 * s, 38.0 * s, " -", false, s, tap, font) {
+                self.zoom = (self.zoom * 0.78).clamp(min_zoom, max_zoom);
+                ui_hit = true;
+            }
         }
 
         // Нижняя левая панель выбранного региона в стиле Hearts of Iron IV (иконки вместо длинных строк)
