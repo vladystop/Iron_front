@@ -1229,29 +1229,100 @@ fn draw_build_icon(kind: BuildKind, cx: f32, cy: f32, sz: f32) {
 fn draw_equip_icon(line_id: u8, cx: f32, cy: f32, sz: f32) {
     match line_id {
         0 => {
-            let wood = Color::from_rgba(198, 134, 68, 255);
-            let steel = Color::from_rgba(195, 206, 220, 255);
-            draw_line(cx - sz * 0.40, cy + sz * 0.26, cx - sz * 0.02, cy + sz * 0.02, (sz * 0.16).max(2.0), wood);
-            draw_line(cx - sz * 0.04, cy + sz * 0.03, cx + sz * 0.40, cy - sz * 0.26, (sz * 0.10).max(1.8), steel);
-            draw_line(cx + sz * 0.32, cy - sz * 0.22, cx + sz * 0.44, cy - sz * 0.30, (sz * 0.07).max(1.2), WHITE);
+            // Детальная винтовка (приклад, затвор, ствол, штык — не «отвёртка»!)
+            let wood = Color::from_rgba(168, 106, 52, 255);
+            let wood_hi = Color::from_rgba(202, 138, 76, 255);
+            let steel = Color::from_rgba(156, 168, 182, 255);
+            let dark = Color::from_rgba(48, 54, 62, 255);
+            // Приклад
+            draw_triangle(
+                vec2(cx - sz * 0.48, cy + sz * 0.14),
+                vec2(cx - sz * 0.44, cy - sz * 0.04),
+                vec2(cx - sz * 0.14, cy + sz * 0.00),
+                wood,
+            );
+            draw_triangle(
+                vec2(cx - sz * 0.48, cy + sz * 0.14),
+                vec2(cx - sz * 0.14, cy + sz * 0.00),
+                vec2(cx - sz * 0.14, cy + sz * 0.08),
+                wood,
+            );
+            // Цевьё и ствольная коробка
+            draw_rectangle(cx - sz * 0.14, cy - sz * 0.03, sz * 0.34, sz * 0.09, wood_hi);
+            draw_rectangle(cx - sz * 0.14, cy - sz * 0.07, sz * 0.14, sz * 0.05, dark);
+            // Спусковая скоба и рукоять затвора
+            draw_circle_lines(cx - sz * 0.12, cy + sz * 0.07, sz * 0.045, (sz * 0.03).max(0.8), dark);
+            draw_line(cx - sz * 0.06, cy - sz * 0.06, cx - sz * 0.04, cy - sz * 0.13, (sz * 0.04).max(1.0), steel);
+            // Длинный стальной ствол и мушка
+            draw_rectangle(cx + sz * 0.18, cy - sz * 0.05, sz * 0.24, sz * 0.045, steel);
+            draw_line(cx + sz * 0.39, cy - sz * 0.05, cx + sz * 0.39, cy - sz * 0.11, (sz * 0.03).max(0.9), WHITE);
+            // Штык
+            draw_line(cx + sz * 0.42, cy - sz * 0.03, cx + sz * 0.52, cy - sz * 0.03, (sz * 0.035).max(1.0), Color::from_rgba(224, 232, 240, 255));
         }
         1 => {
-            let gun = Color::from_rgba(170, 188, 148, 255);
-            let wheel = Color::from_rgba(198, 152, 78, 255);
-            draw_line(cx - sz * 0.36, cy + sz * 0.24, cx + sz * 0.04, cy + sz * 0.08, (sz * 0.11).max(1.8), gun);
-            draw_line(cx - sz * 0.06, cy + sz * 0.06, cx + sz * 0.40, cy - sz * 0.22, (sz * 0.15).max(2.2), gun);
-            draw_circle_lines(cx + sz * 0.02, cy + sz * 0.18, sz * 0.20, (sz * 0.09).max(1.5), wheel);
-            draw_circle(cx + sz * 0.02, cy + sz * 0.18, sz * 0.06, wheel);
+            // Детальная полевая пушка/гаубица со щитом и спицами
+            let gun = Color::from_rgba(148, 168, 132, 255);
+            let steel = Color::from_rgba(92, 106, 118, 255);
+            let wood = Color::from_rgba(156, 108, 56, 255);
+            // Лафет и сошник
+            draw_line(cx - sz * 0.44, cy + sz * 0.24, cx + sz * 0.04, cy + sz * 0.08, (sz * 0.11).max(2.0), wood);
+            // Толстый ствол и накатник
+            draw_line(cx - sz * 0.08, cy - sz * 0.02, cx + sz * 0.44, cy - sz * 0.22, (sz * 0.13).max(2.2), gun);
+            draw_line(cx - sz * 0.02, cy + sz * 0.05, cx + sz * 0.28, cy - sz * 0.07, (sz * 0.08).max(1.4), steel);
+            // Бронещит
+            draw_line(cx + sz * 0.06, cy - sz * 0.20, cx + sz * 0.14, cy + sz * 0.14, (sz * 0.09).max(1.6), gun);
+            // Колесо со спицами
+            let wx = cx + sz * 0.04;
+            let wy = cy + sz * 0.16;
+            let wr = sz * 0.19;
+            draw_circle_lines(wx, wy, wr, (sz * 0.07).max(1.4), wood);
+            for si in 0..4 {
+                let ang = si as f32 * 0.785;
+                draw_line(wx - ang.cos() * wr, wy - ang.sin() * wr, wx + ang.cos() * wr, wy + ang.sin() * wr, (sz * 0.035).max(0.8), wood);
+            }
+            draw_circle(wx, wy, sz * 0.055, GOLD);
         }
         2 => {
-            let box_c = Color::from_rgba(116, 178, 198, 255);
-            let cross = Color::from_rgba(240, 245, 250, 255);
-            draw_rectangle(cx - sz * 0.34, cy - sz * 0.28, sz * 0.68, sz * 0.56, box_c);
-            draw_rectangle(cx - sz * 0.07, cy - sz * 0.18, sz * 0.14, sz * 0.36, cross);
-            draw_rectangle(cx - sz * 0.18, cy - sz * 0.07, sz * 0.36, sz * 0.14, cross);
+            // Доп. оснащение: мед. ящик с крестом + полевая рация с антенной
+            let crate_c = Color::from_rgba(88, 118, 76, 255);
+            let trim = Color::from_rgba(52, 68, 44, 255);
+            let cross = Color::from_rgba(244, 248, 252, 255);
+            let radio = Color::from_rgba(72, 82, 92, 255);
+            // Аптечка / ящик слева
+            draw_rectangle(cx - sz * 0.42, cy - sz * 0.16, sz * 0.54, sz * 0.42, crate_c);
+            draw_rectangle_lines(cx - sz * 0.42, cy - sz * 0.16, sz * 0.54, sz * 0.42, (sz * 0.05).max(1.0), trim);
+            draw_rectangle(cx - sz * 0.20, cy - sz * 0.08, sz * 0.10, sz * 0.26, cross);
+            draw_rectangle(cx - sz * 0.28, cy + sz * 0.00, sz * 0.26, sz * 0.10, cross);
+            // Полевая рация справа
+            draw_rectangle(cx + sz * 0.16, cy - sz * 0.06, sz * 0.26, sz * 0.32, radio);
+            draw_rectangle_lines(cx + sz * 0.16, cy - sz * 0.06, sz * 0.26, sz * 0.32, (sz * 0.04).max(0.9), LIGHTGRAY);
+            draw_circle(cx + sz * 0.29, cy + sz * 0.08, sz * 0.06, Color::from_rgba(224, 186, 86, 255));
+            draw_line(cx + sz * 0.36, cy - sz * 0.06, cx + sz * 0.42, cy - sz * 0.36, (sz * 0.04).max(0.9), WHITE);
         }
         _ => {
-            draw_build_icon(BuildKind::Airbase, cx, cy, sz);
+            // Истребитель / биплан (вид сверху — широкие крылья, хвост, винт!)
+            let body = Color::from_rgba(148, 162, 126, 255);
+            let wing = Color::from_rgba(176, 188, 148, 255);
+            let dark = Color::from_rgba(44, 52, 42, 255);
+            let roundel = Color::from_rgba(218, 68, 62, 255);
+            // Переднее крыло (длинное)
+            draw_rectangle(cx - sz * 0.46, cy - sz * 0.14, sz * 0.92, sz * 0.18, wing);
+            draw_rectangle_lines(cx - sz * 0.46, cy - sz * 0.14, sz * 0.92, sz * 0.18, (sz * 0.03).max(0.8), dark);
+            // Опознавательные знаки на крыльях
+            draw_circle(cx - sz * 0.30, cy - sz * 0.05, sz * 0.055, roundel);
+            draw_circle(cx + sz * 0.30, cy - sz * 0.05, sz * 0.055, roundel);
+            // Хвостовое оперение
+            draw_rectangle(cx - sz * 0.20, cy + sz * 0.24, sz * 0.40, sz * 0.10, wing);
+            // Заострённый фюзеляж
+            draw_triangle(
+                vec2(cx - sz * 0.09, cy + sz * 0.30),
+                vec2(cx + sz * 0.09, cy + sz * 0.30),
+                vec2(cx, cy - sz * 0.38),
+                body,
+            );
+            draw_circle(cx, cy + sz * 0.04, sz * 0.055, dark);
+            // Диск винта спереди
+            draw_line(cx - sz * 0.14, cy - sz * 0.38, cx + sz * 0.14, cy - sz * 0.38, (sz * 0.05).max(1.2), Color::from_rgba(235, 240, 248, 220));
         }
     }
 }
@@ -8696,17 +8767,26 @@ impl GameState {
                     draw_txt_centered(&format!("{:.0}%", eff * 100.0), ex + 41.0 * s, ry + 13.5 * s, 7.6 * s, WHITE, font);
 
                     // Кнопки - / count / + прямо в шапке карточки (как на скриншоте HoI4!)
-                    if ui_button(vp_x + vp_w - 110.0 * s, ry + 2.5 * s, 22.0 * s, 16.0 * s, "-", false, s, tap, font) {
+                    // Кнопки - / count / + и красный крестик X (удалить линию, как в HoI4!)
+                    if ui_button(vp_x + vp_w - 130.0 * s, ry + 2.5 * s, 20.0 * s, 16.0 * s, "-", false, s, tap, font) {
                         adj_cmd = Some((*line_id, -1));
                         ui_hit = true;
                     }
-                    draw_txt_centered(&format!("{}", assigned), vp_x + vp_w - 72.0 * s, ry + 14.5 * s, 10.6 * s, WHITE, font);
-                    if ui_button(vp_x + vp_w - 56.0 * s, ry + 2.5 * s, 22.0 * s, 16.0 * s, "+", false, s, tap, font) {
+                    draw_txt_centered(&format!("{}", assigned), vp_x + vp_w - 98.0 * s, ry + 14.5 * s, 10.6 * s, WHITE, font);
+                    if ui_button(vp_x + vp_w - 86.0 * s, ry + 2.5 * s, 20.0 * s, 16.0 * s, "+", false, s, tap, font) {
                         adj_cmd = Some((*line_id, 1));
                         ui_hit = true;
                     }
-                    if ui_button(vp_x + vp_w - 30.0 * s, ry + 2.5 * s, 24.0 * s, 16.0 * s, "+5", false, s, tap, font) {
+                    if ui_button(vp_x + vp_w - 62.0 * s, ry + 2.5 * s, 24.0 * s, 16.0 * s, "+5", false, s, tap, font) {
                         adj_cmd = Some((*line_id, 5));
+                        ui_hit = true;
+                    }
+                    let rx_del = vp_x + vp_w - 32.0 * s;
+                    draw_rectangle(rx_del, ry + 2.5 * s, 24.0 * s, 16.0 * s, Color::from_rgba(118, 34, 34, 248));
+                    draw_rectangle_lines(rx_del, ry + 2.5 * s, 24.0 * s, 16.0 * s, 1.0 * s, Color::from_rgba(222, 86, 82, 240));
+                    draw_txt_centered("X", rx_del + 12.0 * s, ry + 14.0 * s, 9.8 * s, WHITE, font);
+                    if tap.map(|p| p.x >= rx_del && p.x <= rx_del + 24.0 * s && p.y >= ry + 2.5 * s && p.y <= ry + 18.5 * s).unwrap_or(false) {
+                        adj_cmd = Some((*line_id, -(*assigned as i32)));
                         ui_hit = true;
                     }
 
@@ -8739,25 +8819,31 @@ impl GameState {
                     self.sim.adjust_prod_line(self.player, lid, dlt);
                 }
 
-                // Карточка «⚓ Конвой» (синий/морской стиль HoI4!)
+                // Карточка «⚓ Конвой» (красный крестик X вместо ВКЛ/ВЫКЛ — как у кораблей!)
                 let conv_on = self.sim.countries[self.player].convoy_prod_on;
                 let my_conv = self.sim.countries[self.player].convoys;
-                let cy_conv = vp_y + 4.0 * (card_h + 4.0 * s) - self.prod_scroll;
-                draw_rectangle(vp_x, cy_conv, vp_w, 21.0 * s, Color::from_rgba(20, 26, 34, 252));
-                draw_rectangle(vp_x, cy_conv + 21.0 * s, vp_w, card_h - 21.0 * s, Color::from_rgba(28, 44, 58, 248));
-                draw_rectangle_lines(vp_x, cy_conv, vp_w, card_h, 1.1 * s, Color::from_rgba(86, 168, 198, 235));
-                draw_txt("⚓ Конвой (транспорт)", vp_x + 8.0 * s, cy_conv + 14.5 * s, 10.6 * s, Color::from_rgba(164, 232, 248, 255), font);
-                if ui_button(vp_x + vp_w - 94.0 * s, cy_conv + 2.5 * s, 86.0 * s, 16.0 * s, if conv_on { "ВКЛ ✓" } else { "ВЫКЛ" }, conv_on, s, tap, font) {
-                    self.sim.toggle_convoy_prod(self.player);
-                    ui_hit = true;
-                }
-                draw_txt(&format!("В наличии: {} шт.", my_conv), vp_x + 10.0 * s, cy_conv + 42.0 * s, 10.4 * s, WHITE, font);
-                draw_txt(if conv_on && docks_f > 0 { "+0.55/д на каждую верфь" } else if docks_f == 0 { "Постройте верфь у моря" } else { "На паузе" }, vp_x + 10.0 * s, cy_conv + 60.0 * s, 8.8 * s, Color::from_rgba(146, 224, 238, 240), font);
-                for slot in 0..docks_f.min(5) {
-                    let sx = vp_x + 194.0 * s + slot as f32 * 26.0 * s;
-                    draw_rectangle(sx, cy_conv + 32.0 * s, 23.0 * s, 22.0 * s, if conv_on { Color::from_rgba(38, 96, 128, 250) } else { Color::from_rgba(22, 28, 36, 240) });
-                    draw_rectangle_lines(sx, cy_conv + 32.0 * s, 23.0 * s, 22.0 * s, 0.9 * s, Color::from_rgba(108, 206, 232, 235));
-                    draw_txt_centered("⚓", sx + 11.5 * s, cy_conv + 47.0 * s, 10.0 * s, WHITE, font);
+                if conv_on {
+                    let cy_conv = vp_y + 4.0 * (card_h + 4.0 * s) - self.prod_scroll;
+                    draw_rectangle(vp_x, cy_conv, vp_w, 21.0 * s, Color::from_rgba(20, 26, 34, 252));
+                    draw_rectangle(vp_x, cy_conv + 21.0 * s, vp_w, card_h - 21.0 * s, Color::from_rgba(28, 44, 58, 248));
+                    draw_rectangle_lines(vp_x, cy_conv, vp_w, card_h, 1.1 * s, Color::from_rgba(86, 168, 198, 235));
+                    draw_txt("⚓ Конвой (транспорт)", vp_x + 8.0 * s, cy_conv + 14.5 * s, 10.6 * s, Color::from_rgba(164, 232, 248, 255), font);
+                    let cx_del = vp_x + vp_w - 32.0 * s;
+                    draw_rectangle(cx_del, cy_conv + 2.5 * s, 24.0 * s, 16.0 * s, Color::from_rgba(118, 34, 34, 248));
+                    draw_rectangle_lines(cx_del, cy_conv + 2.5 * s, 24.0 * s, 16.0 * s, 1.0 * s, Color::from_rgba(222, 86, 82, 240));
+                    draw_txt_centered("X", cx_del + 12.0 * s, cy_conv + 14.0 * s, 9.8 * s, WHITE, font);
+                    if tap.map(|p| p.x >= cx_del && p.x <= cx_del + 24.0 * s && p.y >= cy_conv + 2.5 * s && p.y <= cy_conv + 18.5 * s).unwrap_or(false) {
+                        self.sim.toggle_convoy_prod(self.player);
+                        ui_hit = true;
+                    }
+                    draw_txt(&format!("В наличии: {} шт.", my_conv), vp_x + 10.0 * s, cy_conv + 42.0 * s, 10.4 * s, WHITE, font);
+                    draw_txt(if docks_f > 0 { "+0.55/д на каждую верфь" } else { "Постройте верфь у моря" }, vp_x + 10.0 * s, cy_conv + 60.0 * s, 8.8 * s, Color::from_rgba(146, 224, 238, 240), font);
+                    for slot in 0..docks_f.min(5) {
+                        let sx = vp_x + 194.0 * s + slot as f32 * 26.0 * s;
+                        draw_rectangle(sx, cy_conv + 32.0 * s, 23.0 * s, 22.0 * s, Color::from_rgba(38, 96, 128, 250));
+                        draw_rectangle_lines(sx, cy_conv + 32.0 * s, 23.0 * s, 22.0 * s, 0.9 * s, Color::from_rgba(108, 206, 232, 235));
+                        draw_txt_centered("⚓", sx + 11.5 * s, cy_conv + 47.0 * s, 10.0 * s, WHITE, font);
+                    }
                 }
 
                 // Все корабли в очереди верфей (как Elli Class / Suffren Class на скриншоте HoI4!)
@@ -8776,7 +8862,7 @@ impl GameState {
                     .collect();
                 let mut cancel_nav: Option<usize> = None;
                 for (qi, nm, cnt, prog, cost) in q_snap {
-                    let sy = vp_y + (5 + qi) as f32 * (card_h + 4.0 * s) - self.prod_scroll;
+                    let sy = vp_y + (if conv_on { 5 } else { 4 } + qi) as f32 * (card_h + 4.0 * s) - self.prod_scroll;
                     let pct = (prog / cost * 100.0).clamp(0.0, 100.0);
                     draw_rectangle(vp_x, sy, vp_w, 21.0 * s, Color::from_rgba(20, 26, 34, 252));
                     draw_rectangle(vp_x, sy + 21.0 * s, vp_w, card_h - 21.0 * s, Color::from_rgba(32, 46, 62, 248));
@@ -11159,25 +11245,48 @@ impl GameState {
             }
         }
 
-        // ===== ШТОРКИ «АЛЬЯНСЫ» И «ХРОНИКА» В ПРАВОМ НИЖНЕМ УГЛУ =====
+        // ===== КОМПАКТНАЯ ИКОНОЧНАЯ ПЛАШКА СПРАВА СНИЗУ (ВМФ | ВВС | АЛЬЯНСЫ | ХРОНИКА) =====
         {
-            let btn_w = 116.0 * s;
-            let btn_h = 28.0 * s;
-            let log_x = sw - btn_w - 8.0 * s;
-            let al_x = log_x - btn_w - 4.0 * s;
-            let btn_y = sh - btn_h - 8.0 * s;
+            let ibtn_w = 48.0 * s;
+            let btn_h = 30.0 * s;
+            let gap_b = 4.0 * s;
+            let bar_w = 4.0 * ibtn_w + 3.0 * gap_b + 10.0 * s;
+            let bar_x = sw - bar_w - 6.0 * s;
+            let btn_y = sh - btn_h - 6.0 * s;
+            draw_rectangle(bar_x - 3.0 * s, btn_y - 3.0 * s, bar_w + 6.0 * s, btn_h + 6.0 * s, Color::from_rgba(14, 18, 22, 242));
+            draw_rectangle_lines(bar_x - 3.0 * s, btn_y - 3.0 * s, bar_w + 6.0 * s, btn_h + 6.0 * s, 1.2 * s, Color::from_rgba(142, 120, 72, 230));
 
-            let al_lbl = if self.show_alliances_drawer { "АЛЬЯНСЫ v" } else { "АЛЬЯНСЫ ^" };
-            if ui_button(al_x, btn_y, btn_w, btn_h, al_lbl, self.show_alliances_drawer, s, tap, font) {
+            let nx = bar_x + 5.0 * s;
+            let ax = nx + ibtn_w + gap_b;
+            let al_x = ax + ibtn_w + gap_b;
+            let log_x = al_x + ibtn_w + gap_b;
+
+            // ВМФ (якорь)
+            let nav_on = self.active_tab == 4 && self.nav_air_mode != 2;
+            if ui_button(nx, btn_y, ibtn_w, btn_h, "⚓ ВМФ", nav_on, s, tap, font) {
+                self.active_tab = if nav_on { 0 } else { 4 };
+                self.nav_air_mode = 1;
+                self.rebase_wing_idx = None;
+                ui_hit = true;
+            }
+            // ВВС (самолёт)
+            let air_on = self.active_tab == 4 && self.nav_air_mode == 2;
+            if ui_button(ax, btn_y, ibtn_w, btn_h, "✈ ВВС", air_on, s, tap, font) {
+                self.active_tab = if air_on { 0 } else { 4 };
+                self.nav_air_mode = 2;
+                self.rebase_wing_idx = None;
+                ui_hit = true;
+            }
+            // Альянсы (иконка)
+            if ui_button(al_x, btn_y, ibtn_w, btn_h, "⚑ АЛЬ", self.show_alliances_drawer, s, tap, font) {
                 self.show_alliances_drawer = !self.show_alliances_drawer;
                 if self.show_alliances_drawer {
                     self.show_log_drawer = false;
                 }
                 ui_hit = true;
             }
-
-            let log_lbl = if self.show_log_drawer { "ХРОНИКА v" } else { "ХРОНИКА ^" };
-            if ui_button(log_x, btn_y, btn_w, btn_h, log_lbl, self.show_log_drawer, s, tap, font) {
+            // Хроника (иконка)
+            if ui_button(log_x, btn_y, ibtn_w, btn_h, "≡ ХРН", self.show_log_drawer, s, tap, font) {
                 self.show_log_drawer = !self.show_log_drawer;
                 if self.show_log_drawer {
                     self.show_alliances_drawer = false;
