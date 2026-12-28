@@ -1596,8 +1596,15 @@ pub fn draw_focus_panel(
     let view_x = dx + 4.0 * s;
     let view_y = dy + 30.0 * s;
     let view_w = dw - 8.0 * s;
-    let insp_h = 84.0 * s;
-    let view_h = dh - 36.0 * s - insp_h;
+    let insp_h = 0.0;
+    let view_h = dh - 34.0 * s - insp_h;
+    let modal_w = 372.0 * s;
+    let modal_h = 316.0 * s;
+    let modal_x = (sw - modal_w) * 0.5;
+    let modal_y = dy + (dh - modal_h) * 0.5;
+    let tap_in_modal = selected_focus.is_some()
+        && tap.map(|p| p.x >= modal_x && p.x <= modal_x + modal_w && p.y >= modal_y && p.y <= modal_y + modal_h).unwrap_or(false);
+    let node_tap = if tap_in_modal { None } else { tap };
 
     let node_w = 128.0 * s;
     let med_sz = 44.0 * s;
@@ -1730,7 +1737,7 @@ pub fn draw_focus_panel(
             draw_rectangle(x + 2.0 * s, py + pill_h - 3.5 * s, (node_w - 4.0 * s) * pct, 3.0 * s, GOLD);
         }
 
-        if y >= view_y + hdr_h * 0.4 && f_hit(tap, x, y, node_w, total_h) {
+        if y >= view_y + hdr_h * 0.4 && f_hit(node_tap, x, y, node_w, total_h) {
             *selected_focus = Some(f.idx);
         }
     }
@@ -1757,54 +1764,136 @@ pub fn draw_focus_panel(
         draw_rectangle(sb_x, ty, 3.5 * s, th, GOLD);
     }
 
-    // ===== РАСКРЫТОЕ ПРИМЕЧАНИЕ ФОКУСА (ЛОР, КОМПРОМИССЫ И КНОПКА НАЧАТЬ) =====
-    let iy = view_y + view_h + 4.0 * s;
-    draw_rectangle(dx + 4.0 * s, iy, dw - 8.0 * s, insp_h - 4.0 * s, Color::from_rgba(22, 22, 18, 252));
-    draw_rectangle_lines(dx + 4.0 * s, iy, dw - 8.0 * s, insp_h - 4.0 * s, 1.5 * s, Color::from_rgba(168, 140, 78, 240));
-    let sel_idx = selected_focus.unwrap_or(0).min(FOCUS_COUNT - 1);
-    let sf = &list[sel_idx];
-    let s_done = (country.focus_done & (1u128 << sf.idx)) != 0;
-    let s_run = country.active_focus == Some(sf.idx as u8);
-    let s_excl = focus_locked_by_excl(list, country.focus_done, country.active_focus, sf);
-    let s_pre = sf.prereq.map(|p| (country.focus_done & (1u128 << p)) != 0).unwrap_or(true);
-    let s_can = !s_done && !s_run && !s_excl && country.active_focus.is_none() && s_pre;
-    let s_col = focus_col_color(sf.col);
+    // ===== ЦЕНТРАЛЬНОЕ МОДАЛЬНОЕ ОКНО ФОКУСА (ТОЧНО КАК В HoI4!) =====
+    if let Some(sel_idx) = *selected_focus {
+        let sf = &list[sel_idx.min(FOCUS_COUNT - 1)];
+        let s_done = (country.focus_done & (1u128 << sf.idx)) != 0;
+        let s_run = country.active_focus == Some(sf.idx as u8);
+        let s_excl = focus_locked_by_excl(list, country.focus_done, country.active_focus, sf);
+        let s_pre = sf.prereq.map(|p| (country.focus_done & (1u128 << p)) != 0).unwrap_or(true);
+        let s_can = !s_done && !s_run && !s_excl && country.active_focus.is_none() && s_pre;
+        let s_col = focus_col_color(sf.col);
 
-    // Большой лавровый медальон слева в карточке лора
-    draw_focus_medallion(sf.col, sf.row, sf.title, dx + 40.0 * s, iy + 40.0 * s, 58.0 * s, s_excl, s_done, s_run);
-    f_txt(&format!("{}  ·  [{} · {} дн.]", sf.title, focus_col_name(sf.col), sf.days), dx + 78.0 * s, iy + 20.0 * s, 12.0 * s, s_col, font);
-    let lore = focus_lore_text(sf.col, sf.row, sf.title, country.name);
-    f_txt(&lore, dx + 78.0 * s, iy + 40.0 * s, 9.4 * s, Color::from_rgba(222, 224, 212, 245), font);
-    let rline = if s_excl {
-        "✖ Заблокировано: уже выбран другой идеологический путь!".to_string()
-    } else if !s_pre {
-        format!("Эффект: {}  ·  Сначала нужен фокус: {}", sf.hint, sf.prereq.map(|p| list[p].title).unwrap_or("—"))
-    } else {
-        format!("Эффект: {}", sf.hint)
-    };
-    f_txt(&rline, dx + 78.0 * s, iy + 61.0 * s, 9.4 * s, if s_excl { Color::from_rgba(236, 112, 108, 255) } else { GOLD }, font);
+        // Тёмная подложка и корпус окна HoI4
+        draw_rectangle(modal_x + 5.0 * s, modal_y + 6.0 * s, modal_w, modal_h, Color::from_rgba(0, 0, 0, 175));
+        draw_rectangle(modal_x, modal_y, modal_w, modal_h, Color::from_rgba(16, 17, 15, 253));
+        draw_rectangle(modal_x, modal_y, modal_w, 28.0 * s, Color::from_rgba(26, 26, 22, 253));
+        draw_rectangle_lines(modal_x, modal_y, modal_w, modal_h, 1.8 * s, Color::from_rgba(138, 120, 74, 240));
+        draw_line(modal_x, modal_y + 28.0 * s, modal_x + modal_w, modal_y + 28.0 * s, 1.2 * s, Color::from_rgba(128, 108, 66, 235));
 
-    let bbw = 122.0 * s;
-    let bbh = 38.0 * s;
-    let bbx = dx + dw - bbw - 14.0 * s;
-    let bby = iy + (insp_h - 4.0 * s - bbh) * 0.5;
-    let (blbl, bbg, bbrd) = if s_done {
-        ("ГОТОВО ✓".to_string(), Color::from_rgba(32, 58, 36, 242), Color::from_rgba(116, 224, 130, 235))
-    } else if s_run {
-        let left = (sf.days as f32 - country.focus_progress).max(0.0).ceil() as u32;
-        (format!("ИДЁТ ({}д)", left), Color::from_rgba(36, 56, 70, 248), GOLD)
-    } else if s_excl {
-        ("ПУТЬ ЗАКРЫТ".to_string(), Color::from_rgba(52, 26, 28, 242), Color::from_rgba(192, 84, 84, 230))
-    } else if s_can {
-        (format!("НАЧАТЬ ({}д)", sf.days), Color::from_rgba(52, 96, 56, 252), GOLD)
-    } else {
-        ("ЗАКРЫТО".to_string(), Color::from_rgba(32, 34, 32, 238), DARKGRAY)
-    };
-    draw_rectangle(bbx, bby, bbw, bbh, bbg);
-    draw_rectangle_lines(bbx, bby, bbw, bbh, 1.5 * s, bbrd);
-    f_txt_c(&blbl, bbx + bbw * 0.5, bby + 23.0 * s, 10.2 * s, if s_can || s_run { WHITE } else { LIGHTGRAY }, font);
-    if s_can && f_hit(tap, bbx, bby, bbw, bbh) {
-        act = FocusUiAction::Start(sf.idx);
+        f_txt_c(&sf.title.to_uppercase(), modal_x + modal_w * 0.5 - 10.0 * s, modal_y + 19.0 * s, 12.2 * s, WHITE, font);
+        let mx_close = modal_x + modal_w - 28.0 * s;
+        draw_rectangle(mx_close, modal_y + 4.0 * s, 22.0 * s, 20.0 * s, Color::from_rgba(48, 30, 30, 248));
+        draw_rectangle_lines(mx_close, modal_y + 4.0 * s, 22.0 * s, 20.0 * s, 1.0 * s, Color::from_rgba(182, 92, 86, 235));
+        f_txt_c("X", mx_close + 11.0 * s, modal_y + 18.0 * s, 10.6 * s, WHITE, font);
+        if f_hit(tap, mx_close, modal_y + 4.0 * s, 22.0 * s, 20.0 * s) {
+            *selected_focus = None;
+            return act;
+        }
+
+        // Верхняя сдвоенная строка: статус (Выполнено / Прогресс) + кнопка Старт (как на скриншоте Эфиопии!)
+        let bar_y = modal_y + 34.0 * s;
+        let half_w = (modal_w - 28.0 * s) * 0.5;
+        let st_bg = if s_done {
+            Color::from_rgba(48, 118, 48, 248)
+        } else if s_run {
+            Color::from_rgba(38, 68, 86, 248)
+        } else {
+            Color::from_rgba(34, 34, 30, 248)
+        };
+        draw_rectangle(modal_x + 12.0 * s, bar_y, half_w, 24.0 * s, st_bg);
+        draw_rectangle_lines(modal_x + 12.0 * s, bar_y, half_w, 24.0 * s, 1.0 * s, Color::from_rgba(116, 112, 88, 235));
+        let st_lbl = if s_done {
+            "Выполнено ✓".to_string()
+        } else if s_run {
+            let left = (sf.days as f32 - country.focus_progress).max(0.0).ceil() as u32;
+            format!("Идёт: {} дн.", left)
+        } else if s_excl {
+            "Путь закрыт".to_string()
+        } else if !s_pre {
+            "Нет условия".to_string()
+        } else {
+            "Доступен".to_string()
+        };
+        f_txt_c(&st_lbl, modal_x + 12.0 * s + half_w * 0.5, bar_y + 16.0 * s, 10.0 * s, WHITE, font);
+
+        let sb_x = modal_x + 16.0 * s + half_w;
+        let sb_bg = if s_can { Color::from_rgba(52, 98, 52, 252) } else { Color::from_rgba(36, 36, 32, 238) };
+        let sb_brd = if s_can { GOLD } else { Color::from_rgba(92, 88, 72, 220) };
+        draw_rectangle(sb_x, bar_y, half_w, 24.0 * s, sb_bg);
+        draw_rectangle_lines(sb_x, bar_y, half_w, 24.0 * s, if s_can { 1.5 * s } else { 1.0 * s }, sb_brd);
+        f_txt_c(&format!("Начать ({} дн.)", sf.days), sb_x + half_w * 0.5, bar_y + 16.0 * s, 10.0 * s, if s_can { WHITE } else { GRAY }, font);
+        if s_can && f_hit(tap, sb_x, bar_y, half_w, 24.0 * s) {
+            act = FocusUiAction::Start(sf.idx);
+        }
+
+        // Крупный медальон + карточка ветки и условий
+        let row_y = modal_y + 66.0 * s;
+        draw_focus_medallion(sf.col, sf.row, sf.title, modal_x + 48.0 * s, row_y + 34.0 * s, 62.0 * s, s_excl, s_done, s_run);
+        draw_rectangle(modal_x + 92.0 * s, row_y + 4.0 * s, modal_w - 104.0 * s, 58.0 * s, Color::from_rgba(24, 26, 22, 248));
+        draw_rectangle_lines(modal_x + 92.0 * s, row_y + 4.0 * s, modal_w - 104.0 * s, 58.0 * s, 1.0 * s, Color::from_rgba(96, 88, 66, 225));
+        f_txt(&format!("Ветка: {}", focus_col_name(sf.col)), modal_x + 102.0 * s, row_y + 22.0 * s, 10.2 * s, s_col, font);
+        f_txt(&format!("Длительность: {} дней", sf.days), modal_x + 102.0 * s, row_y + 38.0 * s, 9.6 * s, LIGHTGRAY, font);
+        let pre_txt = if s_excl {
+            "Взаимоисключение: выбран другой путь".to_string()
+        } else if let Some(p) = sf.prereq {
+            format!("Требуется: {}", list[p].title)
+        } else {
+            "Требуется: нет (начальный фокус)".to_string()
+        };
+        f_txt(&pre_txt, modal_x + 102.0 * s, row_y + 54.0 * s, 9.0 * s, if s_excl { Color::from_rgba(238, 108, 102, 255) } else { GOLD }, font);
+
+        // Многострочный лор (автоперенос слов — ровно как на скриншоте Эфиопии!)
+        let lore_y = row_y + 72.0 * s;
+        let lore_full = focus_lore_text(sf.col, sf.row, sf.title, country.name);
+        let mut lines_out: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        for word in lore_full.split_whitespace() {
+            let cand = if cur.is_empty() { word.to_string() } else { format!("{} {}", cur, word) };
+            if cand.chars().count() > 48 && !cur.is_empty() {
+                lines_out.push(cur);
+                cur = word.to_string();
+            } else {
+                cur = cand;
+            }
+        }
+        if !cur.is_empty() {
+            lines_out.push(cur);
+        }
+        for (li, lstr) in lines_out.iter().take(4).enumerate() {
+            f_txt_c(lstr, modal_x + modal_w * 0.5, lore_y + 12.0 * s + li as f32 * 13.5 * s, 9.6 * s, Color::from_rgba(234, 232, 222, 250), font);
+        }
+
+        // Отдельный блок «Эффект» со списком каждой награды на своей строке!
+        let eff_hdr_y = modal_y + 202.0 * s;
+        draw_rectangle(modal_x + 16.0 * s, eff_hdr_y, modal_w - 32.0 * s, 18.0 * s, Color::from_rgba(32, 32, 26, 250));
+        draw_rectangle_lines(modal_x + 16.0 * s, eff_hdr_y, modal_w - 32.0 * s, 18.0 * s, 1.0 * s, Color::from_rgba(128, 114, 72, 230));
+        f_txt_c("Эффект", modal_x + modal_w * 0.5, eff_hdr_y + 13.0 * s, 10.0 * s, GOLD, font);
+
+        let mut ey = eff_hdr_y + 32.0 * s;
+        for &rw in sf.rewards.iter().take(4) {
+            let (rlbl, rcol) = match rw {
+                FocusReward::Pp(v) => (format!("Политическая власть: {:+.0}", v), if v >= 0.0 { Color::from_rgba(116, 228, 130, 255) } else { Color::from_rgba(238, 108, 102, 255) }),
+                FocusReward::Stab(v) => (format!("Стабильность: {:+.0}%", v), if v >= 0.0 { Color::from_rgba(116, 228, 130, 255) } else { Color::from_rgba(238, 108, 102, 255) }),
+                FocusReward::WarSup(v) => (format!("Поддержка войны: {:+.0}%", v), if v >= 0.0 { Color::from_rgba(116, 228, 130, 255) } else { Color::from_rgba(238, 108, 102, 255) }),
+                FocusReward::ArmyXp(v) => (format!("Опыт армии: {:+.0}", v), Color::from_rgba(138, 224, 152, 255)),
+                FocusReward::Rifles(v) => (format!("Винтовки на склад: {:+.0}", v), Color::from_rgba(218, 212, 168, 255)),
+                FocusReward::Artillery(v) => (format!("Артиллерия на склад: {:+.0}", v), Color::from_rgba(218, 212, 168, 255)),
+                FocusReward::ResearchSlot => ("+1 научная ячейка".to_string(), Color::from_rgba(116, 238, 214, 255)),
+                FocusReward::ImproveEconSpirit => ("Улучшает нац. дух экономики".to_string(), GOLD),
+                FocusReward::ImproveArmySpirit => ("Улучшает нац. дух армии".to_string(), GOLD),
+                FocusReward::PartyPop { ideo, delta } => {
+                    let inm = match ideo { 0 => "Монархисты", 1 => "Демократы", 2 => "Коммунисты", _ => "Националисты" };
+                    (format!("Популярность партии ({}): {:+.0}%", inm, delta), Color::from_rgba(148, 208, 248, 255))
+                }
+                FocusReward::Resource { kind, amount } => {
+                    let rnm = match kind { 0 => "Уголь", 1 => "Нефть", 2 => "Железо", 3 => "Каучук", 4 => "Вольфрам", _ => "Алюминий" };
+                    (format!("Добыча ресурса «{}»: +{}", rnm, amount), Color::from_rgba(176, 228, 162, 255))
+                }
+            };
+            f_txt(&format!("• {}", rlbl), modal_x + 22.0 * s, ey, 9.6 * s, rcol, font);
+            ey += 18.0 * s;
+        }
     }
 
     act
