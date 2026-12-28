@@ -9341,11 +9341,41 @@ impl GameState {
                 draw_txt("Фокус не выбран", fx0 + 42.0 * s, fy0 + 33.5 * s, 11.8 * s, WHITE, font);
                 draw_txt("Дерево фокусов будет в след. обновлении", fx0 + 42.0 * s, fy0 + 48.0 * s, 9.4 * s, GRAY, font);
 
-                // Блок: строй, альянс/дух + мини-капсулы показателей
+                // Блок: строй, 4-цветная диаграмма популярности партий (1910) + правящая и альт. партии
+                let (c_ideo, c_gov, c_pop, c_parties) = {
+                    let c = &self.sim.countries[self.player];
+                    (c.ideology, c.gov_type, c.party_pop, c.party_names)
+                };
                 let sy0 = dy + 98.0 * s;
                 draw_rectangle(fx0, sy0, fw0, 64.0 * s, Color::from_rgba(22, 27, 23, 242));
                 draw_rectangle_lines(fx0, sy0, fw0, 64.0 * s, 1.0 * s, Color::from_rgba(88, 92, 76, 220));
-                draw_txt(&format!("Строй: {}", ideology), fx0 + 8.0 * s, sy0 + 16.5 * s, 11.0 * s, Color::from_rgba(160, 215, 250, 255), font);
+                draw_txt(&format!("{} · {}", c_gov, c_parties[c_ideo.idx()]), fx0 + 8.0 * s, sy0 + 13.5 * s, 10.2 * s, Color::from_rgba(160, 215, 250, 255), font);
+                // 4-цветная полоса популярности партий (как в HoI4)
+                let bar_x = fx0 + 8.0 * s;
+                let bar_y = sy0 + 18.0 * s;
+                let bar_w = fw0 - 16.0 * s;
+                let bar_h = 8.0 * s;
+                let mut bx_cur = bar_x;
+                let ideo_cols = [
+                    Color::from_rgba(196, 174, 118, 255), // Монархизм
+                    Color::from_rgba(76, 152, 228, 255),  // Демократия
+                    Color::from_rgba(212, 72, 68, 255),   // Коммунизм
+                    Color::from_rgba(218, 132, 54, 255),  // Национализм
+                ];
+                for i in 0..4 {
+                    let seg_w = bar_w * (c_pop[i] / 100.0).clamp(0.0, 1.0);
+                    draw_rectangle(bx_cur, bar_y, seg_w, bar_h, ideo_cols[i]);
+                    bx_cur += seg_w;
+                }
+                draw_rectangle_lines(bar_x, bar_y, bar_w, bar_h, 0.8 * s, Color::from_rgba(120, 120, 108, 220));
+                // Короткая легенда 4 партий (2×2)
+                for i in 0..4 {
+                    let lx = fx0 + 8.0 * s + (i % 2) as f32 * (fw0 * 0.49);
+                    let ly = sy0 + 36.5 * s + (i / 2) as f32 * 11.0 * s;
+                    draw_rectangle(lx, ly - 6.5 * s, 6.0 * s, 6.0 * s, ideo_cols[i]);
+                    let lbl = format!("{} {:.0}%", short_name(c_parties[i], 13), c_pop[i]);
+                    draw_txt(&lbl, lx + 8.5 * s, ly, 8.2 * s, if i == c_ideo.idx() { GOLD } else { LIGHTGRAY }, font);
+                }
                 if let Some(ov) = c_ov {
                     let ov_tag = self.sim.countries[ov].tag;
                     draw_txt(
