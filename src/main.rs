@@ -755,6 +755,7 @@ struct GameState {
     decision_cat: DecisionCategory,
     focus_scroll: Vec2,
     selected_focus: Option<usize>,
+    country_subtab: u8, // 0 = Законы, 1 = Советники и офицеры
     prod_picker_cat: u8, // 0=all, 1=rifles, 2=art, 3=support, 4=air, 5=navy/anchor
     prod_show_outdated: bool,
     prod_selected_model: [u8; 4], // chosen tier label index per line (0..3)
@@ -4676,6 +4677,7 @@ impl GameState {
             decision_cat: DecisionCategory::Politics,
             focus_scroll: Vec2::ZERO,
             selected_focus: Some(0),
+            country_subtab: 0,
             prod_picker_cat: 0,
             prod_show_outdated: false,
             prod_selected_model: [0; 4],
@@ -10235,11 +10237,27 @@ impl GameState {
                     draw_txt(t_lore, tx + 8.0 * s, ty + 34.0 * s, 7.6 * s, LIGHTGRAY, font);
                 }
 
-                // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО: КОМПАКТНАЯ ИКОНОЧНАЯ СЕТКА (50 ПВ) =====
+                // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО / СОВЕТНИКИ И ОФИЦЕРЫ =====
                 draw_line(dx + 10.0 * s, dy + 230.0 * s, dx + dw - 10.0 * s, dy + 230.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
-                draw_txt("ЗАКОНЫ И ПРАВИТЕЛЬСТВО", dx + 10.0 * s, dy + 245.0 * s, 11.4 * s, GOLD, font);
-                draw_txt("50 ПВ", dx + dw - 48.0 * s, dy + 245.0 * s, 10.2 * s, Color::from_rgba(220, 214, 188, 220), font);
+                let adv_cnt = self.sim.countries[self.player].advisor_count();
+                let st_y = dy + 232.5 * s;
+                let st_h = 18.0 * s;
+                for (tab_i, (tx, tw, lbl)) in [
+                    (dx + 10.0 * s, 140.0 * s, "ЗАКОНЫ (50 ПВ)".to_string()),
+                    (dx + 156.0 * s, 218.0 * s, format!("СОВЕТНИКИ И ОФИЦЕРЫ ({}/{})", adv_cnt, ADVISOR_COUNT)),
+                ].iter().enumerate() {
+                    let act = self.country_subtab == tab_i as u8;
+                    draw_rectangle(*tx, st_y, *tw, st_h, if act { Color::from_rgba(130, 102, 42, 248) } else { Color::from_rgba(32, 38, 44, 244) });
+                    draw_rectangle_lines(*tx, st_y, *tw, st_h, 1.1 * s, if act { GOLD } else { Color::from_rgba(92, 98, 86, 215) });
+                    draw_txt_centered(lbl, *tx + *tw * 0.5, st_y + 12.8 * s, 9.6 * s, if act { WHITE } else { LIGHTGRAY }, font);
+                    if tap.map(|p| p.x >= *tx && p.x <= *tx + *tw && p.y >= st_y && p.y <= st_y + st_h).unwrap_or(false) {
+                        self.country_subtab = tab_i as u8;
+                        ui_hit = true;
+                    }
+                }
+                draw_txt(&format!("ПВ: {:.0}", c_pp), dx + dw - 62.0 * s, dy + 245.0 * s, 9.4 * s, GOLD, font);
 
+                if self.country_subtab == 0 {
                 let icon_w = 54.0 * s;
                 let icon_h = 46.0 * s;
                 let icon_gap = 6.0 * s;
@@ -10310,6 +10328,90 @@ impl GameState {
                         self.sim.set_trade_law(self.player, *law);
                         ui_hit = true;
                     }
+                }
+                } else {
+                    // ===== ВКЛАДКА СОВЕТНИКОВ И ОФИЦЕРОВ (С БАФФАМИ И ДЕБАФФАМИ) =====
+                    let cw = (dw - 28.0 * s) * 0.5;
+                    let ch = 46.5 * s;
+                    let cgap = 8.0 * s;
+                    let y_start = dy + 255.0 * s;
+                    for (i, a) in ADVISORS.iter().enumerate() {
+                        let col = if a.is_officer { 1 } else { 0 };
+                        let row = i % 3;
+                        let cx = dx + 10.0 * s + col as f32 * (cw + cgap);
+                        let cy = y_start + row as f32 * (ch + 4.5 * s);
+                        let active = self.sim.countries[self.player].advisor_active(i);
+                        let can_buy = active || c_pp >= a.cost_pp;
+                        let bg = if active {
+                            if a.is_officer { Color::from_rgba(44, 54, 36, 250) } else { Color::from_rgba(52, 46, 30, 250) }
+                        } else {
+                            Color::from_rgba(22, 26, 28, 242)
+                        };
+                        let border = if active {
+                            GOLD
+                        } else if a.is_officer {
+                            Color::from_rgba(92, 118, 86, 210)
+                        } else {
+                            Color::from_rgba(128, 108, 72, 210)
+                        };
+                        draw_rectangle(cx, cy, cw, ch, bg);
+                        draw_rectangle(cx, cy, 3.0 * s, ch, if a.is_officer { Color::from_rgba(116, 176, 102, 240) } else { Color::from_rgba(218, 178, 86, 240) });
+                        draw_rectangle_lines(cx, cy, cw, ch, if active { 1.6 * s } else { 1.0 * s }, border);
+
+                        // Иконка-портрет (медальон)
+                        let ix = cx + 22.0 * s;
+                        let iy = cy + ch * 0.5;
+                        draw_circle(ix, iy, 14.0 * s, if a.is_officer { Color::from_rgba(32, 46, 30, 255) } else { Color::from_rgba(48, 38, 24, 255) });
+                        draw_circle_lines(ix, iy, 14.0 * s, 1.2 * s, if active { GOLD } else { border });
+                        if a.is_officer {
+                            draw_bat_icon(BattalionKind::Infantry, ix, iy, 15.0 * s);
+                        } else {
+                            draw_topbar_icon(0, ix, iy, 14.0 * s);
+                        }
+
+                        // Название и цена/статус
+                        draw_txt(a.name, cx + 41.0 * s, cy + 13.5 * s, 10.0 * s, if active { GOLD } else { WHITE }, font);
+                        let badge_txt = if active { "УВОЛИТЬ".to_string() } else { format!("{:.0} ПВ", a.cost_pp) };
+                        let badge_col = if active {
+                            Color::from_rgba(240, 140, 120, 255)
+                        } else if can_buy {
+                            Color::from_rgba(155, 225, 165, 255)
+                        } else {
+                            Color::from_rgba(150, 140, 130, 200)
+                        };
+                        draw_txt(&badge_txt, cx + cw - 48.0 * s, cy + 13.0 * s, 8.2 * s, badge_col, font);
+
+                        // Бафф (зелёный) и дебафф (красный)
+                        draw_txt(&format!("▲ {}", a.buff_txt), cx + 41.0 * s, cy + 27.5 * s, 8.2 * s, Color::from_rgba(118, 226, 132, 255), font);
+                        draw_txt(&format!("▼ {}", a.debuff_txt), cx + 41.0 * s, cy + 40.0 * s, 8.2 * s, Color::from_rgba(238, 112, 106, 255), font);
+
+                        if tap.map(|p| p.x >= cx && p.x <= cx + cw && p.y >= cy && p.y <= cy + ch).unwrap_or(false) {
+                            let c = &mut self.sim.countries[self.player];
+                            if active {
+                                c.advisors_mask &= !(1u8 << i);
+                            } else if c.pp >= a.cost_pp {
+                                c.pp -= a.cost_pp;
+                                c.advisors_mask |= 1u8 << i;
+                            }
+                            ui_hit = true;
+                        }
+                    }
+                    let (t_pp, t_pr, t_xp, t_st, t_ws) = self.sim.countries[self.player].advisor_totals();
+                    draw_txt_centered(
+                        &format!(
+                            "Σ эффектов: ПВ {:+.2}/д  |  Пр-во {:+.0}%  |  Опыт {:+.2}/д  |  Стаб. {:+.2}%/д  |  ВП {:+.2}%/д",
+                            t_pp,
+                            t_pr * 100.0,
+                            t_xp,
+                            t_st,
+                            t_ws
+                        ),
+                        dx + dw * 0.5,
+                        dy + dh - 21.5 * s,
+                        8.4 * s,
+                        GOLD,
+                        font,
+                    );
                 }
 
                 draw_txt_centered(
