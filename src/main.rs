@@ -9973,6 +9973,36 @@ impl GameState {
                 let owner_col = self.sim.countries[owner].color;
                 let owner_tag = self.sim.countries[owner].tag;
 
+                // Компактная полоска исторических ресурсов провинции над карточкой (1910)
+                let (p_coal, p_oil, p_iron, p_rub, p_tung) = {
+                    let p = &self.sim.provinces[pid];
+                    (p.coal, p.oil, p.iron, p.rubber, p.tungsten)
+                };
+                if p_coal > 0 || p_oil > 0 || p_iron > 0 || p_rub > 0 || p_tung > 0 {
+                    let ry_res = py - 21.0 * s;
+                    draw_rectangle(px, ry_res, pw, 19.0 * s, Color::from_rgba(16, 20, 24, 244));
+                    draw_rectangle_lines(px, ry_res, pw, 19.0 * s, 1.0 * s, Color::from_rgba(148, 122, 68, 220));
+                    let mut rx_cur = px + 6.0 * s;
+                    draw_txt("РЕС:", rx_cur, ry_res + 13.0 * s, 9.2 * s, GOLD, font);
+                    rx_cur += 32.0 * s;
+                    for (lbl, val, col) in [
+                        ("УГ", p_coal, Color::from_rgba(232, 186, 98, 255)),
+                        ("НФ", p_oil, Color::from_rgba(248, 214, 102, 255)),
+                        ("ЖЛ", p_iron, Color::from_rgba(162, 214, 242, 255)),
+                        ("КЧ", p_rub, Color::from_rgba(116, 232, 148, 255)),
+                        ("ВЛ", p_tung, Color::from_rgba(212, 178, 248, 255)),
+                    ] {
+                        if val > 0 {
+                            let tag = format!("{}:{}", lbl, val);
+                            let bw = 54.0 * s;
+                            draw_rectangle(rx_cur, ry_res + 2.5 * s, bw, 14.0 * s, Color::from_rgba(28, 34, 42, 240));
+                            draw_rectangle_lines(rx_cur, ry_res + 2.5 * s, bw, 14.0 * s, 0.8 * s, col);
+                            draw_txt_centered(&tag, rx_cur + bw * 0.5, ry_res + 12.6 * s, 9.2 * s, col, font);
+                            rx_cur += bw + 4.0 * s;
+                        }
+                    }
+                }
+
                 // Шапка карточки
                 draw_rectangle(px + 3.0 * s, py + 3.0 * s, pw - 6.0 * s, 25.0 * s, Color::from_rgba(26, 32, 26, 250));
                 draw_line(px + 3.0 * s, py + 28.0 * s, px + pw - 3.0 * s, py + 28.0 * s, 1.3 * s, Color::from_rgba(168, 138, 72, 235));

@@ -63,7 +63,7 @@ pub fn countries_1910() -> Vec<CountryDef> {
         CountryDef { tag: "ГВА", name: "Гватемала", color: [196, 166, 78], manpower: 65.0, treasury: 70.0 }, // 34
         CountryDef { tag: "ДАН", name: "Дания", color: [198, 88, 98], manpower: 120.0, treasury: 130.0 }, // 35
         CountryDef { tag: "ОМА", name: "Оман и Маскат", color: [164, 142, 106], manpower: 105.0, treasury: 85.0 }, // 36
-        CountryDef { tag: "НЕП", name: "Непал и Бутан", color: [178, 116, 132], manpower: 110.0, treasury: 85.0 }, // 37
+        CountryDef { tag: "НЕП", name: "Королевство Непал", color: [178, 116, 132], manpower: 75.0, treasury: 55.0 }, // 37
         CountryDef { tag: "ЧРН", name: "Королевство Черногория", color: [198, 92, 92], manpower: 55.0, treasury: 50.0 }, // 38
         CountryDef { tag: "ГРЕ", name: "Королевство Греция", color: [82, 152, 214], manpower: 120.0, treasury: 95.0 }, // 39
         CountryDef { tag: "БЛГ", name: "Царство Болгария", color: [88, 154, 114], manpower: 135.0, treasury: 105.0 }, // 40
@@ -89,6 +89,7 @@ pub fn countries_1910() -> Vec<CountryDef> {
         CountryDef { tag: "КОР", name: "Корейская империя", color: [188, 122, 116], manpower: 180.0, treasury: 90.0 }, // 60
         CountryDef { tag: "ФИЛ", name: "Филиппины", color: [112, 158, 198], manpower: 135.0, treasury: 95.0 }, // 61
         CountryDef { tag: "КОН", name: "Бельгийское Конго", color: [174, 156, 108], manpower: 140.0, treasury: 95.0 }, // 62
+        CountryDef { tag: "БУТ", name: "Королевство Бутан", color: [204, 152, 82], manpower: 35.0, treasury: 35.0 }, // 63
     ]
 }
 
@@ -458,7 +459,7 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Раджпутана", owner: 49, lon: 74.00, lat: 26.50, region: 6, factories: 0, terrain: 3 }, // 361
         ProvinceDef { name: "Гуджарат и Бомбей", owner: 49, lon: 73.00, lat: 20.50, region: 6, factories: 3, terrain: 0 }, // 362
         ProvinceDef { name: "Дели и Соединённые провинции", owner: 49, lon: 79.50, lat: 27.20, region: 6, factories: 3, terrain: 0 }, // 363
-        ProvinceDef { name: "Непал и Бутан", owner: 49, lon: 86.00, lat: 27.80, region: 6, factories: 0, terrain: 2 }, // 364
+        ProvinceDef { name: "Катманду и Непал", owner: 37, lon: 85.30, lat: 27.80, region: 6, factories: 1, terrain: 2 }, // 364
         ProvinceDef { name: "Центральные провинции", owner: 49, lon: 79.50, lat: 22.00, region: 6, factories: 0, terrain: 1 }, // 365
         ProvinceDef { name: "Бихар и Орисса", owner: 49, lon: 85.00, lat: 22.50, region: 6, factories: 2, terrain: 0 }, // 366
         ProvinceDef { name: "Бенгалия и Калькутта", owner: 49, lon: 89.50, lat: 24.20, region: 6, factories: 3, terrain: 0 }, // 367
@@ -902,7 +903,7 @@ pub fn provinces_1910() -> Vec<ProvinceDef> {
         ProvinceDef { name: "Маскат и Хаджар", owner: 36, lon: 57.80, lat: 23.20, region: 6, factories: 0, terrain: 2 }, // 805
         ProvinceDef { name: "Дофар", owner: 36, lon: 54.20, lat: 17.60, region: 6, factories: 0, terrain: 3 }, // 806
         ProvinceDef { name: "Договорный Оман", owner: 36, lon: 55.20, lat: 24.40, region: 6, factories: 0, terrain: 3 }, // 807
-        ProvinceDef { name: "Бутан и Восточные Гималаи", owner: 37, lon: 90.40, lat: 27.40, region: 6, factories: 2, terrain: 2 }, // 808
+        ProvinceDef { name: "Тхимпху и Бутан", owner: 63, lon: 90.40, lat: 27.40, region: 6, factories: 1, terrain: 2 }, // 808
         ProvinceDef { name: "Чиангмай и Северный Сиам", owner: 22, lon: 99.60, lat: 18.60, region: 6, factories: 0, terrain: 4 }, // 809
         ProvinceDef { name: "Исан и Корат", owner: 22, lon: 103.20, lat: 15.60, region: 6, factories: 0, terrain: 4 }, // 810
         ProvinceDef { name: "Южный Сиам и Малайский перешеек", owner: 22, lon: 99.38, lat: 10.62, region: 6, factories: 0, terrain: 4 }, // 811
@@ -1712,4 +1713,102 @@ pub fn historical_events() -> Vec<HistEventDef> {
         HistEventDef { year: 1914, month: 8,  day: 1,  title: "Германия объявила войну Российской империи!",         war: Some((1, 0)) },
         HistEventDef { year: 1914, month: 8,  day: 3,  title: "Германия объявила войну Франции!",                    war: Some((1, 3)) },
     ]
+}
+
+/// Исторические запасы ресурсов на 1910 год: (уголь, нефть, железо, каучук, вольфрам).
+pub fn province_resources_1910(name: &str, terrain: u8) -> (u16, u16, u16, u16, u16) {
+    // (уголь, нефть, железо, каучук, вольфрам)
+    if name.contains("Донбасс") {
+        (46, 0, 28, 0, 0) // Донбасс + Криворожский бассейн рядом
+    } else if name.contains("Баку") {
+        (2, 54, 4, 0, 0) // Крупнейший мировой центр нефтедобычи 1910 года
+    } else if name.contains("Вестфалия и Рур") {
+        (58, 0, 32, 0, 0)
+    } else if name.contains("Рейнланд") {
+        (24, 0, 14, 0, 0)
+    } else if name.contains("Силезия") {
+        (42, 0, 16, 0, 0)
+    } else if name.contains("Эльзас-Лотарингия") {
+        (18, 0, 38, 0, 0)
+    } else if name.contains("Лотарингия и Верден") {
+        (10, 0, 44, 0, 0)
+    } else if name.contains("Уэльс") {
+        (44, 0, 14, 0, 0)
+    } else if name.contains("Шотландия") {
+        (28, 0, 16, 0, 0)
+    } else if name.contains("Пенсильвания") {
+        (62, 10, 42, 0, 0)
+    } else if name.contains("Южный Техас") {
+        (4, 46, 2, 0, 0)
+    } else if name.contains("Северный Техас") || name.contains("Западный Техас") {
+        (2, 24, 2, 0, 0)
+    } else if name.contains("Южная Калифорния") {
+        (0, 34, 4, 0, 2)
+    } else if name.contains("Северная Калифорния") {
+        (2, 16, 6, 0, 4)
+    } else if name.contains("Валахия и Бухарест") {
+        (4, 28, 4, 0, 0) // Плоешти
+    } else if name.contains("Восточная Галиция") {
+        (6, 20, 4, 0, 0) // Борислав / Дрогобыч
+    } else if name.contains("Западная Галиция") {
+        (18, 2, 6, 0, 0)
+    } else if name.contains("Богемия") {
+        (24, 0, 14, 0, 2)
+    } else if name.contains("Моравия") {
+        (22, 0, 10, 0, 0)
+    } else if name.contains("Норрланд") {
+        (2, 0, 48, 0, 4) // Кируна
+    } else if name.contains("Пермь и Северный Урал") {
+        (14, 2, 26, 0, 8)
+    } else if name.contains("Уфа и Южный Урал") {
+        (10, 4, 24, 0, 6)
+    } else if name.contains("Харьков") {
+        (12, 0, 10, 0, 0)
+    } else if name.contains("Хузестан") {
+        (0, 32, 0, 0, 0) // Персидская нефть (Абадан / Месджеде-Солейман)
+    } else if name.contains("Северная Суматра") {
+        (2, 24, 0, 14, 0)
+    } else if name.contains("Южная Суматра") {
+        (2, 18, 0, 16, 0)
+    } else if name.contains("Ява") {
+        (2, 8, 2, 24, 0)
+    } else if name.contains("Британская Малайя") {
+        (2, 2, 4, 48, 12)
+    } else if name.contains("Амазонас") || name.contains("Риу-Бранку") {
+        (0, 0, 2, 34, 0)
+    } else if name.contains("Колумбийская Амазония") {
+        (0, 2, 0, 14, 0)
+    } else if name.contains("Нижнее Конго") || name.contains("Экваториальное Конго") || name.contains("Габон") {
+        (0, 0, 4, 26, 2)
+    } else if name.contains("Венесуэльские") {
+        (0, 22, 2, 0, 0)
+    } else if name.contains("Северная Аляска") {
+        (4, 14, 4, 0, 2)
+    } else if name.contains("Южное Онтарио") {
+        (6, 2, 22, 0, 4)
+    } else if name.contains("Кочабамба и Оруро") {
+        (0, 0, 6, 0, 28)
+    } else if name.contains("Северная Португалия") {
+        (2, 0, 4, 0, 18)
+    } else if name.contains("Шаньси") {
+        (36, 0, 18, 0, 2)
+    } else if name.contains("Фуцзянь") {
+        (8, 0, 6, 0, 18)
+    } else if name.contains("Северная Корея") {
+        (16, 0, 14, 0, 6)
+    } else if name.contains("Невада") {
+        (2, 0, 6, 0, 16)
+    } else if name.contains("Родезия") {
+        (8, 0, 6, 0, 16)
+    } else if name.contains("Хэнань") {
+        (14, 0, 8, 0, 0)
+    } else if name.contains("Уральск") {
+        (6, 10, 4, 0, 0)
+    } else if name.contains("Альберта") {
+        (14, 8, 4, 0, 2)
+    } else if terrain == 2 {
+        (4, 0, 4, 0, 1) // Горы: базовые залежи угля/руды
+    } else {
+        (0, 0, 0, 0, 0)
+    }
 }
