@@ -4720,7 +4720,8 @@ impl GameState {
     }
 
     fn reset_new_game(&mut self) {
-        let fresh = Sim::new();
+        let mut fresh = Sim::new();
+        fresh.apply_coastal_map(&self.prov_grid);
         let np = fresh.provinces.len();
         self.prov_stacks = vec![None; np];
         self.border_flags_buf.resize(np, false);
@@ -9897,7 +9898,7 @@ impl GameState {
                 draw_txt(&format!("Д:{}", my_divs), fx0 + 198.0 * s, sy0 + 84.0 * s, 9.6 * s, Color::from_rgba(208, 220, 198, 240), font);
                 draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 231.0 * s, sy0 + 84.0 * s, 9.4 * s, GOLD, font);
 
-                // Кнопка оккупированных территорий + нац. духи (дебаффы/баффы экономики и армии)
+                // Кнопка оккупированных территорий + нац. духи в виде иконок с подсказкой при наведении (как в HoI4!)
                 let occ_lbl = format!("ОККУП. ({})", occ_cnt);
                 if ui_button(dx + 10.0 * s, dy + 200.0 * s, 108.0 * s, 24.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
                     self.active_tab = 3;
@@ -9907,12 +9908,55 @@ impl GameState {
                 }
                 let ec_col = if econ_lvl < 0 { Color::from_rgba(232, 108, 102, 255) } else if econ_lvl == 0 { LIGHTGRAY } else { Color::from_rgba(116, 224, 130, 255) };
                 let ar_col = if army_lvl < 0 { Color::from_rgba(232, 108, 102, 255) } else if army_lvl == 0 { LIGHTGRAY } else { Color::from_rgba(116, 224, 130, 255) };
-                draw_rectangle(dx + 122.0 * s, dy + 200.0 * s, 154.0 * s, 24.0 * s, Color::from_rgba(24, 28, 34, 242));
-                draw_rectangle_lines(dx + 122.0 * s, dy + 200.0 * s, 154.0 * s, 24.0 * s, 1.0 * s, ec_col);
-                draw_txt(&format!("{} ({})", short_name(econ_sp.0, 14), econ_sp.1), dx + 126.0 * s, dy + 215.5 * s, 7.6 * s, ec_col, font);
-                draw_rectangle(dx + 280.0 * s, dy + 200.0 * s, 156.0 * s, 24.0 * s, Color::from_rgba(24, 28, 34, 242));
-                draw_rectangle_lines(dx + 280.0 * s, dy + 200.0 * s, 156.0 * s, 24.0 * s, 1.0 * s, ar_col);
-                draw_txt(&format!("{} ({})", short_name(army_sp.0, 14), army_sp.1), dx + 284.0 * s, dy + 215.5 * s, 7.6 * s, ar_col, font);
+                let mp_ui = Vec2::from(mouse_position());
+
+                // Иконка духа экономики
+                let eix = dx + 132.0 * s;
+                let eiy = dy + 199.0 * s;
+                let eiz = 26.0 * s;
+                draw_rectangle(eix, eiy, eiz, eiz, Color::from_rgba(22, 26, 32, 248));
+                draw_rectangle_lines(eix, eiy, eiz, eiz, 1.5 * s, ec_col);
+                draw_build_icon(BuildKind::CivFactory, eix + eiz * 0.5, eiy + eiz * 0.5, 17.0 * s);
+                draw_txt(if econ_lvl < 0 { "▼" } else if econ_lvl > 0 { "▲" } else { "•" }, eix + eiz - 7.0 * s, eiy + 9.0 * s, 8.0 * s, ec_col, font);
+                let hover_ec = mp_ui.x >= eix && mp_ui.x <= eix + eiz && mp_ui.y >= eiy && mp_ui.y <= eiy + eiz;
+
+                // Иконка духа армии
+                let aix = dx + 166.0 * s;
+                let aiy = dy + 199.0 * s;
+                let aiz = 26.0 * s;
+                draw_rectangle(aix, aiy, aiz, aiz, Color::from_rgba(22, 26, 32, 248));
+                draw_rectangle_lines(aix, aiy, aiz, aiz, 1.5 * s, ar_col);
+                draw_bat_icon(BattalionKind::Infantry, aix + aiz * 0.5, aiy + aiz * 0.5, 17.0 * s);
+                draw_txt(if army_lvl < 0 { "▼" } else if army_lvl > 0 { "▲" } else { "•" }, aix + aiz - 7.0 * s, aiy + 9.0 * s, 8.0 * s, ar_col, font);
+                let hover_ar = mp_ui.x >= aix && mp_ui.x <= aix + aiz && mp_ui.y >= aiy && mp_ui.y <= aiy + aiz;
+
+                draw_txt("← наведите на иконку духа", dx + 200.0 * s, dy + 215.5 * s, 8.4 * s, GRAY, font);
+
+                if hover_ec || hover_ar {
+                    let (t_title, t_mod, t_lore, t_col) = if hover_ec {
+                        (
+                            econ_sp.0,
+                            econ_sp.1,
+                            "Снимайте дебаффы и усиливайте промышленность через ветку «ЭКОНОМИКА» в фокусах.",
+                            ec_col,
+                        )
+                    } else {
+                        (
+                            army_sp.0,
+                            army_sp.1,
+                            "Реформируйте штаб и армию через ветку «АРМИЯ» в национальных фокусах.",
+                            ar_col,
+                        )
+                    };
+                    let tx = if hover_ec { eix } else { aix };
+                    let ty = eiy + eiz + 4.0 * s;
+                    let tw = 248.0 * s;
+                    let th = 48.0 * s;
+                    draw_rectangle(tx, ty, tw, th, Color::from_rgba(12, 16, 22, 252));
+                    draw_rectangle_lines(tx, ty, tw, th, 1.4 * s, t_col);
+                    draw_txt(&format!("{} ({})", t_title, t_mod), tx + 8.0 * s, ty + 16.0 * s, 10.2 * s, t_col, font);
+                    draw_txt(t_lore, tx + 8.0 * s, ty + 34.0 * s, 7.6 * s, LIGHTGRAY, font);
+                }
 
                 // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО: КОМПАКТНАЯ ИКОНОЧНАЯ СЕТКА (50 ПВ) =====
                 draw_line(dx + 10.0 * s, dy + 230.0 * s, dx + dw - 10.0 * s, dy + 230.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
