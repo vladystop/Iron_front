@@ -753,6 +753,8 @@ struct GameState {
     research_scroll: Vec2,
     research_dragging: bool,
     decision_cat: DecisionCategory,
+    focus_branch: u8,
+    focus_scroll: f32,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4513,6 +4515,8 @@ impl GameState {
             research_scroll: Vec2::ZERO,
             research_dragging: false,
             decision_cat: DecisionCategory::Politics,
+            focus_branch: 0,
+            focus_scroll: 0.0,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -7921,15 +7925,28 @@ impl GameState {
                 }
             }
 
-            // ===== ВКЛАДКА 9: НАЦИОНАЛЬНЫЕ ФОКУСЫ (АНТАНТА И ЦЕНТРАЛЬНЫЕ ДЕРЖАВЫ) =====
+            // ===== ВКЛАДКА 9: НАЦИОНАЛЬНЫЕ ФОКУСЫ (5 ВЕТОК · 36 ФОКУСОВ НА ДЕРЖАВУ) =====
             if self.active_tab == 9 && self.sim.peace_conf.is_none() {
-                let f_act = draw_focus_panel(self.player, &self.sim.countries[self.player], s, tap, font);
-                if tap.map(|p| p.x >= 10.0 * s && p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 406.0 * s).unwrap_or(false) {
+                let f_act = draw_focus_panel(
+                    self.player,
+                    &self.sim.countries[self.player],
+                    self.focus_branch,
+                    &mut self.focus_scroll,
+                    s,
+                    tap,
+                    font,
+                );
+                if tap.map(|p| p.x >= 10.0 * s && p.x <= 496.0 * s && p.y >= 64.0 * s && p.y <= 426.0 * s).unwrap_or(false) {
                     ui_hit = true;
                 }
                 match f_act {
                     FocusUiAction::Close => {
                         self.active_tab = 5;
+                        ui_hit = true;
+                    }
+                    FocusUiAction::SelectBranch(br) => {
+                        self.focus_branch = br;
+                        self.focus_scroll = 0.0;
                         ui_hit = true;
                     }
                     FocusUiAction::Start(fi) => {
