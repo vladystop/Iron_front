@@ -14,7 +14,7 @@ pub fn focus_branch_name(br: u8) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum FocusReward {
     Pp(f32),
     Stab(f32),
