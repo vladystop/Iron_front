@@ -8733,7 +8733,7 @@ impl GameState {
 
                     // Справа: иконка стали/ресурса
                     draw_circle(vp_x + vp_w - 22.0 * s, ry + 48.0 * s, 5.0 * s, Color::from_rgba(136, 186, 228, 245));
-                    draw_txt(&format!("{}", assigned.max(1)), vp_x + vp_w - 14.0 * s, ry + 51.5 * s, 8.6 * s, WHITE, font);
+                    draw_txt(&format!("{}", (*assigned).max(1)), vp_x + vp_w - 14.0 * s, ry + 51.5 * s, 8.6 * s, WHITE, font);
                 }
                 if let Some((lid, dlt)) = adj_cmd {
                     self.sim.adjust_prod_line(self.player, lid, dlt);
