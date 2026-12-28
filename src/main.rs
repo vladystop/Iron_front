@@ -10213,32 +10213,6 @@ impl GameState {
 
                 draw_txt("← наведите на иконку духа", dx + 200.0 * s, dy + 215.5 * s, 8.4 * s, GRAY, font);
 
-                if hover_ec || hover_ar {
-                    let (t_title, t_mod, t_lore, t_col) = if hover_ec {
-                        (
-                            econ_sp.0,
-                            econ_sp.1,
-                            "Снимайте дебаффы и усиливайте промышленность через ветку «ЭКОНОМИКА» в фокусах.",
-                            ec_col,
-                        )
-                    } else {
-                        (
-                            army_sp.0,
-                            army_sp.1,
-                            "Реформируйте штаб и армию через ветку «АРМИЯ» в национальных фокусах.",
-                            ar_col,
-                        )
-                    };
-                    let tx = if hover_ec { eix } else { aix };
-                    let ty = eiy + eiz + 4.0 * s;
-                    let tw = 248.0 * s;
-                    let th = 48.0 * s;
-                    draw_rectangle(tx, ty, tw, th, Color::from_rgba(12, 16, 22, 252));
-                    draw_rectangle_lines(tx, ty, tw, th, 1.4 * s, t_col);
-                    draw_txt(&format!("{} ({})", t_title, t_mod), tx + 8.0 * s, ty + 16.0 * s, 10.2 * s, t_col, font);
-                    draw_txt(t_lore, tx + 8.0 * s, ty + 34.0 * s, 7.6 * s, LIGHTGRAY, font);
-                }
-
                 // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО / СОВЕТНИКИ И ОФИЦЕРЫ =====
                 draw_line(dx + 10.0 * s, dy + 230.0 * s, dx + dw - 10.0 * s, dy + 230.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
                 let adv_cnt = self.sim.countries[self.player].advisor_count();
@@ -10424,6 +10398,37 @@ impl GameState {
                     GRAY,
                     font,
                 );
+
+                // Всплывающая подсказка национальных духов — ПОВЕРХ законов, советников и всех элементов панели!
+                if hover_ec || hover_ar {
+                    let (t_title, t_mod, t_l1, t_l2, t_col) = if hover_ec {
+                        (
+                            econ_sp.0,
+                            econ_sp.1,
+                            "Снимайте дебаффы и усиливайте промышленность",
+                            "через ветку «ЭКОНОМИКА» в национальных фокусах.",
+                            ec_col,
+                        )
+                    } else {
+                        (
+                            army_sp.0,
+                            army_sp.1,
+                            "Реформируйте генеральный штаб и армию",
+                            "через ветку «АРМИЯ» в национальных фокусах.",
+                            ar_col,
+                        )
+                    };
+                    let tw = 278.0 * s;
+                    let th = 56.0 * s;
+                    let tx = (if hover_ec { eix } else { aix }).min(dx + dw - tw - 8.0 * s);
+                    let ty = eiy + eiz + 4.0 * s;
+                    draw_rectangle(tx + 2.0 * s, ty + 2.0 * s, tw, th, Color::from_rgba(0, 0, 0, 145));
+                    draw_rectangle(tx, ty, tw, th, Color::from_rgba(12, 16, 22, 254));
+                    draw_rectangle_lines(tx, ty, tw, th, 1.5 * s, t_col);
+                    draw_txt(&format!("{} ({})", t_title, t_mod), tx + 9.0 * s, ty + 16.5 * s, 10.4 * s, t_col, font);
+                    draw_txt(t_l1, tx + 9.0 * s, ty + 33.0 * s, 8.6 * s, LIGHTGRAY, font);
+                    draw_txt(t_l2, tx + 9.0 * s, ty + 46.0 * s, 8.6 * s, LIGHTGRAY, font);
+                }
             }
             // ===== ВКЛАДКА 6: ДИПЛОМАТИЯ С ЧУЖОЙ СТРАНОЙ (ПРАВИТЕЛЬ + ОТНОШЕНИЯ + ЦЕЛЬ ВОЙНЫ + МИР) =====
             else if self.active_tab == 6 && self.sim.peace_conf.is_none() {
