@@ -9093,15 +9093,23 @@ impl GameState {
 
                 let nav_sup = self.sim.country_naval_supremacy(self.player);
                 let axp = self.sim.countries[self.player].army_xp;
-                draw_txt("ФЛОТ И АВИАЦИЯ", dx + 10.0 * s, dy + 19.0 * s, 14.5 * s, GOLD, font);
+                let my_conv = self.sim.countries[self.player].convoys;
+                let conv_on = self.sim.countries[self.player].convoy_prod_on;
+                draw_txt("ФЛОТ И АВИАЦИЯ", dx + 10.0 * s, dy + 19.0 * s, 13.5 * s, GOLD, font);
                 draw_txt(
-                    &format!("Мощь:{:.0} | Верфи:{} | Опыт:{:.0}", nav_sup, docks_f, axp),
-                    dx + 165.0 * s,
+                    &format!("Мощь:{:.0} | Верфи:{} | Конв:{}", nav_sup, docks_f, my_conv),
+                    dx + 148.0 * s,
                     dy + 19.0 * s,
-                    11.8 * s,
+                    10.6 * s,
                     Color::from_rgba(90, 225, 215, 255),
                     font,
                 );
+                let conv_lbl = if conv_on { "КОНВ: ВКЛ" } else { "КОНВ: ВЫКЛ" };
+                if ui_button(dx + dw - 118.0 * s, dy + 4.0 * s, 80.0 * s, 20.0 * s, conv_lbl, conv_on, s, tap, font) {
+                    self.sim.toggle_convoy_prod(self.player);
+                    ui_hit = true;
+                }
+                let _ = axp;
                 if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
                     self.active_tab = 0;
                     self.rebase_wing_idx = None;

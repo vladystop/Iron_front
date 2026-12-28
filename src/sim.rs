@@ -1621,6 +1621,9 @@ pub struct Country {
     pub active_focus: Option<u8>,
     pub focus_progress: f32,
     pub focus_done: u128,
+    pub convoys: u32,
+    pub convoy_prod_on: bool,
+    pub convoy_progress: f32,
     pub research: ResearchState,
 }
 
@@ -2289,6 +2292,9 @@ impl Sim {
                 active_focus: None,
                 focus_progress: 0.0,
                 focus_done: 0,
+                convoys: if cid <= 9 { 35 } else { 15 },
+                convoy_prod_on: true,
+                convoy_progress: 0.0,
                 research: ResearchState::init_for_country(cid),
             }})
             .collect();
@@ -3757,6 +3763,61 @@ impl Sim {
             return false;
         }
         true
+    }
+
+    pub fn toggle_convoy_prod(&mut self, cid: usize) {
+        let on = {
+            let c = &mut self.countries[cid];
+            c.convoy_prod_on = !c.convoy_prod_on;
+            c.convoy_prod_on
+        };
+        let cname = self.countries[cid].name;
+        if on {
+            self.push_log(format!("{}: верфи начали строить конвои.", cname));
+        } else {
+            self.push_log(format!("{}: постройка конвоев приостановлена.", cname));
+        }
+    }
+
+    /// Проверяет, является ли переход между соседними провинциями морским (нужны конвои).
+    /// Узкие разрешённые проходы: Корсика(1203)↔Сардиния(573)↔Пьемонт(175), Синай/Суэц(1083).
+    /// Сицилия(182) и прочие проливы/океаны требуют конвои (и господство на море при высадке на врага).
+    pub fn is_sea_crossing(&self, a: usize, b: usize) -> bool {
+        let pair = (a.min(b), a.max(b));
+        // Разрешённые исторические узкие переходы (как просил игрок)
+        const ALLOWED_LAND_BRIDGES: [(usize, usize); 3] = [
+            (175, 1203), // Пьемонт ↔ Корсика
+            (573, 1203), // Сардиния ↔ Корсика
+            (175, 573),  // Пьемонт ↔ Сардиния
+        ];
+        if ALLOWED_LAND_BRIDGES.contains(&pair) || a == 1083 || b == 1083 {
+            return false;
+        }
+        // Сицилия — только морем / конвоями!
+        if (a == 182 || b == 182) && a != b {
+            return true;
+        }
+        let (lon1, lat1) = (self.provinces[a].lon, self.provinces[a].lat);
+        let (lon2, lat2) = (self.provinces[b].lon, self.provinces[b].lat);
+        let mut dlon = (lon1 - lon2).abs();
+        if dlon > 180.0 {
+            dlon = 360.0 - dlon;
+        }
+        let dlat = (lat1 - lat2).abs();
+        const SEA_STRAITS: [(usize, usize); 71] = [
+            (1, 356), (13, 134), (17, 423), (48, 70), (53, 130), (65, 70), (71, 72), (72, 79),
+            (130, 146), (130, 147), (130, 158), (131, 145), (132, 136), (134, 135), (134, 197),
+            (144, 252), (155, 256), (181, 205), (182, 210), (182, 258),
+            (209, 307), (210, 307), (262, 370), (263, 317), (284, 318), (285, 318), (288, 318),
+            (298, 305), (299, 306), (354, 401), (354, 402), (354, 403), (370, 371),
+            (373, 410), (373, 414), (393, 400), (393, 408), (397, 408), (397, 414),
+            (398, 407), (399, 407), (400, 407), (400, 408), (401, 402), (402, 403), (404, 423),
+            (406, 407), (408, 414), (408, 423), (409, 414), (409, 416), (409, 417), (409, 421),
+            (411, 412), (413, 415), (413, 416), (413, 417), (413, 424), (416, 417), (417, 418),
+            (418, 428), (419, 420), (419, 421), (419, 428), (420, 421), (420, 422), (421, 423),
+            (422, 433), (431, 432), (431, 433), (431, 434),
+        ];
+        dlon > 16.0 || dlat > 14.0 || SEA_STRAITS.contains(&pair)
     }
 
     pub fn queue_ship_template(&mut self, cid: usize, tpl_idx: usize) -> bool {
@@ -6427,37 +6488,45 @@ impl Sim {
 
         let first_step = path[0];
         let first_owner = self.provinces[first_step].owner;
-        let (lon1, lat1) = (self.provinces[from_prov].lon, self.provinces[from_prov].lat);
-        let (lon2, lat2) = (self.provinces[first_step].lon, self.provinces[first_step].lat);
-        let mut dlon = (lon1 - lon2).abs();
-        if dlon > 180.0 {
-            dlon = 360.0 - dlon;
+        // Проверяем морские переходы и наличие конвоев на КАЖДОМ шаге маршрута!
+        let n_divs = self.divisions.iter().filter(|d| d.owner == player && d.province == from_prov).count() as u32;
+        if n_divs == 0 {
+            return;
         }
-        let dlat = (lat1 - lat2).abs();
-        let pair = (from_prov.min(first_step), from_prov.max(first_step));
-        const SEA_STRAITS: [(usize, usize); 71] = [
-            (1, 356), (13, 134), (17, 423), (48, 70), (53, 130), (65, 70), (71, 72), (72, 79),
-            (130, 146), (130, 147), (130, 158), (131, 145), (132, 136), (134, 135), (134, 197),
-            (144, 252), (155, 256), (181, 205), (182, 210), (182, 258),
-            (209, 307), (210, 307), (262, 370), (263, 317), (284, 318), (285, 318), (288, 318),
-            (298, 305), (299, 306), (354, 401), (354, 402), (354, 403), (370, 371),
-            (373, 410), (373, 414), (393, 400), (393, 408), (397, 408), (397, 414),
-            (398, 407), (399, 407), (400, 407), (400, 408), (401, 402), (402, 403), (404, 423),
-            (406, 407), (408, 414), (408, 423), (409, 414), (409, 416), (409, 417), (409, 421),
-            (411, 412), (413, 415), (413, 416), (413, 417), (413, 424), (416, 417), (417, 418),
-            (418, 428), (419, 420), (419, 421), (419, 428), (420, 421), (420, 422), (421, 423),
-            (422, 433), (431, 432), (431, 433), (431, 434),
-        ];
-        let is_sea_crossing = dlon > 35.0 || dlat > 25.0 || SEA_STRAITS.contains(&pair);
-        if is_sea_crossing && first_owner != player {
-            let my_nav = self.country_naval_supremacy(player);
-            let en_nav = self.country_naval_supremacy(first_owner);
-            if en_nav > my_nav * 1.25 {
+        let mut has_sea = false;
+        let mut hostile_sea_owner: Option<usize> = None;
+        let mut prev_p = from_prov;
+        for &step_p in &path {
+            if self.is_sea_crossing(prev_p, step_p) {
+                has_sea = true;
+                let s_owner = self.provinces[step_p].owner;
+                if s_owner != player && hostile_sea_owner.is_none() {
+                    hostile_sea_owner = Some(s_owner);
+                }
+            }
+            prev_p = step_p;
+        }
+        if has_sea {
+            let avail_c = self.countries[player].convoys;
+            if avail_c < n_divs {
                 self.push_log(format!(
-                    "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
-                    self.countries[first_owner].tag, en_nav, my_nav
+                    "Не хватает конвоев для морского перехода! Нужно {} (есть {}). Стройте конвои на верфях (ВМФ).",
+                    n_divs, avail_c
                 ));
                 return;
+            }
+            if let Some(en_cid) = hostile_sea_owner {
+                let my_nav = self.country_naval_supremacy(player);
+                let en_nav = self.country_naval_supremacy(en_cid);
+                if en_nav > my_nav * 1.25 {
+                    self.push_log(format!(
+                        "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
+                        self.countries[en_cid].tag, en_nav, my_nav
+                    ));
+                    return;
+                }
+                // Боевая морская высадка расходует 1 конвой на дивизию
+                self.countries[player].convoys = self.countries[player].convoys.saturating_sub(n_divs);
             }
         }
 
@@ -6862,6 +6931,14 @@ impl Sim {
             let at_war = self.is_country_at_war(cid);
             {
                 let c = &mut self.countries[cid];
+                // Постройка конвоев на военных верфях (как в HoI4)
+                if c.convoy_prod_on && docks > 0 {
+                    c.convoy_progress += docks as f32 * 0.55;
+                    while c.convoy_progress >= 1.0 {
+                        c.convoy_progress -= 1.0;
+                        c.convoys = c.convoys.saturating_add(1);
+                    }
+                }
                 let tr_m = c.trade_law.prod_mult();
                 c.manpower += daily_mp;
                 c.pp = (c.pp + 0.65).min(9999.0);
