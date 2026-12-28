@@ -1,5 +1,5 @@
 use crate::decisions::{ALL_DECISIONS, DECISION_COUNT, DecisionId};
-use crate::focuses::{FocusReward, focuses_for_country};
+use crate::focuses::{FocusReward, focus_locked_by_excl, focuses_for_country};
 use crate::geo_shapes::compute_coastal_provinces;
 use crate::research::*;
 use crate::world_1910::*;
@@ -1624,10 +1624,39 @@ pub struct Country {
     pub convoys: u32,
     pub convoy_prod_on: bool,
     pub convoy_progress: f32,
+    pub econ_spirit_lvl: i8, // -1=нач. индустр. (-20%), 0=нейтр., +1=модерн. (+10%), +2=лидер (+20%)
+    pub army_spirit_lvl: i8, // -1=децентрал. армия, 0=нейтр., +1=реформ., +2=элитная армия
     pub research: ResearchState,
 }
 
 impl Country {
+    pub fn econ_spirit_label(&self) -> (&'static str, &'static str) {
+        match self.econ_spirit_lvl {
+            i if i < 0 => ("Нач. индустриализация", "-20% пр-во"),
+            0 => ("Переходн. экономика", "0% бонус"),
+            1 => ("Развитая индустрия", "+10% пр-во"),
+            _ => ("Промышл. сверхдержава", "+20% пр-во"),
+        }
+    }
+
+    pub fn econ_prod_mult(&self) -> f32 {
+        match self.econ_spirit_lvl {
+            i if i < 0 => 0.80,
+            0 => 1.00,
+            1 => 1.10,
+            _ => 1.20,
+        }
+    }
+
+    pub fn army_spirit_label(&self) -> (&'static str, &'static str) {
+        match self.army_spirit_lvl {
+            i if i < 0 => ("Децентрализ. армия", "нужна реформа"),
+            0 => ("Регулярная армия", "0% бонус"),
+            1 => ("Реформиров. штаб", "+10% орг."),
+            _ => ("Военная машина", "+20% орг."),
+        }
+    }
+
     /// Плавно меняет популярность указанной идеологии, сохраняя сумму 100%.
     #[allow(dead_code)]
     pub fn shift_party_pop(&mut self, target: Ideology, delta: f32) {
@@ -2295,6 +2324,8 @@ impl Sim {
                 convoys: if cid <= 9 { 35 } else { 15 },
                 convoy_prod_on: true,
                 convoy_progress: 0.0,
+                econ_spirit_lvl: if cid == 1 || cid == 4 || cid == 7 { 1 } else if cid == 0 || cid == 2 || cid == 3 || cid == 5 || cid == 6 || cid == 9 { -1 } else { 0 },
+                army_spirit_lvl: if cid == 1 || cid == 3 { 1 } else if cid == 0 || cid == 2 || cid == 5 || cid == 6 || cid == 7 || cid == 9 { -1 } else { 0 },
                 research: ResearchState::init_for_country(cid),
             }})
             .collect();
@@ -2847,7 +2878,8 @@ impl Sim {
         let f = &list[idx];
         let done = (self.countries[cid].focus_done & (1u128 << f.idx)) != 0;
         let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u128 << p)) != 0).unwrap_or(true);
-        if done || self.countries[cid].active_focus.is_some() || !pre_ok {
+        let excl_locked = focus_locked_by_excl(list, self.countries[cid].focus_done, self.countries[cid].active_focus, f);
+        if done || excl_locked || self.countries[cid].active_focus.is_some() || !pre_ok {
             return false;
         }
         self.countries[cid].active_focus = Some(idx as u8);
@@ -6951,7 +6983,7 @@ impl Sim {
                     c.war_support = (c.war_support - 0.01).max(30.0);
                 }
 
-                let out_m = c.research.factory_output_mult();
+                let out_m = c.research.factory_output_mult() * c.econ_prod_mult();
                 let eff_g = c.research.factory_eff_gain_mult();
                 if c.line_rifles > 0 {
                     c.eff_rifles = (c.eff_rifles + 0.0022 * eff_g).min(1.0);
@@ -7197,6 +7229,12 @@ impl Sim {
                             FocusReward::Rifles(v) => self.countries[cid].rifles += v,
                             FocusReward::Artillery(v) => self.countries[cid].artillery += v,
                             FocusReward::ResearchSlot => { self.countries[cid].research.grant_slot(); }
+                            FocusReward::ImproveEconSpirit => {
+                                self.countries[cid].econ_spirit_lvl = (self.countries[cid].econ_spirit_lvl + 1).clamp(-1, 2);
+                            }
+                            FocusReward::ImproveArmySpirit => {
+                                self.countries[cid].army_spirit_lvl = (self.countries[cid].army_spirit_lvl + 1).clamp(-1, 2);
+                            }
                             FocusReward::PartyPop { ideo, delta } => {
                                 let target = match ideo {
                                     0 => Ideology::Monarchist,

@@ -754,6 +754,7 @@ struct GameState {
     research_dragging: bool,
     decision_cat: DecisionCategory,
     focus_scroll: Vec2,
+    selected_focus: Option<usize>,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4599,6 +4600,7 @@ impl GameState {
             research_dragging: false,
             decision_cat: DecisionCategory::Politics,
             focus_scroll: Vec2::ZERO,
+            selected_focus: Some(0),
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -7630,6 +7632,23 @@ impl GameState {
                 self.editing_tpl = false;
                 ui_hit = true;
             }
+            // Отдельная вкладка «РЕСУРСЫ» (active_tab == 10)
+            if 648.0 * s <= right_guard + 6.0 * s {
+                let rx_tab = 568.0 * s;
+                let rw_tab = 76.0 * s;
+                let r_act = self.active_tab == 10;
+                draw_rectangle(rx_tab, tb_y, rw_tab, tb_h, if r_act { Color::from_rgba(68, 56, 32, 250) } else { Color::from_rgba(32, 38, 42, 248) });
+                draw_rectangle(rx_tab, tb_y, rw_tab, 2.0 * s, if r_act { GOLD } else { Color::from_rgba(112, 138, 120, 225) });
+                draw_rectangle_lines(rx_tab, tb_y, rw_tab, tb_h, if r_act { 1.4 * s } else { 1.0 * s }, if r_act { GOLD } else { Color::from_rgba(92, 110, 102, 235) });
+                draw_txt_centered("РЕСУРСЫ", rx_tab + rw_tab * 0.5, tb_y + 17.5 * s, 9.4 * s, if r_act { GOLD } else { Color::from_rgba(202, 232, 208, 255) }, font);
+                if tap.map(|p| p.x >= rx_tab && p.x <= rx_tab + rw_tab && p.y >= tb_y && p.y <= tb_y + tb_h).unwrap_or(false) {
+                    self.active_tab = if self.active_tab == 10 { 0 } else { 10 };
+                    self.build_brush = None;
+                    self.rebase_wing_idx = None;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+            }
             if self.sim.tech_alert_count > 0 || free_res_top > 0 {
                 let pulse_dot = 0.6 + 0.4 * (self.anim_time * 5.0).sin();
                 let dot_col = if self.sim.tech_alert_count > 0 {
@@ -8105,6 +8124,7 @@ impl GameState {
                     self.player,
                     &self.sim.countries[self.player],
                     &mut self.focus_scroll,
+                    &mut self.selected_focus,
                     s,
                     sw,
                     sh,
@@ -8124,6 +8144,48 @@ impl GameState {
                         ui_hit = true;
                     }
                     FocusUiAction::None => {}
+                }
+            }
+
+            // ===== ВКЛАДКА 10: ОТДЕЛЬНАЯ ПАНЕЛЬ РЕСУРСОВ 1910 =====
+            if self.active_tab == 10 && self.sim.peace_conf.is_none() {
+                let dx = 10.0 * s;
+                let dy = 84.0 * s;
+                let dw = 412.0 * s;
+                let dh = 304.0 * s;
+                draw_rectangle(dx + 3.0 * s, dy + 4.0 * s, dw, dh, Color::from_rgba(0, 0, 0, 128));
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(14, 18, 24, 248));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.6 * s, Color::from_rgba(136, 168, 128, 240));
+                draw_txt("РЕСУРСЫ СТРАНЫ (1910)", dx + 12.0 * s, dy + 20.0 * s, 13.6 * s, GOLD, font);
+                if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, "X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    ui_hit = true;
+                }
+                let rtot = self.sim.country_resources(self.player);
+                let rrows: [(&str, u32, &str, Color); 6] = [
+                    ("Уголь", rtot.coal, "энергия, заводы и железные дороги", Color::from_rgba(176, 184, 196, 255)),
+                    ("Нефть", rtot.oil, "флот, бронетехника и авиация", Color::from_rgba(222, 168, 86, 255)),
+                    ("Железо", rtot.iron, "сталь, пушки, винтовки и корабли", Color::from_rgba(136, 186, 228, 255)),
+                    ("Каучук", rtot.rubber, "шины, техника и изоляция", Color::from_rgba(128, 212, 132, 255)),
+                    ("Вольфрам", rtot.tungsten, "тяжёлая артиллерия и бронебойные", Color::from_rgba(226, 132, 108, 255)),
+                    ("Алюминий", rtot.aluminum, "бокситы, дирижабли и аэропланы", Color::from_rgba(168, 224, 242, 255)),
+                ];
+                for (i, (rn, val, rdesc, rcol)) in rrows.iter().enumerate() {
+                    let ry = dy + 32.0 * s + i as f32 * 38.0 * s;
+                    draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 33.0 * s, Color::from_rgba(22, 28, 36, 244));
+                    draw_rectangle(dx + 8.0 * s, ry, 4.0 * s, 33.0 * s, *rcol);
+                    draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 33.0 * s, 0.9 * s, Color::from_rgba(64, 74, 88, 210));
+                    draw_txt(rn, dx + 18.0 * s, ry + 15.0 * s, 11.4 * s, *rcol, font);
+                    draw_txt(rdesc, dx + 18.0 * s, ry + 27.5 * s, 8.6 * s, LIGHTGRAY, font);
+                    draw_txt(&format!("{:>5}", val), dx + dw - 62.0 * s, ry + 21.0 * s, 13.8 * s, WHITE, font);
+                }
+                if ui_button(dx + 10.0 * s, dy + dh - 34.0 * s, dw - 20.0 * s, 26.0 * s, "ГЕОЛОГОРАЗВЕДКА В РЕШЕНИЯХ →", false, s, tap, font) {
+                    self.active_tab = 8;
+                    self.decision_cat = DecisionCategory::Resources;
+                    ui_hit = true;
+                }
+                if tap.map(|p| p.x >= dx && p.x <= dx + dw && p.y >= dy && p.y <= dy + dh).unwrap_or(false) {
+                    ui_hit = true;
                 }
             }
 
@@ -8642,7 +8704,7 @@ impl GameState {
                 }
                 draw_txt(
                     if conv_on && docks_f > 0 {
-                        "Верфи строят конвои автоматически каждый день."
+                        "Верфи строят конвои автоматически (+0.55/д на верфь)."
                     } else if docks_f == 0 {
                         "Постройте военную верфь в прибрежной провинции."
                     } else {
@@ -9759,9 +9821,9 @@ impl GameState {
                 }
 
                 // Блок: строй, 4-цветная диаграмма популярности партий (1910) + правящая и альт. партии
-                let (c_ideo, c_gov, c_pop, c_parties) = {
+                let (c_ideo, c_gov, c_pop, c_parties, econ_sp, army_sp, econ_lvl, army_lvl) = {
                     let c = &self.sim.countries[self.player];
-                    (c.ideology, c.gov_type, c.party_pop, c.party_names)
+                    (c.ideology, c.gov_type, c.party_pop, c.party_names, c.econ_spirit_label(), c.army_spirit_label(), c.econ_spirit_lvl, c.army_spirit_lvl)
                 };
                 let sy0 = dy + 98.0 * s;
                 draw_rectangle(fx0, sy0, fw0, 96.0 * s, Color::from_rgba(22, 27, 23, 242));
@@ -9829,14 +9891,22 @@ impl GameState {
                 draw_txt(&format!("Д:{}", my_divs), fx0 + 198.0 * s, sy0 + 84.0 * s, 9.6 * s, Color::from_rgba(208, 220, 198, 240), font);
                 draw_txt(&format!("Ф:{}/{}/{}", cf, mf, df), fx0 + 231.0 * s, sy0 + 84.0 * s, 9.4 * s, GOLD, font);
 
-                // Кнопка оккупированных территорий
-                let occ_lbl = format!("ОККУПИРОВАННЫЕ ТЕРРИТОРИИ ({})", occ_cnt);
-                if ui_button(dx + 10.0 * s, dy + 200.0 * s, dw - 20.0 * s, 24.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
+                // Кнопка оккупированных территорий + нац. духи (дебаффы/баффы экономики и армии)
+                let occ_lbl = format!("ОККУП. ({})", occ_cnt);
+                if ui_button(dx + 10.0 * s, dy + 200.0 * s, 108.0 * s, 24.0 * s, &occ_lbl, occ_cnt > 0, s, tap, font) {
                     self.active_tab = 3;
                     self.army_subtab = 1;
                     self.editing_tpl = false;
                     ui_hit = true;
                 }
+                let ec_col = if econ_lvl < 0 { Color::from_rgba(232, 108, 102, 255) } else if econ_lvl == 0 { LIGHTGRAY } else { Color::from_rgba(116, 224, 130, 255) };
+                let ar_col = if army_lvl < 0 { Color::from_rgba(232, 108, 102, 255) } else if army_lvl == 0 { LIGHTGRAY } else { Color::from_rgba(116, 224, 130, 255) };
+                draw_rectangle(dx + 122.0 * s, dy + 200.0 * s, 154.0 * s, 24.0 * s, Color::from_rgba(24, 28, 34, 242));
+                draw_rectangle_lines(dx + 122.0 * s, dy + 200.0 * s, 154.0 * s, 24.0 * s, 1.0 * s, ec_col);
+                draw_txt(&format!("{} ({})", short_name(econ_sp.0, 14), econ_sp.1), dx + 126.0 * s, dy + 215.5 * s, 7.6 * s, ec_col, font);
+                draw_rectangle(dx + 280.0 * s, dy + 200.0 * s, 156.0 * s, 24.0 * s, Color::from_rgba(24, 28, 34, 242));
+                draw_rectangle_lines(dx + 280.0 * s, dy + 200.0 * s, 156.0 * s, 24.0 * s, 1.0 * s, ar_col);
+                draw_txt(&format!("{} ({})", short_name(army_sp.0, 14), army_sp.1), dx + 284.0 * s, dy + 215.5 * s, 7.6 * s, ar_col, font);
 
                 // ===== ЗАКОНЫ И ПРАВИТЕЛЬСТВО: КОМПАКТНАЯ ИКОНОЧНАЯ СЕТКА (50 ПВ) =====
                 draw_line(dx + 10.0 * s, dy + 230.0 * s, dx + dw - 10.0 * s, dy + 230.0 * s, 1.0 * s, Color::from_rgba(104, 96, 74, 210));
