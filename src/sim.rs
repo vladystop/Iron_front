@@ -1620,7 +1620,7 @@ pub struct Country {
     pub decision_cd: [u16; DECISION_COUNT],
     pub active_focus: Option<u8>,
     pub focus_progress: f32,
-    pub focus_done: u16,
+    pub focus_done: u64,
     pub research: ResearchState,
 }
 
@@ -2833,8 +2833,8 @@ impl Sim {
             return false;
         }
         let f = &list[idx];
-        let done = (self.countries[cid].focus_done & (1u16 << f.idx)) != 0;
-        let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u16 << p)) != 0).unwrap_or(true);
+        let done = (self.countries[cid].focus_done & (1u64 << f.idx)) != 0;
+        let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u64 << p)) != 0).unwrap_or(true);
         if done || self.countries[cid].active_focus.is_some() || !pre_ok {
             return false;
         }
@@ -7102,7 +7102,7 @@ impl Sim {
                 if self.countries[cid].focus_progress >= f.days as f32 {
                     self.countries[cid].active_focus = None;
                     self.countries[cid].focus_progress = 0.0;
-                    self.countries[cid].focus_done |= 1u16 << f.idx;
+                    self.countries[cid].focus_done |= 1u64 << f.idx;
                     for &rw in f.rewards {
                         match rw {
                             FocusReward::Pp(v) => self.countries[cid].pp += v,
