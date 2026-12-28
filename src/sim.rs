@@ -1,4 +1,5 @@
 use crate::decisions::{ALL_DECISIONS, DECISION_COUNT, DecisionId};
+use crate::focuses::{FocusReward, focuses_for_country};
 use crate::geo_shapes::compute_coastal_provinces;
 use crate::research::*;
 use crate::world_1910::*;
@@ -1617,6 +1618,9 @@ pub struct Country {
     pub party_pop: [f32; 4],
     pub party_names: [&'static str; 4],
     pub decision_cd: [u16; DECISION_COUNT],
+    pub active_focus: Option<u8>,
+    pub focus_progress: f32,
+    pub focus_done: u16,
     pub research: ResearchState,
 }
 
@@ -2279,6 +2283,9 @@ impl Sim {
                 party_pop,
                 party_names,
                 decision_cd: [0; DECISION_COUNT],
+                active_focus: None,
+                focus_progress: 0.0,
+                focus_done: 0,
                 research: ResearchState::init_for_country(cid),
             }})
             .collect();
@@ -2818,6 +2825,23 @@ impl Sim {
         }
         let (rc, rm) = self.factory_tribute_received(cid);
         (civ + rc, mil + rm)
+    }
+
+    pub fn start_focus(&mut self, cid: usize, idx: usize) -> bool {
+        let list = focuses_for_country(cid);
+        if idx >= list.len() {
+            return false;
+        }
+        let f = &list[idx];
+        let done = (self.countries[cid].focus_done & (1u16 << f.idx)) != 0;
+        let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u16 << p)) != 0).unwrap_or(true);
+        if done || self.countries[cid].active_focus.is_some() || !pre_ok {
+            return false;
+        }
+        self.countries[cid].active_focus = Some(idx as u8);
+        self.countries[cid].focus_progress = 0.0;
+        self.push_log(format!("{}: начат фокус «{}»", self.countries[cid].name, f.title));
+        true
     }
 
     pub fn execute_decision(&mut self, cid: usize, id: DecisionId) -> bool {
@@ -7070,6 +7094,39 @@ impl Sim {
             for cd in &mut self.countries[cid].decision_cd {
                 if *cd > 0 {
                     *cd -= 1;
+                }
+            }
+            if let Some(fi) = self.countries[cid].active_focus {
+                let f = focuses_for_country(cid)[fi as usize];
+                self.countries[cid].focus_progress += 1.0;
+                if self.countries[cid].focus_progress >= f.days as f32 {
+                    self.countries[cid].active_focus = None;
+                    self.countries[cid].focus_progress = 0.0;
+                    self.countries[cid].focus_done |= 1u16 << f.idx;
+                    for &rw in f.rewards {
+                        match rw {
+                            FocusReward::Pp(v) => self.countries[cid].pp += v,
+                            FocusReward::Stab(v) => self.countries[cid].stability = (self.countries[cid].stability + v).clamp(0.0, 100.0),
+                            FocusReward::WarSup(v) => self.countries[cid].war_support = (self.countries[cid].war_support + v).clamp(0.0, 100.0),
+                            FocusReward::ArmyXp(v) => self.countries[cid].army_xp += v,
+                            FocusReward::Rifles(v) => self.countries[cid].rifles += v,
+                            FocusReward::Artillery(v) => self.countries[cid].artillery += v,
+                            FocusReward::ResearchSlot => { self.countries[cid].research.grant_slot(); }
+                            FocusReward::Resource { kind, amount } => {
+                                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| p.civ_factories).map(|(i, _)| i) {
+                                    match kind {
+                                        0 => self.provinces[pid].coal = self.provinces[pid].coal.saturating_add(amount),
+                                        1 => self.provinces[pid].oil = self.provinces[pid].oil.saturating_add(amount),
+                                        2 => self.provinces[pid].iron = self.provinces[pid].iron.saturating_add(amount),
+                                        3 => self.provinces[pid].rubber = self.provinces[pid].rubber.saturating_add(amount),
+                                        4 => self.provinces[pid].tungsten = self.provinces[pid].tungsten.saturating_add(amount),
+                                        _ => self.provinces[pid].aluminum = self.provinces[pid].aluminum.saturating_add(amount),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    self.push_log(format!("{}: завершён фокус «{}»!", self.countries[cid].name, f.title));
                 }
             }
             let done_techs = self.countries[cid].research.tick_day();
