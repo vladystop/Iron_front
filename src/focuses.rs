@@ -1,16 +1,32 @@
 use crate::sim::Country;
 use macroquad::prelude::*;
 
-pub const FOCUS_COUNT: usize = 36;
-pub const FOCUS_BRANCH_COUNT: usize = 5;
+pub const FOCUS_COUNT: usize = 56;
+pub const FOCUS_COLS: usize = 8;
 
-pub fn focus_branch_name(br: u8) -> &'static str {
-    match br {
-        0 => "ПОЛИТ",
-        1 => "ЭКОН",
-        2 => "АРМИЯ",
-        3 => "ФЛОТ",
-        _ => "АВИА",
+pub fn focus_col_name(col: u8) -> &'static str {
+    match col {
+        0 => "МОНАРХ.",
+        1 => "ДЕМОКР.",
+        2 => "КОММУН.",
+        3 => "НАЦИОН.",
+        4 => "ЭКОНОМИКА",
+        5 => "АРМИЯ",
+        6 => "ФЛОТ",
+        _ => "АВИАЦИЯ",
+    }
+}
+
+pub fn focus_col_color(col: u8) -> Color {
+    match col {
+        0 => Color::from_rgba(218, 192, 118, 255),
+        1 => Color::from_rgba(88, 168, 242, 255),
+        2 => Color::from_rgba(228, 86, 78, 255),
+        3 => Color::from_rgba(232, 142, 58, 255),
+        4 => Color::from_rgba(238, 198, 92, 255),
+        5 => Color::from_rgba(128, 206, 128, 255),
+        6 => Color::from_rgba(104, 212, 232, 255),
+        _ => Color::from_rgba(154, 198, 246, 255),
     }
 }
 
@@ -23,6 +39,7 @@ pub enum FocusReward {
     Rifles(f32),
     Artillery(f32),
     ResearchSlot,
+    PartyPop { ideo: u8, delta: f32 }, // 0=mon,1=dem,2=com,3=nat
     Resource { kind: u8, amount: u16 }, // 0=coal,1=oil,2=iron,3=rubber,4=tung,5=alum
 }
 
@@ -31,7 +48,8 @@ pub struct FocusDef {
     pub idx: usize,
     pub days: u16,
     pub prereq: Option<usize>,
-    pub branch: u8, // 0=Politics,1=Industry,2=Army,3=Navy,4=Air
+    pub col: u8,
+    pub row: u8,
     pub title: &'static str,
     pub hint: &'static str,
     pub rewards: &'static [FocusReward],
@@ -40,384 +58,584 @@ pub struct FocusDef {
 pub fn focuses_for_country(cid: usize) -> &'static [FocusDef; FOCUS_COUNT] {
     use FocusReward::*;
     static RUS: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Реформа Столыпина", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Третьеиюньская система", hint: "+25 ПВ · +4% стаб.", rewards: &[Pp(25.0), Stab(4.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Охранное отделение", hint: "+35 ПВ · +3% стаб.", rewards: &[Pp(35.0), Stab(3.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Земские съезды", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  4, days: 45, prereq: Some(2) , branch: 0, title: "Славянский комитет", hint: "+30 ПВ · +6% подд. войны", rewards: &[Pp(30.0), WarSup(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Союз с Францией", hint: "+40 ПВ · +8% подд. войны", rewards: &[Pp(40.0), WarSup(8.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Антанта с Британией", hint: "+45 ПВ · +5% стаб.", rewards: &[Pp(45.0), Stab(5.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Манифест единства", hint: "+10% стаб. · +8% ВП", rewards: &[Stab(10.0), WarSup(8.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Шахты Донбасса", hint: "+18 УГ · +10 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 10 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Индустрия Урала", hint: "+18 ЖЛ · +12 УГ", rewards: &[Resource { kind: 2, amount: 18 }, Resource { kind: 0, amount: 12 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Бакинская нефть", hint: "+20 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 20 }, Pp(20.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Путиловский завод", hint: "+220 винт. · +60 арт.", rewards: &[Rifles(220.0), Artillery(60.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Академия наук", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Транссибирская ветка", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Вольфрам Забайкалья", hint: "+14 ВЛ · +10 АЛ", rewards: &[Resource { kind: 4, amount: 14 }, Resource { kind: 5, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Импер. технопарк", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Большая программа", hint: "+250 винт. · +20 опыт", rewards: &[Rifles(250.0), ArmyXp(20.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовка Мосина", hint: "+300 винт. · +10 опыт", rewards: &[Rifles(300.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Путиловские орудия", hint: "+80 арт. · +15 опыт", rewards: &[Artillery(80.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Казачьи корпуса", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Осадная артиллерия", hint: "+110 арт. · +15 опыт", rewards: &[Artillery(110.0), ArmyXp(15.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Реформа Генштаба", hint: "+35 опыт · +5% стаб.", rewards: &[ArmyXp(35.0), Stab(5.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Осовецкие форты", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Офицерская академия", hint: "+30 опыт · +5% ВП", rewards: &[ArmyXp(30.0), WarSup(5.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Автоброневой дивизион", hint: "+25 опыт · +60 арт.", rewards: &[ArmyXp(25.0), Artillery(60.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Брусиловская доктрина", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Программа 1912 года", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Балтийские верфи", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Черноморская эскадра", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Линкоры Севастополь", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Минные заграждения", hint: "+20 опыт · +4% стаб.", rewards: &[ArmyXp(20.0), Stab(4.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Подводные лодки Барс", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Офицерская возд. школа", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Заводы РБВЗ Сикорского", hint: "+12 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 12 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Бомбардир. «Илья Муромец»", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Императорский возд. флот", hint: "+30 опыт · +35 ПВ", rewards: &[ArmyXp(30.0), Pp(35.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Реформа Столыпина", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Третьеиюньский блок", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Охранное отделение", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Славянский комитет", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Союз с Францией", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Антанта с Британией", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Голос Гос. Думы", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Союз кадетов", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Ответств. министерство", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Земская республика", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Конституц. хартия", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Демократич. Россия", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Съезд большевиков", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Рабочие стачки", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Советы рабочих", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Штурм самодержавия", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Декрет о земле", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Советская Республика", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Союз рус. народа", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Нац. манифест", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Черносотенный корпус", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Мобилизация духа", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Имперская диктатура", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Единая и Неделимая", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Шахты Донбасса", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Индустрия Урала", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Бакинская нефть", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Бокситы Тихвина", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Академия наук", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Транссибирская ветка", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Вольфрам Забайкалья", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Путиловский завод", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Волга-Балт канал", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Импер. технопарк", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Большая программа", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Винтовка Мосина", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Путиловские орудия", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Казачьи корпуса", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Осадная артиллерия", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Реформа Генштаба", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Осовецкие форты", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Офицерская академия", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Автоброневой дивиз.", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Брусиловская доктрина", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Ударные армии", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Победный прорыв", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Программа 1912", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Балтийские верфи", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Черноморск. эскадра", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Линкоры Севастополь", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Минные заграждения", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Подлодки типа Барс", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Офицерск. возд. школа", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Заводы РБВЗ", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "«Илья Муромец»", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Импер. возд. флот", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static GER: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Блок канцлера Бетмана", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Единство рейхстага", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Место под солнцем", hint: "+35 ПВ · +7% ВП", rewards: &[Pp(35.0), WarSup(7.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Закон о прессе", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Тройственный союз", hint: "+40 ПВ · +6% стаб.", rewards: &[Pp(40.0), Stab(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Военная конвенция", hint: "+30 ПВ · +8% ВП", rewards: &[Pp(30.0), WarSup(8.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Багдадский курс", hint: "+40 ПВ · +6% ВП", rewards: &[Pp(40.0), WarSup(6.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Гражданский мир 1914", hint: "+10% стаб. · +8% ВП", rewards: &[Stab(10.0), WarSup(8.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Рурский бум", hint: "+20 УГ · +16 ЖЛ", rewards: &[Resource { kind: 0, amount: 20 }, Resource { kind: 2, amount: 16 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Сталь Круппа", hint: "+16 ЖЛ · +12 АЛ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 5, amount: 12 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Уголь Силезии", hint: "+18 УГ · +20 ПВ", rewards: &[Resource { kind: 0, amount: 18 }, Pp(20.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Синтетич. аммиак", hint: "+14 КЧ · +25 ПВ", rewards: &[Resource { kind: 3, amount: 14 }, Pp(25.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Институты Вильгельма", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Железные дороги", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Вольфрамовые сплавы", hint: "+16 ВЛ · +12 ЖЛ", rewards: &[Resource { kind: 4, amount: 16 }, Resource { kind: 2, amount: 12 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Хим. картель IG", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "План Шлиффена", hint: "+280 винт. · +8% ВП", rewards: &[Rifles(280.0), WarSup(8.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовка Маузера 98", hint: "+320 винт. · +10 опыт", rewards: &[Rifles(320.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Гаубицы Круппа", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Прусский Генштаб", hint: "+30 опыт · +5% стаб.", rewards: &[ArmyXp(30.0), Stab(5.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Большая Берта", hint: "+120 арт. · +15 опыт", rewards: &[Artillery(120.0), ArmyXp(15.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Резервные корпуса", hint: "+240 винт. · +20 опыт", rewards: &[Rifles(240.0), ArmyXp(20.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Штурмовые батальоны", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Инженеры Эльзаса", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Танковый комитет A7V", hint: "+25 опыт · +60 арт.", rewards: &[ArmyXp(25.0), Artillery(60.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Доктрина Хутьера", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Флот Тирпица", hint: "+25 опыт · +35 ПВ", rewards: &[ArmyXp(25.0), Pp(35.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Верфи Киля", hint: "+16 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 16 }, ArmyXp(20.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Кильский канал", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Дредноуты Кайзера", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Неогранич. подв. война", hint: "+30 опыт · +7% ВП", rewards: &[ArmyXp(30.0), WarSup(7.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Флот Открытого моря", hint: "+35 опыт · +6% ВП", rewards: &[ArmyXp(35.0), WarSup(6.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Дирижабли Цеппелин", hint: "+15 опыт · +25 ПВ", rewards: &[ArmyXp(15.0), Pp(25.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Заводы Фоккера", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Воздушные цирки", hint: "+25 опыт · +7% ВП", rewards: &[ArmyXp(25.0), WarSup(7.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Luftstreitkräfte", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Блок Бетмана", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Единство рейхстага", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Место под солнцем", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Тройственный союз", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Военная конвенция", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Гражданский мир 1914", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Прогрессивн. блок", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Власть рейхстага", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Права рабочих", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Парламент. реформа", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Федерация земель", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Германск. Республика", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Кружок Спартака", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Стачки Рура", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Красная гвардия", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Всеобщий Совет", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Советск. промышл.", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Республика Советов", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Пангерманский союз", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Железная воля", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Молодой Фронт", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Милитаризм Кайзера", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Диктатура штаба", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Величие Рейха", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Рурский бум", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Сталь Круппа", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Уголь Силезии", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Алюминий Баварии", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Институты Вильгельма", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Железные дороги", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Синтетич. аммиак", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Берлинские верфи", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Вольфрамовые сплавы", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Хим. картель IG", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "План Шлиффена", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Маузер 98", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Гаубицы Круппа", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Прусский Генштаб", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Большая Берта", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Резервные корпуса", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Штурмовые батальоны", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Инженеры Эльзаса", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Комитет A7V", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Доктрина Хутьера", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Элитные гренадеры", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Кампфгруппы", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Флот Тирпица", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Верфи Киля", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Кильский канал", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Дредноуты Кайзера", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Подводная война", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Флот Открытого моря", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Дирижабли Цеппелин", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Заводы Фоккера", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Воздушные цирки", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Luftstreitkräfte", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static AUH: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Единство империи", hint: "+10% стаб. · +25 ПВ", rewards: &[Stab(10.0), Pp(25.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Австро-венг. диалог", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Балканская политика", hint: "+35 ПВ · +7% ВП", rewards: &[Pp(35.0), WarSup(7.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Совет короны", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Пакт с Берлином", hint: "+35 ПВ · +6% ВП", rewards: &[Pp(35.0), WarSup(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Аннексионный курс", hint: "+35 ПВ · +8% ВП", rewards: &[Pp(35.0), WarSup(8.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Укрепление авторитета", hint: "+8% стаб. · +30 ПВ", rewards: &[Stab(8.0), Pp(30.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Держава Габсбургов", hint: "+10% стаб. · +6% ВП", rewards: &[Stab(10.0), WarSup(6.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Галицийская нефть", hint: "+18 НФ · +10 УГ", rewards: &[Resource { kind: 1, amount: 18 }, Resource { kind: 0, amount: 10 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Шахты Богемии", hint: "+16 УГ · +14 ЖЛ", rewards: &[Resource { kind: 0, amount: 16 }, Resource { kind: 2, amount: 14 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Заводы Шкода", hint: "+90 арт. · +200 винт.", rewards: &[Artillery(90.0), Rifles(200.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Дунайская торговля", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Венская академия", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Штирийская сталь", hint: "+14 ЖЛ · +12 АЛ", rewards: &[Resource { kind: 2, amount: 14 }, Resource { kind: 5, amount: 12 }] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Карпатский вольфрам", hint: "+14 ВЛ · +10 УГ", rewards: &[Resource { kind: 4, amount: 14 }, Resource { kind: 0, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Пражский политех", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Реформа Конрада", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовки Манлихера", hint: "+280 винт. · +10 опыт", rewards: &[Rifles(280.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Мортиры Шкода 305мм", hint: "+100 арт. · +15 опыт", rewards: &[Artillery(100.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Альпийские стрелки", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Гонвед и Ландвер", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Крепость Перемышль", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Тирольская оборона", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Единый штаб k.u.k.", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Бронепоезда Галиции", hint: "+25 опыт · +60 арт.", rewards: &[ArmyXp(25.0), Artillery(60.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Ударный кулак", hint: "+35 опыт · +8% ВП", rewards: &[ArmyXp(35.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "База Пола", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Верфи Триеста", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Класс Тегеттхофф", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Оборона Адриатики", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Подлодки SM U", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Дунайская флотилия", hint: "+25 опыт · +30 ПВ", rewards: &[ArmyXp(25.0), Pp(30.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Импер. авиапарк", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Заводы Лонер", hint: "+12 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 12 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Горная разведка", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "k.u.k. Luftfahrtruppen", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Единство империи", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Австро-венг. диалог", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Балканская политика", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Пакт с Берлином", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Совет короны", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Держава Габсбургов", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Парламент Вены", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Права народов", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Дунайская хартия", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Союз республик", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Свободн. собрания", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Соединённые Штаты", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Венский съезд", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Стачки в Богемии", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Советы Будапешта", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Красная Дунайская", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Народный контроль", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Дунайская Коммуна", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Национал. лига", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Имперская стража", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Поход на Балканы", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Воля Вены", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Сильный штаб", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Великая Австрия", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Галицийская нефть", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Шахты Богемии", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Штирийская сталь", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Бокситы Венгрии", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Венская академия", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Дунайская торговля", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Карпатский вольфрам", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Заводы Шкода", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Железн. узел Праги", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Пражский политех", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Реформа Конрада", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Винтовки Манлихера", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Мортиры 305мм", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Альпийские стрелки", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Гонвед и Ландвер", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Крепость Перемышль", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Тирольская оборона", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Единый штаб k.u.k.", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Бронепоезда Галиции", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Ударный кулак", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Карпатские егеря", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Железная стена", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "База Пола", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Верфи Триеста", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Класс Тегеттхофф", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Оборона Адриатики", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Подлодки SM U", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Дунайская флотилия", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Импер. авиапарк", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Заводы Лонер", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Горная разведка", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Luftfahrtruppen", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static FRA: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Священный союз", hint: "+30 ПВ · +7% стаб.", rewards: &[Pp(30.0), Stab(7.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Реформа Третьей респ.", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Реваншизм", hint: "+30 ПВ · +8% ВП", rewards: &[Pp(30.0), WarSup(8.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Парламентское единство", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Укрепить Антанту", hint: "+40 ПВ · +6% стаб.", rewards: &[Pp(40.0), Stab(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Колониальный совет", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Память об Эльзасе", hint: "+30 ПВ · +8% ВП", rewards: &[Pp(30.0), WarSup(8.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Воля Республики", hint: "+10% стаб. · +7% ВП", rewards: &[Stab(10.0), WarSup(7.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Бокситы Прованса", hint: "+18 АЛ · +10 ЖЛ", rewards: &[Resource { kind: 5, amount: 18 }, Resource { kind: 2, amount: 10 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Железо Лотарингии", hint: "+18 ЖЛ · +12 УГ", rewards: &[Resource { kind: 2, amount: 18 }, Resource { kind: 0, amount: 12 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Заводы Шнейдер", hint: "+85 арт. · +180 винт.", rewards: &[Artillery(85.0), Rifles(180.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Каучук Индокитая", hint: "+16 КЧ · +25 ПВ", rewards: &[Resource { kind: 3, amount: 16 }, Pp(25.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Сорбонна и наука", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Парижские арсеналы", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Уголь Па-де-Кале", hint: "+18 УГ · +10 ВЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 4, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Политехникум", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Закон о 3 годах", hint: "+240 винт. · +8% ВП", rewards: &[Rifles(240.0), WarSup(8.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Пушки Soixante-Quinze", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Винтовка Лебеля", hint: "+280 винт. · +10 опыт", rewards: &[Rifles(280.0), ArmyXp(10.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "План XVII", hint: "+25 опыт · +60 арт.", rewards: &[ArmyXp(25.0), Artillery(60.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Укрепления Вердена", hint: "+7% стаб. · +25 ПВ", rewards: &[Stab(7.0), Pp(25.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Иностранный легион", hint: "+20 опыт · +6% ВП", rewards: &[ArmyXp(20.0), WarSup(6.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Тактика маршала Фоша", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Танки Рено FT", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Тяжёлая артиллерия", hint: "+110 арт. · +15 опыт", rewards: &[Artillery(110.0), ArmyXp(15.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Огневой вал", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Флот Средиземноморья", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "База Тулон", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Линкоры Курбэ", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Конвои Атлантики", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Атлантические мины", hint: "+20 опыт · +4% стаб.", rewards: &[ArmyXp(20.0), Stab(4.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Эскортные эсминцы", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Школа Блерио", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Заводы СПАД", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Истребит. Ньюпор", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Aéronautique Militaire", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Аксьон Франсез", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Союз роялистов", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Слово маршалов", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Реставрация короны", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Католический пакт", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Королевство Франция", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Священный союз", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Третья республика", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Единство палат", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Укрепить Антанту", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Колониальный совет", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Воля Республики", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Наследие Коммуны", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Стачки Лиона", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Красная гвардия", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Фронт рабочих", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Национализация", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Соц. Республика", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Лига патриотов", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Реваншизм", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Память об Эльзасе", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Стальная Франция", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Нац. диктатура", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Великая Нация", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Бокситы Прованса", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Железо Лотарингии", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Уголь Па-де-Кале", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Заводы Рено", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Сорбонна и наука", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Парижские арсеналы", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Каучук Индокитая", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Заводы Шнейдер", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Лионский шёлк", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Политехникум", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Закон о 3 годах", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Пушки 75мм", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Винтовка Лебеля", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "План XVII", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Укрепления Вердена", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Иностранный легион", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Тактика Фоша", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Танки Рено FT", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Тяжёлая артиллерия", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Огневой вал", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Бронекулак", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Победа на Марне", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Флот Средиземноморья", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "База Тулон", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Линкоры Курбэ", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Конвои Атлантики", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Атлантические мины", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Эскортные эсминцы", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Школа Блерио", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Заводы СПАД", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Истребители Ньюпор", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Aéronautique", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static BRI: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Закон о парламенте", hint: "+30 ПВ · +7% стаб.", rewards: &[Pp(30.0), Stab(7.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Имперская конфер.", hint: "+8% стаб. · +6% ВП", rewards: &[Stab(8.0), WarSup(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Гарантии Бельгии", hint: "+35 ПВ · +8% ВП", rewards: &[Pp(35.0), WarSup(8.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Связь с доминионами", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Договор с Францией", hint: "+40 ПВ · +6% ВП", rewards: &[Pp(40.0), WarSup(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Колониальная служба", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Индийский совет", hint: "+40 ПВ · +5% стаб.", rewards: &[Pp(40.0), Stab(5.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Владычица морей", hint: "+10% стаб. · +8% ВП", rewards: &[Stab(10.0), WarSup(8.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Уголь Уэльса", hint: "+20 УГ · +10 ЖЛ", rewards: &[Resource { kind: 0, amount: 20 }, Resource { kind: 2, amount: 10 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Нефть Персии", hint: "+20 НФ · +10 КЧ", rewards: &[Resource { kind: 1, amount: 20 }, Resource { kind: 3, amount: 10 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Заводы Виккерс", hint: "+80 арт. · +200 винт.", rewards: &[Artillery(80.0), Rifles(200.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Каучук Малайи", hint: "+18 КЧ · +20 ПВ", rewards: &[Resource { kind: 3, amount: 18 }, Pp(20.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Оксфордский совет", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Сталь Шеффилда", hint: "+16 ЖЛ · +12 АЛ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 5, amount: 12 }] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Вольфрам Бирмы", hint: "+16 ВЛ · +10 УГ", rewards: &[Resource { kind: 4, amount: 16 }, Resource { kind: 0, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Кембридж и наука", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Экспед. силы (BEF)", hint: "+260 винт. · +50 арт.", rewards: &[Rifles(260.0), Artillery(50.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовки Ли-Энфилд", hint: "+300 винт. · +10 опыт", rewards: &[Rifles(300.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Пулемёты Виккерс", hint: "+20 опыт · +60 арт.", rewards: &[ArmyXp(20.0), Artillery(60.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Территор. армия", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Корпуса ANZAC", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Реформы Холдейна", hint: "+30 опыт · +5% стаб.", rewards: &[ArmyXp(30.0), Stab(5.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Комитет сухоп. кораблей", hint: "+25 опыт · +50 арт.", rewards: &[ArmyXp(25.0), Artillery(50.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Танки Mark I", hint: "+35 опыт · +70 арт.", rewards: &[ArmyXp(35.0), Artillery(70.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Артиллерия Соммы", hint: "+100 арт. · +20 опыт", rewards: &[Artillery(100.0), ArmyXp(20.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Закон о призыве", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Морской закон 1910", hint: "+25 опыт · +40 ПВ", rewards: &[ArmyXp(25.0), Pp(40.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Гранд-Флит", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Верфи Клайда", hint: "+16 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 16 }, ArmyXp(20.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Супердредноуты", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Блокада Северн. моря", hint: "+30 опыт · +7% ВП", rewards: &[ArmyXp(30.0), WarSup(7.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Система конвоев", hint: "+30 опыт · +5% стаб.", rewards: &[ArmyXp(30.0), Stab(5.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Королевск. лётный корпус", hint: "+15 опыт · +25 ПВ", rewards: &[ArmyXp(15.0), Pp(25.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Заводы Сопвич", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Морская авиация RNAS", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Создание RAF", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Закон о парламенте", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Имперская конфер.", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Связь с доминионами", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Колониальная служба", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Индийский совет", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Владычица морей", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Либеральн. реформа", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Союз лейбористов", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Гомруль Ирландии", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Открытые рынки", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Всеобщее право", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Народная Империя", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Британск. соцпартия", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Стачки шахтёров", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Советы Уэльса", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Красная Британия", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Общие заводы", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Союз Коммун", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Имперская лига", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Железный флот", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Английская воля", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Защита колоний", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Жёсткий кабинет", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Правит Британия", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Уголь Уэльса", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Сталь Шеффилда", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Нефть Персии", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Алюминий Шотландии", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Оксфордский совет", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Лондонский Сити", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Каучук Малайи", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Заводы Виккерс", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Вольфрам Бирмы", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Кембридж и наука", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Экспед. силы BEF", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Винтовки Ли-Энфилд", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Пулемёты Виккерс", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Территор. армия", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Корпуса ANZAC", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Реформы Холдейна", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Комитет кораблей", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Танки Mark I", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Артиллерия Соммы", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Закон о призыве", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Канадский корпус", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Наступление 100 дней", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Морской закон 1910", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Гранд-Флит", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Верфи Клайда", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Супердредноуты", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Блокада Сев. моря", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Система конвоев", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Лётный корпус RFC", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Заводы Сопвич", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Морская ав. RNAS", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Создание RAF", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static OTT: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Реформы младотурок", hint: "+8% стаб. · +25 ПВ", rewards: &[Stab(8.0), Pp(25.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Османизм", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Курс Энвер-паши", hint: "+30 ПВ · +8% ВП", rewards: &[Pp(30.0), WarSup(8.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Укрепление проливов", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Союз с Германией", hint: "+40 ПВ · +7% ВП", rewards: &[Pp(40.0), WarSup(7.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Призыв к джихаду", hint: "+30 ПВ · +8% ВП", rewards: &[Pp(30.0), WarSup(8.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Реформа вилайетов", hint: "+8% стаб. · +30 ПВ", rewards: &[Stab(8.0), Pp(30.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Высокая Порта", hint: "+10% стаб. · +6% ВП", rewards: &[Stab(10.0), WarSup(6.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Багдадская ж/д", hint: "+16 НФ · +10 УГ", rewards: &[Resource { kind: 1, amount: 16 }, Resource { kind: 0, amount: 10 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Уголь Зонгулдака", hint: "+16 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 16 }, Resource { kind: 2, amount: 12 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Нефть Мосула", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Арсенал Топхане", hint: "+180 винт. · +50 арт.", rewards: &[Rifles(180.0), Artillery(50.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Универс. Стамбула", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Железо Анатолии", hint: "+14 ЖЛ · +10 АЛ", rewards: &[Resource { kind: 2, amount: 14 }, Resource { kind: 5, amount: 10 }] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Вольфрам Малой Азии", hint: "+14 ВЛ · +10 УГ", rewards: &[Resource { kind: 4, amount: 14 }, Resource { kind: 0, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Инженерная школа", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Воен. миссия Германии", hint: "+220 винт. · +20 опыт", rewards: &[Rifles(220.0), ArmyXp(20.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовки Маузер", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Батареи Дарданелл", hint: "+80 арт. · +15 опыт", rewards: &[Artillery(80.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Низам-корпуса", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Пустынная конница", hint: "+20 опыт · +6% ВП", rewards: &[ArmyXp(20.0), WarSup(6.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Реформа Сандерса", hint: "+30 опыт · +5% стаб.", rewards: &[ArmyXp(30.0), Stab(5.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Оборона Галлиполи", hint: "+30 опыт · +7% стаб.", rewards: &[ArmyXp(30.0), Stab(7.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Кавказский фронт", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Полевая артиллерия", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Щит империи", hint: "+35 опыт · +8% ВП", rewards: &[ArmyXp(35.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Доки Золотого Рога", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Крейсеры Проливов", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Закупка дредноутов", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Мины Босфора", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Защита Эгейского моря", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Османский флот", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Лётная школа Ешилькёй", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Немецкие инструкторы", hint: "+20 опыт · +10 АЛ", rewards: &[ArmyXp(20.0), Resource { kind: 5, amount: 10 }] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Разведка Синая", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Османская авиация", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Власть Султана", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Халифат и единство", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Двор Топкапы", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Поддержка улемов", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Традиции империи", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Великий Халифат", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Парламент Порты", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Либеральн. союз", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Равенство народов", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Реформа вилайетов", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Торговая свобода", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Конституц. Порта", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Кружок рабочих", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Стачки Измира", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Советы Анатолии", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Народный фронт", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Земля крестьянам", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Соц. Анатолия", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Младотурки", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Курс Энвер-паши", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Османизм", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Союз с Германией", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Призыв к единству", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Великий Туран", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Уголь Зонгулдака", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Железо Анатолии", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Нефть Мосула", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Багдадская ж/д", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Универс. Стамбула", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Порты Леванта", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Бокситы Тавра", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Арсенал Топхане", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Вольфрам М. Азии", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Инженерная школа", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Воен. миссия", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Винтовки Маузер", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Батареи Дарданелл", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Низам-корпуса", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Пустынная конница", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Реформа Сандерса", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Оборона Галлиполи", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Кавказский фронт", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Полевая артиллерия", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Щит империи", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Ударная пехота", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Гвардия Проливов", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Доки Золотого Рога", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Крейсеры Проливов", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Закупка дредноутов", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Мины Босфора", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Защита Эгеи", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Османский флот", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Школа Ешилькёй", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Немецк. инструкторы", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Разведка Синая", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Османская авиация", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static ITA: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Реформа Джолитти", hint: "+30 ПВ · +8% стаб.", rewards: &[Pp(30.0), Stab(8.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Всеобщее право", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Ирредентизм", hint: "+30 ПВ · +8% ВП", rewards: &[Pp(30.0), WarSup(8.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Савойский престиж", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Кампания в Ливии", hint: "+16 НФ · +8% ВП", rewards: &[Resource { kind: 1, amount: 16 }, WarSup(8.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Пересмотр союзов", hint: "+35 ПВ · +6% ВП", rewards: &[Pp(35.0), WarSup(6.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Средиземномор. курс", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Великая Италия", hint: "+10% стаб. · +7% ВП", rewards: &[Stab(10.0), WarSup(7.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Индустрия Севера", hint: "+16 ЖЛ · +12 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 12 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Заводы FIAT Турин", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Альпийская энергетика", hint: "+30 ПВ · +12 АЛ", rewards: &[Pp(30.0), Resource { kind: 5, amount: 12 }] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Сталь Терни", hint: "+16 ЖЛ · +12 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 12 }] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Римская академия", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Железн. дороги Юга", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Сардинские рудники", hint: "+14 ВЛ · +12 ЖЛ", rewards: &[Resource { kind: 4, amount: 14 }, Resource { kind: 2, amount: 12 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Политех Милана", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Берсальеры", hint: "+220 винт. · +20 опыт", rewards: &[Rifles(220.0), ArmyXp(20.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовка Каркано", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Горная артиллерия", hint: "+80 арт. · +15 опыт", rewards: &[Artillery(80.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Альпини", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Ливийский опыт", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Штаб Кадорны", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Отряды Ардити", hint: "+30 опыт · +7% ВП", rewards: &[ArmyXp(30.0), WarSup(7.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Изонцские позиции", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Тяжёлые гаубицы", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Реформа Диаса", hint: "+35 опыт · +8% стаб.", rewards: &[ArmyXp(35.0), Stab(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Адриатический флот", hint: "+25 опыт · +30 ПВ", rewards: &[ArmyXp(25.0), Pp(30.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Верфи Генуи", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Линкор Данте Алигьери", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "База Таранто", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Катера MAS", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Владычество в Адриатике", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Дирижабли Форланини", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Заводы Капрони", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Альпийская разведка", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Корпус ВВС Италии", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Реформа Джолитти", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Савойский престиж", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Единство короны", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Кампания в Ливии", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Средиземномор. курс", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Империя Савойи", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Всеобщее право", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Блок радикалов", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Реформа Юга", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Мирный договор", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Союз с Антантой", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Республика Италии", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Рабочий Турин", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Красное двухлетие", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Советы Милана", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Поход рабочих", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Коллект. заводы", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Советская Италия", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Национал. союз", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Ирредентизм", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Футуризм и воля", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Марш на Рим", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Корпоративн. путь", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Mare Nostrum", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Индустрия Севера", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Сталь Терни", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Ливийская нефть", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Альпийск. гидро", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Римская академия", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Железн. дороги Юга", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Сардинские рудники", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Заводы FIAT", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Вольфрам Калабрии", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Политех Милана", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Берсальеры", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Винтовка Каркано", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Горная артиллерия", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Альпини", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Ливийский опыт", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Штаб Кадорны", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Отряды Ардити", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Изонцские позиции", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Тяжёлые гаубицы", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Реформа Диаса", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Бронемашины Lancia", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Прорыв Витторио", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Адриатический флот", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Верфи Генуи", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Данте Алигьери", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "База Таранто", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Катера MAS", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Хозяева Адриатики", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Дирижабли Форланини", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Заводы Капрони", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Альпийск. разведка", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Корпус ВВС Италии", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static USA: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Прогрессивная эра", hint: "+35 ПВ · +7% стаб.", rewards: &[Pp(35.0), Stab(7.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Федеральный резерв", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Доктрина Монро", hint: "+35 ПВ · +6% ВП", rewards: &[Pp(35.0), WarSup(6.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Панамский канал", hint: "+40 ПВ · +8% стаб.", rewards: &[Pp(40.0), Stab(8.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Антитрестовские меры", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Дипломатия доллара", hint: "+40 ПВ · +5% стаб.", rewards: &[Pp(40.0), Stab(5.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Закон о нейтралитете", hint: "+30 ПВ · +5% ВП", rewards: &[Pp(30.0), WarSup(5.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Американский век", hint: "+10% стаб. · +8% ВП", rewards: &[Stab(10.0), WarSup(8.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Пенсильванский уголь", hint: "+20 УГ · +16 ЖЛ", rewards: &[Resource { kind: 0, amount: 20 }, Resource { kind: 2, amount: 16 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Нефтяной бум Техаса", hint: "+22 НФ · +10 АЛ", rewards: &[Resource { kind: 1, amount: 22 }, Resource { kind: 5, amount: 10 }] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Стальной трест US Steel", hint: "+18 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 18 }, Resource { kind: 0, amount: 14 }] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Конвейер Форда", hint: "+260 винт. · +50 арт.", rewards: &[Rifles(260.0), Artillery(50.0)] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Институт MIT", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Алюминий Арканзаса", hint: "+18 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 18 }, Pp(20.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Вольфрам Колорадо", hint: "+16 ВЛ · +12 КЧ", rewards: &[Resource { kind: 4, amount: 16 }, Resource { kind: 3, amount: 12 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Лаборатории Эдисона", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Федеральная армия", hint: "+260 винт. · +20 опыт", rewards: &[Rifles(260.0), ArmyXp(20.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Винтовка Спрингфилд", hint: "+300 винт. · +10 опыт", rewards: &[Rifles(300.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Артиллерия США", hint: "+80 арт. · +15 опыт", rewards: &[Artillery(80.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Национальная гвардия", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Академия Вест-Пойнт", hint: "+30 опыт · +5% стаб.", rewards: &[ArmyXp(30.0), Stab(5.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Пулемёты Браунинга", hint: "+25 опыт · +60 арт.", rewards: &[ArmyXp(25.0), Artillery(60.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Корпус морской пехоты", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Мексиканский опыт", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Экспед. корпус AEF", hint: "+35 опыт · +80 арт.", rewards: &[ArmyXp(35.0), Artillery(80.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Логистика Атлантики", hint: "+35 опыт · +8% ВП", rewards: &[ArmyXp(35.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Великий белый флот", hint: "+25 опыт · +8% ВП", rewards: &[ArmyXp(25.0), WarSup(8.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Верфи Ньюпорт-Ньюс", hint: "+16 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 16 }, ArmyXp(20.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Линкоры Нью-Йорк", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Тихоокеанский флот", hint: "+30 опыт · +5% ВП", rewards: &[ArmyXp(30.0), WarSup(5.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Закон о флоте 1916", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Паритет с Британией", hint: "+35 опыт · +6% ВП", rewards: &[ArmyXp(35.0), WarSup(6.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Заводы братьев Райт", hint: "+18 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 18 }, ArmyXp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Авиазавод Кёртисс", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Разведка ВВС США", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Воздушная служба", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Сильный президент", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Династия капитала", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Федеральн. гвардия", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Доктрина Монро", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Гегемония Запада", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Американск. корона", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Прогрессивная эра", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Федеральн. резерв", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Антитрестов. меры", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Панамский канал", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Лига свободных", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Американский век", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Союз IWW", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Стачки шахтёров", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Рабочий Чикаго", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Красная Америка", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Заводы народу", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Союз Штатов Труда", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Америка превыше", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Милитаризация", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Стальной орел", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Поход на Мексику", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Тихоок. бастион", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Новая Империя", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Пенсильванск. уголь", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Трест US Steel", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Нефть Техаса", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Алюминий Арканзаса", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Институт MIT", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Панамск. транзит", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Вольфрам Колорадо", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Конвейер Форда", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Заводы Бессемера", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Лабор. Эдисона", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Федеральная армия", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Спрингфилд M1903", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Артиллерия США", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Нац. гвардия", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Академ. Вест-Пойнт", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Пулемёты Браунинга", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Морская пехота", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Мексиканский опыт", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Экспед. корпус AEF", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Логистика Атлантики", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Танковый корпус", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Ударный фронт", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Великий белый флот", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Ньюпорт-Ньюс", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Линкоры Нью-Йорк", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Тихоокеан. флот", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Закон о флоте 1916", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Паритет морей", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Заводы бр. Райт", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Авиазавод Кёртисс", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Разведка ВВС США", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Воздушная служба", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static QNG: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Реформа двора", hint: "+8% стаб. · +30 ПВ", rewards: &[Stab(8.0), Pp(30.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Новая политика Цин", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Собрание провинций", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Единство Поднебесной", hint: "+8% стаб. · +25 ПВ", rewards: &[Stab(8.0), Pp(25.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Пересмотр концессий", hint: "+35 ПВ · +6% ВП", rewards: &[Pp(35.0), WarSup(6.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Защита Маньчжурии", hint: "+25 опыт · +8% ВП", rewards: &[ArmyXp(25.0), WarSup(8.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Почтовая и ж/д связь", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Возрождение империи", hint: "+10% стаб. · +8% ВП", rewards: &[Stab(10.0), WarSup(8.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Уголь Шаньси", hint: "+18 УГ · +14 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 14 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Фуцзяньский вольфрам", hint: "+18 ВЛ · +20 ПВ", rewards: &[Resource { kind: 4, amount: 18 }, Pp(20.0)] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Ханьянские заводы", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Шахты Юньнани", hint: "+14 ЖЛ · +12 АЛ", rewards: &[Resource { kind: 2, amount: 14 }, Resource { kind: 5, amount: 12 }] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Императорск. академия", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Канал и дороги", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Каучук Хайнаня", hint: "+14 КЧ · +10 НФ", rewards: &[Resource { kind: 3, amount: 14 }, Resource { kind: 1, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Пекинский университет", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Бэйянская армия", hint: "+240 винт. · +20 опыт", rewards: &[Rifles(240.0), ArmyXp(20.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Арсенал Цзяннань", hint: "+280 винт. · +10 опыт", rewards: &[Rifles(280.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Полевые орудия Круппа", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Офицерская школа", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Оборона Пекина", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Конница Монголии", hint: "+20 опыт · +6% ВП", rewards: &[ArmyXp(20.0), WarSup(6.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Новые дивизии Юга", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Крепости на Янцзы", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Современный Генштаб", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Сталь Поднебесной", hint: "+35 опыт · +8% ВП", rewards: &[ArmyXp(35.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Фучжоуские верфи", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Крейсеры Хай-Ци", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "База Вэйхайвэй", hint: "+25 опыт · +25 ПВ", rewards: &[ArmyXp(25.0), Pp(25.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Речная флотилия Янцзы", hint: "+20 опыт · +4% стаб.", rewards: &[ArmyXp(20.0), Stab(4.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Береговая оборона", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Возрождённый Бэйян", hint: "+30 опыт · +30 ПВ", rewards: &[ArmyXp(30.0), Pp(30.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Школа Наньюань", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Закупка бипланов", hint: "+12 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 12 }, ArmyXp(20.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Воздушная разведка", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Авиакорпус Цин", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Реформа двора", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Новая политика Цин", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Имперский совет", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Защита Маньчжурии", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Почтовая и ж/д", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Возрождение Цин", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Тунмэнхой", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Собрание провинций", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Три принципа", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Конституц. Китай", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Мирная республика", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Республика Китай", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Кружок рабочих", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Восстание шахтёров", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Советы Шанхая", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Красная гвардия", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Земля крестьянам", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Народный Китай", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Бэйянский блок", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Железный маршал", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Отмена концессий", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Народный порыв", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Единый Китай", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Великий Дракон", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Уголь Шаньси", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Шахты Юньнани", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Сычуаньск. нефть", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Фуцзяньск. вольфрам", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Имперск. академия", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Канал и дороги", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Каучук Хайнаня", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Ханьянские заводы", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Алюминий Гуанси", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Пекинск. универс.", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Бэйянская армия", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Арсенал Цзяннань", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Орудия Круппа", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Офицерская школа", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Оборона Пекина", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Конница Монголии", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Дивизии Юга", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Крепости Янцзы", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Совр. Генштаб", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Сталь Поднебесной", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Отборные корпуса", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Великий марш", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Фучжоуские верфи", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Крейсеры Хай-Ци", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "База Вэйхайвэй", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Флотилия Янцзы", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Берег. оборона", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Новый Бэйян", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Школа Наньюань", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Закупка бипланов", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Возд. разведка", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Авиакорпус Цин", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     static GENERIC: [FocusDef; FOCUS_COUNT] = [
-        FocusDef { idx:  0, days: 40, prereq: None    , branch: 0, title: "Внутренняя реформа", hint: "+30 ПВ · +6% стаб.", rewards: &[Pp(30.0), Stab(6.0)] },
-        FocusDef { idx:  1, days: 45, prereq: Some(0) , branch: 0, title: "Укрепление власти", hint: "+25 ПВ · +6% стаб.", rewards: &[Pp(25.0), Stab(6.0)] },
-        FocusDef { idx:  2, days: 50, prereq: Some(0) , branch: 0, title: "Дипломатич. курс", hint: "+30 ПВ · +5% ВП", rewards: &[Pp(30.0), WarSup(5.0)] },
-        FocusDef { idx:  3, days: 50, prereq: Some(1) , branch: 0, title: "Администр. реформа", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
-        FocusDef { idx:  4, days: 50, prereq: Some(2) , branch: 0, title: "Национальное единство", hint: "+35 ПВ · +7% ВП", rewards: &[Pp(35.0), WarSup(7.0)] },
-        FocusDef { idx:  5, days: 50, prereq: Some(4) , branch: 0, title: "Торговые договоры", hint: "+35 ПВ · +5% стаб.", rewards: &[Pp(35.0), Stab(5.0)] },
-        FocusDef { idx:  6, days: 55, prereq: Some(5) , branch: 0, title: "Внешний престиж", hint: "+35 ПВ · +6% ВП", rewards: &[Pp(35.0), WarSup(6.0)] },
-        FocusDef { idx:  7, days: 60, prereq: Some(3) , branch: 0, title: "Государственный подъём", hint: "+10% стаб. · +7% ВП", rewards: &[Stab(10.0), WarSup(7.0)] },
-        FocusDef { idx:  8, days: 45, prereq: None    , branch: 1, title: "Развитие шахт", hint: "+14 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 14 }, Resource { kind: 2, amount: 12 }] },
-        FocusDef { idx:  9, days: 50, prereq: Some(8) , branch: 1, title: "Поиск нефти", hint: "+14 НФ · +15 ПВ", rewards: &[Resource { kind: 1, amount: 14 }, Pp(15.0)] },
-        FocusDef { idx: 10, days: 50, prereq: Some(8) , branch: 1, title: "Государств. арсеналы", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
-        FocusDef { idx: 11, days: 55, prereq: Some(9) , branch: 1, title: "Промышл. инвестиции", hint: "+30 ПВ · +12 АЛ", rewards: &[Pp(30.0), Resource { kind: 5, amount: 12 }] },
-        FocusDef { idx: 12, days: 60, prereq: Some(9) , branch: 1, title: "Научный институт", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
-        FocusDef { idx: 13, days: 50, prereq: Some(10), branch: 1, title: "Железнодорожная сеть", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
-        FocusDef { idx: 14, days: 55, prereq: Some(11), branch: 1, title: "Редкие металлы", hint: "+12 ВЛ · +10 КЧ", rewards: &[Resource { kind: 4, amount: 12 }, Resource { kind: 3, amount: 10 }] },
-        FocusDef { idx: 15, days: 60, prereq: Some(12), branch: 1, title: "Высшая техшкола", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
-        FocusDef { idx: 16, days: 40, prereq: None    , branch: 2, title: "Модернизация армии", hint: "+200 винт. · +15 опыт", rewards: &[Rifles(200.0), ArmyXp(15.0)] },
-        FocusDef { idx: 17, days: 45, prereq: Some(16), branch: 2, title: "Новые винтовки", hint: "+240 винт. · +10 опыт", rewards: &[Rifles(240.0), ArmyXp(10.0)] },
-        FocusDef { idx: 18, days: 50, prereq: Some(16), branch: 2, title: "Полевая артиллерия", hint: "+70 арт. · +15 опыт", rewards: &[Artillery(70.0), ArmyXp(15.0)] },
-        FocusDef { idx: 19, days: 50, prereq: Some(17), branch: 2, title: "Военное училище", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
-        FocusDef { idx: 20, days: 55, prereq: Some(18), branch: 2, title: "Оборонительные линии", hint: "+6% стаб. · +20 ПВ", rewards: &[Stab(6.0), Pp(20.0)] },
-        FocusDef { idx: 21, days: 50, prereq: Some(19), branch: 2, title: "Резервная служба", hint: "+200 винт. · +15 опыт", rewards: &[Rifles(200.0), ArmyXp(15.0)] },
-        FocusDef { idx: 22, days: 55, prereq: Some(20), branch: 2, title: "Ударные части", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
-        FocusDef { idx: 23, days: 55, prereq: Some(21), branch: 2, title: "Инженерные войска", hint: "+20 опыт · +5% стаб.", rewards: &[ArmyXp(20.0), Stab(5.0)] },
-        FocusDef { idx: 24, days: 55, prereq: Some(22), branch: 2, title: "Генеральный штаб", hint: "+30 опыт · +5% ВП", rewards: &[ArmyXp(30.0), WarSup(5.0)] },
-        FocusDef { idx: 25, days: 60, prereq: Some(23), branch: 2, title: "Оборонная доктрина", hint: "+35 опыт · +8% ВП", rewards: &[ArmyXp(35.0), WarSup(8.0)] },
-        FocusDef { idx: 26, days: 45, prereq: None    , branch: 3, title: "Портовая программа", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
-        FocusDef { idx: 27, days: 50, prereq: Some(26), branch: 3, title: "Береговые верфи", hint: "+12 ЖЛ · +15 опыт", rewards: &[Resource { kind: 2, amount: 12 }, ArmyXp(15.0)] },
-        FocusDef { idx: 28, days: 50, prereq: Some(26), branch: 3, title: "Патрульные корабли", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
-        FocusDef { idx: 29, days: 55, prereq: Some(27), branch: 3, title: "Морская академия", hint: "+25 опыт · +20 ПВ", rewards: &[ArmyXp(25.0), Pp(20.0)] },
-        FocusDef { idx: 30, days: 55, prereq: Some(28), branch: 3, title: "Минная оборона", hint: "+20 опыт · +4% стаб.", rewards: &[ArmyXp(20.0), Stab(4.0)] },
-        FocusDef { idx: 31, days: 60, prereq: Some(29), branch: 3, title: "Флот защиты", hint: "+25 опыт · +25 ПВ", rewards: &[ArmyXp(25.0), Pp(25.0)] },
-        FocusDef { idx: 32, days: 45, prereq: None    , branch: 4, title: "Лётный отряд", hint: "+15 опыт · +15 ПВ", rewards: &[ArmyXp(15.0), Pp(15.0)] },
-        FocusDef { idx: 33, days: 50, prereq: Some(32), branch: 4, title: "Учебные бипланы", hint: "+10 АЛ · +15 опыт", rewards: &[Resource { kind: 5, amount: 10 }, ArmyXp(15.0)] },
-        FocusDef { idx: 34, days: 55, prereq: Some(33), branch: 4, title: "Разведыв. авиация", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
-        FocusDef { idx: 35, days: 55, prereq: Some(34), branch: 4, title: "Национальные ВВС", hint: "+25 опыт · +25 ПВ", rewards: &[ArmyXp(25.0), Pp(25.0)] },
+        FocusDef { idx:  0, days: 35, prereq: None    , col: 0, row:  0, title: "Власть короны", hint: "+8% МОН · +25 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(25.0)] },
+        FocusDef { idx:  1, days: 45, prereq: Some(0) , col: 0, row:  1, title: "Укрепление двора", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx:  2, days: 45, prereq: Some(1) , col: 0, row:  2, title: "Союз знати", hint: "+8% МОН · +30 ПВ", rewards: &[PartyPop { ideo: 0, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  3, days: 50, prereq: Some(2) , col: 0, row:  3, title: "Традицион. курс", hint: "+6% ВП · +35 ПВ", rewards: &[WarSup(6.0), Pp(35.0)] },
+        FocusDef { idx:  4, days: 50, prereq: Some(3) , col: 0, row:  4, title: "Порядок и честь", hint: "+8% стаб. · +5% ВП", rewards: &[Stab(8.0), WarSup(5.0)] },
+        FocusDef { idx:  5, days: 55, prereq: Some(4) , col: 0, row:  5, title: "Слава династии", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx:  6, days: 35, prereq: None    , col: 1, row:  0, title: "Голос парламента", hint: "+8% ДЕМ · +20 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx:  7, days: 45, prereq: Some(6) , col: 1, row:  1, title: "Свободн. выборы", hint: "+10% ДЕМ · +5% стаб.", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, Stab(5.0)] },
+        FocusDef { idx:  8, days: 45, prereq: Some(7) , col: 1, row:  2, title: "Гражданск. права", hint: "+8% ДЕМ · +30 ПВ", rewards: &[PartyPop { ideo: 1, delta: 8.0 }, Pp(30.0)] },
+        FocusDef { idx:  9, days: 50, prereq: Some(8) , col: 1, row:  3, title: "Мирные договоры", hint: "+6% стаб. · +25 ПВ", rewards: &[Stab(6.0), Pp(25.0)] },
+        FocusDef { idx: 10, days: 50, prereq: Some(9) , col: 1, row:  4, title: "Открытая торговля", hint: "+10% ДЕМ · +5% ВП", rewards: &[PartyPop { ideo: 1, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 11, days: 55, prereq: Some(10), col: 1, row:  5, title: "Демократ. подъём", hint: "+12% стаб. · +40 ПВ", rewards: &[Stab(12.0), Pp(40.0)] },
+        FocusDef { idx: 12, days: 35, prereq: None    , col: 2, row:  0, title: "Союз рабочих", hint: "+8% КОМ · +20 ПВ", rewards: &[PartyPop { ideo: 2, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 13, days: 45, prereq: Some(12), col: 2, row:  1, title: "Всеобщие стачки", hint: "+10% КОМ · +5% ВП", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, WarSup(5.0)] },
+        FocusDef { idx: 14, days: 45, prereq: Some(13), col: 2, row:  2, title: "Народные советы", hint: "+10% КОМ · +150 винт.", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Rifles(150.0)] },
+        FocusDef { idx: 15, days: 50, prereq: Some(14), col: 2, row:  3, title: "Красная стража", hint: "+10% КОМ · +30 ПВ", rewards: &[PartyPop { ideo: 2, delta: 10.0 }, Pp(30.0)] },
+        FocusDef { idx: 16, days: 50, prereq: Some(15), col: 2, row:  4, title: "Общее хозяйство", hint: "+8% ВП · +20 опыт", rewards: &[WarSup(8.0), ArmyXp(20.0)] },
+        FocusDef { idx: 17, days: 55, prereq: Some(16), col: 2, row:  5, title: "Власть трудящихся", hint: "+10% стаб. · +40 ПВ", rewards: &[Stab(10.0), Pp(40.0)] },
+        FocusDef { idx: 18, days: 35, prereq: None    , col: 3, row:  0, title: "Национал. фронт", hint: "+8% НАЦ · +20 ПВ", rewards: &[PartyPop { ideo: 3, delta: 8.0 }, Pp(20.0)] },
+        FocusDef { idx: 19, days: 45, prereq: Some(18), col: 3, row:  1, title: "Воля народа", hint: "+10% НАЦ · +7% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(7.0)] },
+        FocusDef { idx: 20, days: 45, prereq: Some(19), col: 3, row:  2, title: "Твёрдая рука", hint: "+10% НАЦ · +20 опыт", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, ArmyXp(20.0)] },
+        FocusDef { idx: 21, days: 50, prereq: Some(20), col: 3, row:  3, title: "Сильная граница", hint: "+180 винт. · +40 арт.", rewards: &[Rifles(180.0), Artillery(40.0)] },
+        FocusDef { idx: 22, days: 50, prereq: Some(21), col: 3, row:  4, title: "Время действий", hint: "+10% НАЦ · +8% ВП", rewards: &[PartyPop { ideo: 3, delta: 10.0 }, WarSup(8.0)] },
+        FocusDef { idx: 23, days: 55, prereq: Some(22), col: 3, row:  5, title: "Великая держава", hint: "+10% ВП · +40 ПВ", rewards: &[WarSup(10.0), Pp(40.0)] },
+        FocusDef { idx: 24, days: 40, prereq: None    , col: 4, row:  0, title: "Развитие шахт", hint: "+18 УГ · +12 ЖЛ", rewards: &[Resource { kind: 0, amount: 18 }, Resource { kind: 2, amount: 12 }] },
+        FocusDef { idx: 25, days: 45, prereq: Some(24), col: 4, row:  1, title: "Металлургия", hint: "+16 ЖЛ · +14 УГ", rewards: &[Resource { kind: 2, amount: 16 }, Resource { kind: 0, amount: 14 }] },
+        FocusDef { idx: 26, days: 45, prereq: Some(25), col: 4, row:  2, title: "Поиск нефти", hint: "+18 НФ · +20 ПВ", rewards: &[Resource { kind: 1, amount: 18 }, Pp(20.0)] },
+        FocusDef { idx: 27, days: 50, prereq: Some(26), col: 4, row:  3, title: "Промышл. подъём", hint: "+16 АЛ · +20 ПВ", rewards: &[Resource { kind: 5, amount: 16 }, Pp(20.0)] },
+        FocusDef { idx: 28, days: 55, prereq: Some(27), col: 4, row:  4, title: "Научный институт", hint: "+1 научная ячейка", rewards: &[ResearchSlot, Pp(15.0)] },
+        FocusDef { idx: 29, days: 45, prereq: Some(28), col: 4, row:  5, title: "Железные дороги", hint: "+30 ПВ · +5% стаб.", rewards: &[Pp(30.0), Stab(5.0)] },
+        FocusDef { idx: 30, days: 50, prereq: Some(29), col: 4, row:  6, title: "Редкие металлы", hint: "+16 КЧ · +12 ВЛ", rewards: &[Resource { kind: 3, amount: 16 }, Resource { kind: 4, amount: 12 }] },
+        FocusDef { idx: 31, days: 50, prereq: Some(30), col: 4, row:  7, title: "Гос. арсеналы", hint: "+200 винт. · +50 арт.", rewards: &[Rifles(200.0), Artillery(50.0)] },
+        FocusDef { idx: 32, days: 55, prereq: Some(31), col: 4, row:  8, title: "Торговые порты", hint: "+35 ПВ · +6% стаб.", rewards: &[Pp(35.0), Stab(6.0)] },
+        FocusDef { idx: 33, days: 60, prereq: Some(32), col: 4, row:  9, title: "Высшая техшкола", hint: "+1 научная ячейка", rewards: &[ResearchSlot, ArmyXp(15.0)] },
+        FocusDef { idx: 34, days: 35, prereq: None    , col: 5, row:  0, title: "Модернизация армии", hint: "+220 винт. · +15 опыт", rewards: &[Rifles(220.0), ArmyXp(15.0)] },
+        FocusDef { idx: 35, days: 40, prereq: Some(34), col: 5, row:  1, title: "Новые винтовки", hint: "+260 винт. · +10 опыт", rewards: &[Rifles(260.0), ArmyXp(10.0)] },
+        FocusDef { idx: 36, days: 45, prereq: Some(35), col: 5, row:  2, title: "Полевая артиллерия", hint: "+75 арт. · +15 опыт", rewards: &[Artillery(75.0), ArmyXp(15.0)] },
+        FocusDef { idx: 37, days: 45, prereq: Some(36), col: 5, row:  3, title: "Военное училище", hint: "+20 опыт · +5% ВП", rewards: &[ArmyXp(20.0), WarSup(5.0)] },
+        FocusDef { idx: 38, days: 45, prereq: Some(37), col: 5, row:  4, title: "Оборонные линии", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 39, days: 50, prereq: Some(38), col: 5, row:  5, title: "Резервная служба", hint: "+90 арт. · +15 опыт", rewards: &[Artillery(90.0), ArmyXp(15.0)] },
+        FocusDef { idx: 40, days: 50, prereq: Some(39), col: 5, row:  6, title: "Ударные части", hint: "+240 винт. · +15 опыт", rewards: &[Rifles(240.0), ArmyXp(15.0)] },
+        FocusDef { idx: 41, days: 50, prereq: Some(40), col: 5, row:  7, title: "Инженерные войска", hint: "+25 опыт · +6% стаб.", rewards: &[ArmyXp(25.0), Stab(6.0)] },
+        FocusDef { idx: 42, days: 50, prereq: Some(41), col: 5, row:  8, title: "Генеральный штаб", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 43, days: 55, prereq: Some(42), col: 5, row:  9, title: "Оборонная доктрина", hint: "+30 опыт · +60 арт.", rewards: &[ArmyXp(30.0), Artillery(60.0)] },
+        FocusDef { idx: 44, days: 55, prereq: Some(43), col: 5, row: 10, title: "Элитная гвардия", hint: "+30 опыт · +6% ВП", rewards: &[ArmyXp(30.0), WarSup(6.0)] },
+        FocusDef { idx: 45, days: 60, prereq: Some(44), col: 5, row: 11, title: "Решающий удар", hint: "+40 опыт · +8% ВП", rewards: &[ArmyXp(40.0), WarSup(8.0)] },
+        FocusDef { idx: 46, days: 40, prereq: None    , col: 6, row:  0, title: "Портовая программа", hint: "+20 опыт · +25 ПВ", rewards: &[ArmyXp(20.0), Pp(25.0)] },
+        FocusDef { idx: 47, days: 45, prereq: Some(46), col: 6, row:  1, title: "Береговые верфи", hint: "+14 ЖЛ · +20 опыт", rewards: &[Resource { kind: 2, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 48, days: 45, prereq: Some(47), col: 6, row:  2, title: "Патрульные корабли", hint: "+25 опыт · +5% ВП", rewards: &[ArmyXp(25.0), WarSup(5.0)] },
+        FocusDef { idx: 49, days: 50, prereq: Some(48), col: 6, row:  3, title: "Морская академия", hint: "+30 опыт · +25 ПВ", rewards: &[ArmyXp(30.0), Pp(25.0)] },
+        FocusDef { idx: 50, days: 50, prereq: Some(49), col: 6, row:  4, title: "Минная оборона", hint: "+25 опыт · +5% стаб.", rewards: &[ArmyXp(25.0), Stab(5.0)] },
+        FocusDef { idx: 51, days: 55, prereq: Some(50), col: 6, row:  5, title: "Флот защиты", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
+        FocusDef { idx: 52, days: 40, prereq: None    , col: 7, row:  0, title: "Лётный отряд", hint: "+15 опыт · +20 ПВ", rewards: &[ArmyXp(15.0), Pp(20.0)] },
+        FocusDef { idx: 53, days: 45, prereq: Some(52), col: 7, row:  1, title: "Учебные бипланы", hint: "+14 АЛ · +20 опыт", rewards: &[Resource { kind: 5, amount: 14 }, ArmyXp(20.0)] },
+        FocusDef { idx: 54, days: 50, prereq: Some(53), col: 7, row:  2, title: "Развед. авиация", hint: "+25 опыт · +6% ВП", rewards: &[ArmyXp(25.0), WarSup(6.0)] },
+        FocusDef { idx: 55, days: 55, prereq: Some(54), col: 7, row:  3, title: "Национальные ВВС", hint: "+35 опыт · +30 ПВ", rewards: &[ArmyXp(35.0), Pp(30.0)] },
     ];
     match cid {
         0 => &RUS,
@@ -436,7 +654,6 @@ pub fn focuses_for_country(cid: usize) -> &'static [FocusDef; FOCUS_COUNT] {
 pub enum FocusUiAction {
     None,
     Close,
-    SelectBranch(u8),
     Start(usize),
 }
 
@@ -454,32 +671,41 @@ fn f_hit(tap: Option<Vec2>, x: f32, y: f32, w: f32, h: f32) -> bool {
     tap.map(|p| p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h).unwrap_or(false)
 }
 
+/// Полноценный 2D-холст национальных фокусов HoI4 (8 веток, перетаскивание мышью/пальцем, линии связей)
 pub fn draw_focus_panel(
     cid: usize,
     country: &Country,
-    active_branch: u8,
-    scroll_y: &mut f32,
+    scroll: &mut Vec2,
     s: f32,
+    sw: f32,
+    sh: f32,
     tap: Option<Vec2>,
     font: Option<&Font>,
 ) -> FocusUiAction {
     let mut act = FocusUiAction::None;
     let list = focuses_for_country(cid);
 
-    let dx = 10.0 * s;
+    let dx = 8.0 * s;
     let dy = 64.0 * s;
-    let dw = 486.0 * s;
-    let dh = 362.0 * s;
+    let dw = (sw - 16.0 * s).max(320.0 * s);
+    let dh = (sh - 74.0 * s).max(240.0 * s);
 
-    draw_rectangle(dx + 3.0 * s, dy + 4.0 * s, dw, dh, Color::from_rgba(0, 0, 0, 128));
-    draw_rectangle(dx, dy, dw, dh, Color::from_rgba(14, 18, 22, 248));
-    draw_rectangle_lines(dx, dy, dw, dh, 1.8 * s, Color::from_rgba(168, 140, 78, 242));
+    draw_rectangle(dx + 3.0 * s, dy + 4.0 * s, dw, dh, Color::from_rgba(0, 0, 0, 145));
+    draw_rectangle(dx, dy, dw, dh, Color::from_rgba(12, 16, 21, 252));
+    draw_rectangle_lines(dx, dy, dw, dh, 1.8 * s, Color::from_rgba(168, 140, 78, 245));
 
-    // Заголовок + счётчик прогресса
-    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(24, 30, 34, 250));
-    draw_line(dx, dy + 28.0 * s, dx + dw, dy + 28.0 * s, 1.2 * s, Color::from_rgba(140, 118, 70, 230));
+    // Заголовок
+    draw_rectangle(dx + 2.0 * s, dy + 2.0 * s, dw - 4.0 * s, 26.0 * s, Color::from_rgba(24, 30, 36, 252));
+    draw_line(dx, dy + 28.0 * s, dx + dw, dy + 28.0 * s, 1.2 * s, Color::from_rgba(140, 118, 70, 235));
     let total_done = country.focus_done.count_ones();
-    f_txt(&format!("НАЦ. ФОКУСЫ · {} ({}/{})", country.name, total_done, FOCUS_COUNT), dx + 12.0 * s, dy + 19.5 * s, 12.4 * s, GOLD, font);
+    f_txt(
+        &format!("НАЦ. ФОКУСЫ · {} ({}/{}) · тяните карту ↔↕", country.name, total_done, FOCUS_COUNT),
+        dx + 12.0 * s,
+        dy + 19.5 * s,
+        11.8 * s,
+        GOLD,
+        font,
+    );
 
     let cx_btn = dx + dw - 30.0 * s;
     draw_rectangle(cx_btn, dy + 4.0 * s, 24.0 * s, 20.0 * s, Color::from_rgba(44, 34, 34, 245));
@@ -489,68 +715,47 @@ pub fn draw_focus_panel(
         return FocusUiAction::Close;
     }
 
-    // 5 вкладок направлений (как в HoI4)
-    let tab_y = dy + 33.0 * s;
-    let tab_h = 24.0 * s;
-    let tab_gap = 4.0 * s;
-    let tab_w = (dw - 16.0 * s - tab_gap * (FOCUS_BRANCH_COUNT as f32 - 1.0)) / FOCUS_BRANCH_COUNT as f32;
-    for b in 0..FOCUS_BRANCH_COUNT as u8 {
-        let tx = dx + 8.0 * s + b as f32 * (tab_w + tab_gap);
-        let sel = b == active_branch;
-        let b_total = list.iter().filter(|f| f.branch == b).count();
-        let b_done = list.iter().filter(|f| f.branch == b && (country.focus_done & (1u64 << f.idx)) != 0).count();
-        draw_rectangle(
-            tx,
-            tab_y,
-            tab_w,
-            tab_h,
-            if sel { Color::from_rgba(52, 46, 30, 250) } else { Color::from_rgba(22, 26, 32, 240) },
-        );
-        draw_rectangle_lines(
-            tx,
-            tab_y,
-            tab_w,
-            tab_h,
-            if sel { 1.4 * s } else { 1.0 * s },
-            if sel { GOLD } else { Color::from_rgba(88, 98, 110, 210) },
-        );
-        let lbl = format!("{} {}/{}", focus_branch_name(b), b_done, b_total);
-        f_txt_c(&lbl, tx + tab_w * 0.5, tab_y + 15.8 * s, 9.2 * s, if sel { GOLD } else { LIGHTGRAY }, font);
-        if f_hit(tap, tx, tab_y, tab_w, tab_h) && !sel {
-            return FocusUiAction::SelectBranch(b);
-        }
-    }
+    // Геометрия 2D-холста
+    let view_x = dx + 4.0 * s;
+    let view_y = dy + 30.0 * s;
+    let view_w = dw - 8.0 * s;
+    let view_h = dh - 34.0 * s;
 
-    // Область прокрутки списка фокусов
-    let list_top = tab_y + tab_h + 6.0 * s;
-    let list_h = (dy + dh - 8.0 * s) - list_top;
-    let list_x = dx + 8.0 * s;
-    let cw = dw - 24.0 * s;
-    let ch = 48.0 * s;
-    let cgap = 5.0 * s;
+    let card_w = 132.0 * s;
+    let card_h = 48.0 * s;
+    let col_step = 148.0 * s;
+    let row_step = 68.0 * s;
+    let pad_x = 16.0 * s;
+    let pad_y = 32.0 * s;
 
-    let branch_items: Vec<&FocusDef> = list.iter().filter(|f| f.branch == active_branch).collect();
-    let content_h = branch_items.len() as f32 * (ch + cgap) - cgap;
-    let max_scroll = (content_h - list_h).max(0.0);
+    let content_w = pad_x * 2.0 + FOCUS_COLS as f32 * col_step;
+    let content_h = pad_y + 12.0 * row_step + 24.0 * s;
+    let max_sx = (content_w - view_w).max(0.0);
+    let max_sy = (content_h - view_h).max(0.0);
 
-    // Колёсико мыши и перетаскивание пальцем/мышью
+    // Свободное перетаскивание мышью/пальцем + колёсико мыши
     let mp = Vec2::from(mouse_position());
-    let in_list = mp.x >= list_x && mp.x <= list_x + cw + 12.0 * s && mp.y >= list_top && mp.y <= list_top + list_h;
-    if in_list {
-        let wy = mouse_wheel().1;
-        if wy.abs() > 0.01 {
-            *scroll_y = (*scroll_y - wy * 26.0 * s).clamp(0.0, max_scroll);
+    let in_view = mp.x >= view_x && mp.x <= view_x + view_w && mp.y >= view_y && mp.y <= view_y + view_h;
+    if in_view {
+        let wheel = mouse_wheel();
+        if wheel.1.abs() > 0.01 {
+            scroll.y = (scroll.y - wheel.1 * 34.0 * s).clamp(0.0, max_sy);
+        }
+        if wheel.0.abs() > 0.01 {
+            scroll.x = (scroll.x - wheel.0 * 34.0 * s).clamp(0.0, max_sx);
         }
         if is_mouse_button_down(MouseButton::Left) {
             let md = mouse_delta_position();
-            // macroquad mouse_delta_position is inverted screen-normalized (-1..1); use sign carefully
-            let dy_px = md.y * screen_height() * 0.5;
-            if dy_px.abs() > 0.5 {
-                *scroll_y = (*scroll_y + dy_px).clamp(0.0, max_scroll);
+            let dx_px = md.x * sw * 0.5;
+            let dy_px = md.y * sh * 0.5;
+            if dx_px.abs() > 0.4 || dy_px.abs() > 0.4 {
+                scroll.x = (scroll.x + dx_px).clamp(0.0, max_sx);
+                scroll.y = (scroll.y + dy_px).clamp(0.0, max_sy);
             }
         }
     }
-    *scroll_y = scroll_y.clamp(0.0, max_scroll);
+    scroll.x = scroll.x.clamp(0.0, max_sx);
+    scroll.y = scroll.y.clamp(0.0, max_sy);
 
     // Scissor-обрезка (top-left Y в macroquad 0.4)
     let dpi = screen_dpi_scale().max(1.0);
@@ -558,72 +763,90 @@ pub fn draw_focus_panel(
         let mut gl = unsafe { get_internal_gl() };
         gl.flush();
         gl.quad_gl.scissor(Some((
-            (list_x * dpi).round() as i32,
-            (list_top * dpi).round() as i32,
-            ((cw + 4.0 * s) * dpi).round().max(1.0) as i32,
-            (list_h * dpi).round().max(1.0) as i32,
+            (view_x * dpi).round() as i32,
+            (view_y * dpi).round() as i32,
+            (view_w * dpi).round().max(1.0) as i32,
+            (view_h * dpi).round().max(1.0) as i32,
         )));
     }
 
-    for (ri, f) in branch_items.iter().enumerate() {
-        let cy = list_top + ri as f32 * (ch + cgap) - *scroll_y;
-        if cy + ch < list_top - 4.0 * s || cy > list_top + list_h + 4.0 * s {
+    // 1. Заголовки 8 колонок (привязаны к X, зафиксированы по Y вверху холста)
+    let hdr_h = 22.0 * s;
+    for c in 0..FOCUS_COLS as u8 {
+        let hx = view_x + pad_x + c as f32 * col_step - scroll.x;
+        let col_c = focus_col_color(c);
+        draw_rectangle(hx, view_y + 3.0 * s, card_w, hdr_h, Color::from_rgba(20, 26, 34, 245));
+        draw_rectangle(hx, view_y + 3.0 * s, card_w, 2.2 * s, col_c);
+        draw_rectangle_lines(hx, view_y + 3.0 * s, card_w, hdr_h, 1.0 * s, Color::from_rgba(74, 82, 92, 220));
+        let b_tot = list.iter().filter(|f| f.col == c).count();
+        let b_done = list.iter().filter(|f| f.col == c && (country.focus_done & (1u128 << f.idx)) != 0).count();
+        f_txt_c(&format!("{} {}/{}", focus_col_name(c), b_done, b_tot), hx + card_w * 0.5, view_y + 18.0 * s, 9.2 * s, col_c, font);
+    }
+
+    // 2. Ортогональные линии связей (HoI4)
+    for f in list.iter() {
+        let Some(p) = f.prereq else { continue; };
+        let pf = &list[p];
+        let x1 = view_x + pad_x + pf.col as f32 * col_step + card_w * 0.5 - scroll.x;
+        let y1 = view_y + pad_y + pf.row as f32 * row_step + card_h - scroll.y;
+        let x2 = view_x + pad_x + f.col as f32 * col_step + card_w * 0.5 - scroll.x;
+        let y2 = view_y + pad_y + f.row as f32 * row_step - scroll.y;
+        let p_done = (country.focus_done & (1u128 << p)) != 0;
+        let lcol = if p_done { Color::from_rgba(116, 214, 128, 220) } else { Color::from_rgba(88, 96, 108, 175) };
+        let mid_y = (y1 + y2) * 0.5;
+        draw_line(x1, y1, x1, mid_y, 1.6 * s, lcol);
+        draw_line(x1, mid_y, x2, mid_y, 1.6 * s, lcol);
+        draw_line(x2, mid_y, x2, y2, 1.6 * s, lcol);
+    }
+
+    // 3. Карточки фокусов
+    for f in list.iter() {
+        let x = view_x + pad_x + f.col as f32 * col_step - scroll.x;
+        let y = view_y + pad_y + f.row as f32 * row_step - scroll.y;
+        if x + card_w < view_x || x > view_x + view_w || y + card_h < view_y + hdr_h || y > view_y + view_h {
             continue;
         }
-        let done = (country.focus_done & (1u64 << f.idx)) != 0;
+        let done = (country.focus_done & (1u128 << f.idx)) != 0;
         let running = country.active_focus == Some(f.idx as u8);
-        let pre_ok = f.prereq.map(|p| (country.focus_done & (1u64 << p)) != 0).unwrap_or(true);
+        let pre_ok = f.prereq.map(|p| (country.focus_done & (1u128 << p)) != 0).unwrap_or(true);
         let can_start = !done && !running && country.active_focus.is_none() && pre_ok;
+        let acc = focus_col_color(f.col);
 
         let (bg, brd) = if done {
-            (Color::from_rgba(30, 48, 34, 246), Color::from_rgba(104, 206, 118, 235))
+            (Color::from_rgba(28, 48, 34, 248), Color::from_rgba(104, 206, 118, 240))
         } else if running {
-            (Color::from_rgba(24, 46, 56, 248), GOLD)
+            (Color::from_rgba(26, 46, 58, 250), GOLD)
         } else if can_start {
-            (Color::from_rgba(28, 34, 42, 246), Color::from_rgba(148, 162, 178, 225))
+            (Color::from_rgba(30, 36, 46, 248), acc)
         } else {
-            (Color::from_rgba(19, 22, 26, 230), Color::from_rgba(58, 64, 72, 200))
+            (Color::from_rgba(20, 23, 28, 235), Color::from_rgba(58, 64, 72, 205))
         };
-        draw_rectangle(list_x, cy, cw, ch, bg);
-        draw_rectangle_lines(list_x, cy, cw, ch, if running { 1.4 * s } else { 1.0 * s }, brd);
+        draw_rectangle(x, y, card_w, card_h, bg);
+        draw_rectangle(x, y, card_w, 2.4 * s, if done { Color::from_rgba(104, 206, 118, 255) } else { acc });
+        draw_rectangle_lines(x, y, card_w, card_h, if running { 1.6 * s } else { 1.0 * s }, brd);
 
-        f_txt(f.title, list_x + 10.0 * s, cy + 16.5 * s, 11.4 * s, if done || running || can_start { GOLD } else { GRAY }, font);
-        let sub = if !pre_ok {
-            if let Some(p) = f.prereq {
-                format!("{} · После: {}", f.hint, list[p].title)
-            } else {
-                f.hint.to_string()
-            }
-        } else {
-            f.hint.to_string()
-        };
-        f_txt(&sub, list_x + 10.0 * s, cy + 33.0 * s, 9.1 * s, if pre_ok { Color::from_rgba(182, 208, 224, 240) } else { Color::from_rgba(140, 146, 154, 210) }, font);
+        f_txt_c(f.title, x + card_w * 0.5, y + 15.5 * s, 8.8 * s, if done || running || can_start { WHITE } else { GRAY }, font);
+        f_txt_c(f.hint, x + card_w * 0.5, y + 29.0 * s, 7.6 * s, if pre_ok { Color::from_rgba(182, 212, 230, 240) } else { Color::from_rgba(130, 136, 144, 200) }, font);
 
         if running {
             let pct = (country.focus_progress / f.days as f32).clamp(0.0, 1.0);
-            draw_rectangle(list_x + 10.0 * s, cy + ch - 5.0 * s, cw - 122.0 * s, 3.0 * s, Color::from_rgba(14, 22, 28, 255));
-            draw_rectangle(list_x + 10.0 * s, cy + ch - 5.0 * s, (cw - 122.0 * s) * pct, 3.0 * s, GOLD);
+            let left = (f.days as f32 - country.focus_progress).max(0.0).ceil() as u32;
+            draw_rectangle(x + 6.0 * s, y + 36.0 * s, card_w - 12.0 * s, 8.0 * s, Color::from_rgba(14, 20, 26, 255));
+            draw_rectangle(x + 6.0 * s, y + 36.0 * s, (card_w - 12.0 * s) * pct, 8.0 * s, GOLD);
+            f_txt_c(&format!("{} дн.", left), x + card_w * 0.5, y + 43.0 * s, 7.2 * s, BLACK, font);
+        } else {
+            let st_txt = if done {
+                "ГОТОВО".to_string()
+            } else if can_start {
+                format!("НАЧАТЬ · {}д", f.days)
+            } else {
+                format!("{} дн.", f.days)
+            };
+            let st_col = if done { Color::from_rgba(116, 224, 130, 255) } else if can_start { GOLD } else { DARKGRAY };
+            f_txt_c(&st_txt, x + card_w * 0.5, y + 42.5 * s, 7.8 * s, st_col, font);
         }
 
-        let bw = 96.0 * s;
-        let bh = 28.0 * s;
-        let bx = list_x + cw - 8.0 * s - bw;
-        let by = cy + (ch - bh) * 0.5;
-        let (blbl, bbg, bbrd) = if done {
-            ("ГОТОВО".to_string(), Color::from_rgba(32, 54, 36, 235), Color::from_rgba(104, 206, 118, 220))
-        } else if running {
-            let left = (f.days as f32 - country.focus_progress).max(0.0).ceil() as u32;
-            (format!("{} дн.", left), Color::from_rgba(44, 62, 74, 246), GOLD)
-        } else if can_start {
-            (format!("НАЧАТЬ ({}д)", f.days), Color::from_rgba(48, 86, 54, 248), GOLD)
-        } else {
-            ("ЗАКРЫТО".to_string(), Color::from_rgba(34, 36, 40, 225), DARKGRAY)
-        };
-        draw_rectangle(bx, by, bw, bh, bbg);
-        draw_rectangle_lines(bx, by, bw, bh, 1.2 * s, bbrd);
-        f_txt_c(&blbl, bx + bw * 0.5, by + 18.0 * s, 9.4 * s, if can_start || running { WHITE } else { LIGHTGRAY }, font);
-        let btn_vis = by + bh >= list_top && by <= list_top + list_h;
-        if btn_vis && can_start && f_hit(tap, bx, by, bw, bh) {
+        if y >= view_y + hdr_h * 0.5 && can_start && f_hit(tap, x, y, card_w, card_h) {
             act = FocusUiAction::Start(f.idx);
         }
     }
@@ -634,14 +857,20 @@ pub fn draw_focus_panel(
         gl.quad_gl.scissor(None);
     }
 
-    // Полоса прокрутки справа
-    if max_scroll > 1.0 {
-        let sb_x = dx + dw - 10.0 * s;
-        let sb_w = 4.0 * s;
-        draw_rectangle(sb_x, list_top, sb_w, list_h, Color::from_rgba(28, 34, 42, 220));
-        let thumb_h = (list_h * (list_h / content_h)).clamp(20.0 * s, list_h);
-        let thumb_y = list_top + (*scroll_y / max_scroll) * (list_h - thumb_h);
-        draw_rectangle(sb_x, thumb_y, sb_w, thumb_h, GOLD);
+    // Полосы прокрутки (горизонтальная и вертикальная)
+    if max_sx > 1.0 {
+        let sb_y = view_y + view_h - 4.0 * s;
+        draw_rectangle(view_x, sb_y, view_w, 3.5 * s, Color::from_rgba(28, 34, 42, 220));
+        let tw = (view_w * (view_w / content_w)).clamp(28.0 * s, view_w);
+        let tx = view_x + (scroll.x / max_sx) * (view_w - tw);
+        draw_rectangle(tx, sb_y, tw, 3.5 * s, GOLD);
+    }
+    if max_sy > 1.0 {
+        let sb_x = view_x + view_w - 4.0 * s;
+        draw_rectangle(sb_x, view_y, 3.5 * s, view_h, Color::from_rgba(28, 34, 42, 220));
+        let th = (view_h * (view_h / content_h)).clamp(24.0 * s, view_h);
+        let ty = view_y + (scroll.y / max_sy) * (view_h - th);
+        draw_rectangle(sb_x, ty, 3.5 * s, th, GOLD);
     }
 
     act

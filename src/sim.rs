@@ -1620,7 +1620,7 @@ pub struct Country {
     pub decision_cd: [u16; DECISION_COUNT],
     pub active_focus: Option<u8>,
     pub focus_progress: f32,
-    pub focus_done: u64,
+    pub focus_done: u128,
     pub research: ResearchState,
 }
 
@@ -1976,6 +1976,9 @@ pub struct Sim {
     pub month: u32,
     pub day: u32,
     pub hour: u32,
+    pub world_tension: f32,
+    pub tech_alert_count: u32,
+    pub tech_alert_title: String,
     pub map_dirty: bool,
 }
 
@@ -2674,6 +2677,9 @@ impl Sim {
             month: 1,
             day: 1,
             hour: 0,
+            world_tension: 0.0,
+            tech_alert_count: 0,
+            tech_alert_title: String::new(),
             map_dirty: false,
         }
     }
@@ -2833,8 +2839,8 @@ impl Sim {
             return false;
         }
         let f = &list[idx];
-        let done = (self.countries[cid].focus_done & (1u64 << f.idx)) != 0;
-        let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u64 << p)) != 0).unwrap_or(true);
+        let done = (self.countries[cid].focus_done & (1u128 << f.idx)) != 0;
+        let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u128 << p)) != 0).unwrap_or(true);
         if done || self.countries[cid].active_focus.is_some() || !pre_ok {
             return false;
         }
@@ -5441,6 +5447,8 @@ impl Sim {
         self.war_goals.retain(|&(x, y, _)| !(x == a && y == b));
         self.set_relation(a, b, -100);
         self.wars.push((a, b));
+        let is_major = a <= 9 || b <= 9;
+        self.world_tension = (self.world_tension + if is_major { 12.0 } else { 6.0 }).clamp(0.0, 100.0);
         let body = format!(
             "{} объявил{} войну {}.",
             self.c_nom(a),
@@ -7102,7 +7110,7 @@ impl Sim {
                 if self.countries[cid].focus_progress >= f.days as f32 {
                     self.countries[cid].active_focus = None;
                     self.countries[cid].focus_progress = 0.0;
-                    self.countries[cid].focus_done |= 1u64 << f.idx;
+                    self.countries[cid].focus_done |= 1u128 << f.idx;
                     for &rw in f.rewards {
                         match rw {
                             FocusReward::Pp(v) => self.countries[cid].pp += v,
@@ -7112,6 +7120,15 @@ impl Sim {
                             FocusReward::Rifles(v) => self.countries[cid].rifles += v,
                             FocusReward::Artillery(v) => self.countries[cid].artillery += v,
                             FocusReward::ResearchSlot => { self.countries[cid].research.grant_slot(); }
+                            FocusReward::PartyPop { ideo, delta } => {
+                                let target = match ideo {
+                                    0 => Ideology::Monarchist,
+                                    1 => Ideology::Democratic,
+                                    2 => Ideology::Communist,
+                                    _ => Ideology::Nationalist,
+                                };
+                                self.countries[cid].shift_party_pop(target, delta);
+                            }
                             FocusReward::Resource { kind, amount } => {
                                 if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| p.civ_factories).map(|(i, _)| i) {
                                     match kind {
@@ -7140,9 +7157,12 @@ impl Sim {
                     }
                 }
                 if cid == player {
+                    let tname = tech_def(tid).name;
+                    self.tech_alert_count = self.tech_alert_count.saturating_add(1);
+                    self.tech_alert_title = format!("{} ({})", tname, tech_def(tid).year);
                     completed_logs.push(format!(
                         "{:04}-{:02}-{:02}: Изучено — {} ({})",
-                        self.year, self.month, self.day, tech_def(tid).name, tech_def(tid).year
+                        self.year, self.month, self.day, tname, tech_def(tid).year
                     ));
                 }
             }
