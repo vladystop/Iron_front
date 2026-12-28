@@ -1,9 +1,11 @@
 mod geo_shapes;
+mod decisions;
 mod research;
 mod sim;
 mod world_1910;
 
 use crate::geo_shapes::*;
+use crate::decisions::*;
 use crate::research::*;
 use crate::sim::*;
 use macroquad::prelude::*;
@@ -748,6 +750,7 @@ struct GameState {
     research_subtab: u8,
     research_scroll: Vec2,
     research_dragging: bool,
+    decision_cat: DecisionCategory,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4507,6 +4510,7 @@ impl GameState {
             research_subtab: 0,
             research_scroll: Vec2::ZERO,
             research_dragging: false,
+            decision_cat: DecisionCategory::Politics,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -4772,6 +4776,11 @@ impl GameState {
         }
         if self.started && (self.active_tab == 5 || self.active_tab == 6 || self.sim.peace_conf.is_some()) {
             if p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 474.0 * s {
+                return true;
+            }
+        }
+        if self.started && self.active_tab == 8 && self.sim.peace_conf.is_none() {
+            if p.x <= 482.0 * s && p.y >= 64.0 * s && p.y <= 440.0 * s {
                 return true;
             }
         }
@@ -7443,6 +7452,23 @@ impl GameState {
                     ui_hit = true;
                 }
             }
+            // Вкладка «РЕШЕНИЯ» (active_tab == 8)
+            if 658.0 * s <= right_guard + 6.0 * s {
+                let d_x = 574.0 * s;
+                let d_w = 82.0 * s;
+                let d_act = self.active_tab == 8;
+                draw_rectangle(d_x, tb_y, d_w, tb_h, if d_act { Color::from_rgba(68, 56, 32, 250) } else { Color::from_rgba(36, 40, 36, 248) });
+                draw_rectangle(d_x, tb_y, d_w, 2.0 * s, if d_act { GOLD } else { Color::from_rgba(148, 128, 72, 225) });
+                draw_rectangle_lines(d_x, tb_y, d_w, tb_h, if d_act { 1.4 * s } else { 1.0 * s }, if d_act { GOLD } else { Color::from_rgba(128, 118, 86, 240) });
+                draw_txt_centered("РЕШЕНИЯ", d_x + d_w * 0.5, tb_y + 17.5 * s, 9.8 * s, if d_act { GOLD } else { WHITE }, font);
+                if tap.map(|p| p.x >= d_x && p.x <= d_x + d_w && p.y >= tb_y && p.y <= tb_y + tb_h).unwrap_or(false) {
+                    self.active_tab = if self.active_tab == 8 { 0 } else { 8 };
+                    self.build_brush = None;
+                    self.rebase_wing_idx = None;
+                    self.editing_tpl = false;
+                    ui_hit = true;
+                }
+            }
 
             // ===== КОМПАКТНАЯ НИЖНЯЯ ПАНЕЛЬ КОМАНДОВАНИЯ HoI4 (СВОРАЧИВАЕМЫЕ ФЕЛЬДМАРШАЛЫ) =====
             {
@@ -7885,6 +7911,37 @@ impl GameState {
                     } else {
                         self.selected_marshal = None;
                     }
+                }
+            }
+
+            // ===== ВКЛАДКА 8: РЕШЕНИЯ (ПОЛИТИКА И ГЕОЛОГОРАЗВЕДКА 1910) =====
+            if self.active_tab == 8 && self.sim.peace_conf.is_none() {
+                let res_tot = self.sim.country_resources(self.player);
+                let d_act = draw_decisions_panel(
+                    &self.sim.countries[self.player],
+                    res_tot,
+                    self.decision_cat,
+                    s,
+                    tap,
+                    font,
+                );
+                if tap.map(|p| p.x >= 10.0 * s && p.x <= 478.0 * s && p.y >= 66.0 * s && p.y <= 434.0 * s).unwrap_or(false) {
+                    ui_hit = true;
+                }
+                match d_act {
+                    DecisionUiAction::Close => {
+                        self.active_tab = 0;
+                        ui_hit = true;
+                    }
+                    DecisionUiAction::SelectCategory(cat) => {
+                        self.decision_cat = cat;
+                        ui_hit = true;
+                    }
+                    DecisionUiAction::Execute(did) => {
+                        self.sim.execute_decision(self.player, did);
+                        ui_hit = true;
+                    }
+                    DecisionUiAction::None => {}
                 }
             }
 

@@ -1,3 +1,4 @@
+use crate::decisions::{ALL_DECISIONS, DECISION_COUNT, DecisionId};
 use crate::geo_shapes::compute_coastal_provinces;
 use crate::research::*;
 use crate::world_1910::*;
@@ -1615,6 +1616,7 @@ pub struct Country {
     pub gov_type: &'static str,
     pub party_pop: [f32; 4],
     pub party_names: [&'static str; 4],
+    pub decision_cd: [u16; DECISION_COUNT],
     pub research: ResearchState,
 }
 
@@ -2276,6 +2278,7 @@ impl Sim {
                 gov_type,
                 party_pop,
                 party_names,
+                decision_cd: [0; DECISION_COUNT],
                 research: ResearchState::init_for_country(cid),
             }})
             .collect();
@@ -2815,6 +2818,80 @@ impl Sim {
         }
         let (rc, rm) = self.factory_tribute_received(cid);
         (civ + rc, mil + rm)
+    }
+
+    pub fn execute_decision(&mut self, cid: usize, id: DecisionId) -> bool {
+        let def = &ALL_DECISIONS[id as usize];
+        let idx = id as usize;
+        if self.countries[cid].decision_cd[idx] > 0 || self.countries[cid].pp < def.cost_pp {
+            return false;
+        }
+        self.countries[cid].pp -= def.cost_pp;
+        self.countries[cid].decision_cd[idx] = def.cooldown_days;
+        let ruling = self.countries[cid].ideology;
+        match id {
+            DecisionId::RaidCommunist => {
+                self.countries[cid].shift_party_pop(Ideology::Communist, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::RaidDemocratic => {
+                self.countries[cid].shift_party_pop(Ideology::Democratic, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::RaidMonarchist => {
+                self.countries[cid].shift_party_pop(Ideology::Monarchist, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::RaidNationalist => {
+                self.countries[cid].shift_party_pop(Ideology::Nationalist, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::Propaganda => {
+                self.countries[cid].shift_party_pop(ruling, 10.0);
+                self.countries[cid].stability = (self.countries[cid].stability + 5.0).clamp(0.0, 100.0);
+            }
+            DecisionId::WarBonds => {
+                self.countries[cid].war_support = (self.countries[cid].war_support + 6.0).clamp(0.0, 100.0);
+                self.countries[cid].rifles += 200.0;
+                self.countries[cid].artillery += 40.0;
+            }
+            DecisionId::ProspectCoal => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.coal as u32) * 10 + p.civ_factories).map(|(i, _)| i) {
+                    self.provinces[pid].coal = self.provinces[pid].coal.saturating_add(16);
+                }
+            }
+            DecisionId::ProspectOil => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.oil as u32) * 10 + p.civ_factories).map(|(i, _)| i) {
+                    self.provinces[pid].oil = self.provinces[pid].oil.saturating_add(14);
+                }
+            }
+            DecisionId::ProspectIron => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.iron as u32) * 10 + p.civ_factories).map(|(i, _)| i) {
+                    self.provinces[pid].iron = self.provinces[pid].iron.saturating_add(14);
+                }
+            }
+            DecisionId::ProspectRubber => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.rubber as u32) * 10 + if p.terrain == 4 { 5 } else { 0 }).map(|(i, _)| i) {
+                    self.provinces[pid].rubber = self.provinces[pid].rubber.saturating_add(12);
+                }
+            }
+            DecisionId::ProspectTungsten => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.tungsten as u32) * 10 + if p.terrain == 2 { 5 } else { 0 }).map(|(i, _)| i) {
+                    self.provinces[pid].tungsten = self.provinces[pid].tungsten.saturating_add(10);
+                }
+            }
+            DecisionId::ProspectAluminum => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.aluminum as u32) * 10 + if p.terrain == 2 { 5 } else { 0 }).map(|(i, _)| i) {
+                    self.provinces[pid].aluminum = self.provinces[pid].aluminum.saturating_add(12);
+                }
+            }
+        }
+        self.push_log(format!("{}: принято решение «{}»", self.countries[cid].name, def.title));
+        true
     }
 
     pub fn country_dockyards(&self, cid: usize) -> u32 {
@@ -6990,6 +7067,11 @@ impl Sim {
                 self.countries[cid].naval_queue = nq;
             }
 
+            for cd in &mut self.countries[cid].decision_cd {
+                if *cd > 0 {
+                    *cd -= 1;
+                }
+            }
             let done_techs = self.countries[cid].research.tick_day();
             for tid in done_techs {
                 let bonus_add = industry_bonus_slots_gain(tid);
