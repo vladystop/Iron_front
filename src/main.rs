@@ -758,6 +758,7 @@ struct GameState {
     prod_picker_cat: u8, // 0=all, 1=rifles, 2=art, 3=support, 4=air, 5=navy/anchor
     prod_show_outdated: bool,
     prod_selected_model: [u8; 4], // chosen tier label index per line (0..3)
+    prod_scroll: f32,
     research_selected: Option<TechId>,
     diplomacy_target: Option<usize>,
     show_log_drawer: bool,
@@ -4607,6 +4608,7 @@ impl GameState {
             prod_picker_cat: 0,
             prod_show_outdated: false,
             prod_selected_model: [0; 4],
+            prod_scroll: 0.0,
             research_selected: Some(TechId::Rifles1910),
             diplomacy_target: None,
             show_log_drawer: false,
@@ -7475,12 +7477,27 @@ impl GameState {
         draw_rectangle(wt_x, 3.0 * s, wt_w, 55.0 * s, Color::from_rgba(14, 17, 22, 245));
         draw_rectangle_lines(wt_x, 3.0 * s, wt_w, 55.0 * s, 1.2 * s, wt_col);
         let gcx = wt_x + wt_w * 0.5;
-        let gcy = 20.5 * s;
-        draw_circle(gcx, gcy, 10.5 * s, Color::from_rgba(26, 48, 72, 240));
-        draw_circle_lines(gcx, gcy, 10.5 * s, 1.3 * s, wt_col);
-        draw_line(gcx - 10.0 * s, gcy, gcx + 10.0 * s, gcy, 0.9 * s, wt_col);
-        draw_line(gcx, gcy - 10.0 * s, gcx, gcy + 10.0 * s, 0.9 * s, wt_col);
-        draw_txt_centered(&format!("{:.0}%", wt), gcx, 45.0 * s, 12.0 * s, wt_col, font);
+        let gcy = 21.0 * s;
+        let gr = 11.2 * s;
+        // Пламя мировой напряжённости (как в HoI4!) — усиливается с ростом wt
+        if wt >= 10.0 {
+            let f_a = ((wt / 100.0).clamp(0.15, 1.0) * 230.0) as u8;
+            let f_col = if wt >= 70.0 { Color::from_rgba(248, 86, 42, f_a) } else { Color::from_rgba(246, 174, 48, f_a) };
+            draw_circle(gcx, gcy + 1.5 * s, gr + 2.6 * s, Color::from_rgba(f_col.r as u8, f_col.g as u8, f_col.b as u8, f_a / 3));
+            draw_triangle(vec2(gcx - gr * 0.72, gcy + gr * 0.5), vec2(gcx - gr * 0.92, gcy - gr * 0.35), vec2(gcx - gr * 0.25, gcy + gr * 0.05), f_col);
+            draw_triangle(vec2(gcx + gr * 0.72, gcy + gr * 0.5), vec2(gcx + gr * 0.92, gcy - gr * 0.35), vec2(gcx + gr * 0.25, gcy + gr * 0.05), f_col);
+        }
+        // Глобус: океан + континенты (без прицела!)
+        draw_circle(gcx, gcy, gr, Color::from_rgba(32, 74, 118, 250));
+        // Континенты
+        draw_circle(gcx - 3.6 * s, gcy - 2.4 * s, 3.8 * s, Color::from_rgba(88, 152, 86, 240));
+        draw_circle(gcx + 4.2 * s, gcy - 1.2 * s, 4.1 * s, Color::from_rgba(92, 158, 88, 240));
+        draw_circle(gcx + 2.2 * s, gcy + 4.4 * s, 2.8 * s, Color::from_rgba(84, 146, 82, 235));
+        draw_circle(gcx - 4.4 * s, gcy + 3.6 * s, 2.4 * s, Color::from_rgba(86, 148, 84, 235));
+        // Лёгкий блик сверху слева и ободок
+        draw_circle(gcx - 3.8 * s, gcy - 4.4 * s, 3.2 * s, Color::from_rgba(180, 224, 255, 65));
+        draw_circle_lines(gcx, gcy, gr, 1.3 * s, wt_col);
+        draw_txt_centered(&format!("{:.0}%", wt), gcx, 45.0 * s, 11.8 * s, wt_col, font);
         draw_txt_centered("НАПР.", gcx, 54.5 * s, 6.8 * s, LIGHTGRAY, font);
 
         let rx_top = sw - 262.0 * s;
@@ -8523,14 +8540,19 @@ impl GameState {
                     }
                 }
             }
-            // ===== ВКЛАДКА 2: ПРОИЗВОДСТВО / ЗАВОДЫ =====
+            // ===== ВКЛАДКА 2: ПРОИЗВОДСТВО / ЗАВОДЫ (HoI4 СОВРЕМЕННЫЙ СТИЛЬ + ПРОКРУТКА) =====
             else if self.active_tab == 2 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
-                let dy = 84.0 * s;
-                let dw = 420.0 * s;
-                let dh = 432.0 * s;
-                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 245));
-                draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
+                let dy = 80.0 * s;
+                let dw = 444.0 * s;
+                let dh = (sh - 94.0 * s).clamp(320.0 * s, 446.0 * s);
+
+                // Тень + современный металлический корпус
+                draw_rectangle(dx + 3.0 * s, dy + 4.0 * s, dw, dh, Color::from_rgba(0, 0, 0, 140));
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(14, 18, 24, 250));
+                draw_rectangle(dx, dy, dw, 28.0 * s, Color::from_rgba(26, 32, 42, 252));
+                draw_rectangle(dx, dy, dw, 2.2 * s, Color::from_rgba(186, 152, 76, 245));
+                draw_rectangle_lines(dx, dy, dw, dh, 1.4 * s, Color::from_rgba(142, 120, 72, 235));
 
                 let free_m = self.sim.free_mil(self.player);
                 let assigned_m = self.sim.assigned_mil(self.player);
@@ -8548,28 +8570,22 @@ impl GameState {
                 let ss = c.support;
                 let sp_stock = c.planes;
 
-                draw_txt("ВОЕННОЕ ПРОИЗВОДСТВО", dx + 10.0 * s, dy + 20.0 * s, 15.5 * s, GOLD, font);
-                if ui_button(dx + dw - 34.0 * s, dy + 5.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
-                    self.active_tab = 0;
-                    ui_hit = true;
-                }
-
-                let free_col = if free_m > 0 { Color::from_rgba(110, 245, 130, 255) } else { LIGHTGRAY };
+                draw_txt("ПРОИЗВОДСТВО", dx + 12.0 * s, dy + 19.0 * s, 13.8 * s, GOLD, font);
+                let free_col = if free_m > 0 { Color::from_rgba(104, 236, 126, 255) } else { LIGHTGRAY };
                 draw_txt(
-                    &format!("Зав.: {}/{} (своб. {})  |  Верфи: {}", assigned_m, mil_f, free_m, docks_f),
-                    dx + 10.0 * s,
-                    dy + 35.0 * s,
-                    10.6 * s,
+                    &format!("ЗАВ {}/{} ({} своб.) · ВЕРФИ {}", assigned_m, mil_f, free_m, docks_f),
+                    dx + 122.0 * s,
+                    dy + 18.5 * s,
+                    9.8 * s,
                     free_col,
                     font,
                 );
-                // Кнопка «Показать устаревшие модели» (как в HoI4!)
                 if ui_button(
-                    dx + dw - 118.0 * s,
-                    dy + 22.0 * s,
-                    110.0 * s,
-                    18.0 * s,
-                    if self.prod_show_outdated { "УСТАР.: ВИДНЫ" } else { "ПОКАЗ. УСТАР." },
+                    dx + dw - 142.0 * s,
+                    dy + 4.0 * s,
+                    104.0 * s,
+                    20.0 * s,
+                    if self.prod_show_outdated { "УСТАР.: ВКЛ" } else { "ПОКАЗ. УСТАР." },
                     self.prod_show_outdated,
                     s,
                     tap,
@@ -8578,35 +8594,77 @@ impl GameState {
                     self.prod_show_outdated = !self.prod_show_outdated;
                     ui_hit = true;
                 }
+                if ui_button(dx + dw - 32.0 * s, dy + 4.0 * s, 26.0 * s, 20.0 * s, "X", false, s, tap, font) {
+                    self.active_tab = 0;
+                    ui_hit = true;
+                }
 
-                // Иконочная панель категорий HoI4 (ВСЕ | ВИНТ | АРТ | ПОДД | АВИА | ⚓ ФЛОТ)
+                // Панель категорий HoI4
                 let pcat_labels = ["ВСЕ", "ВИНТ", "АРТ", "ПОДД", "АВИА", "⚓ ФЛОТ"];
                 let pcat_w = (dw - 16.0 * s - 5.0 * 4.0 * s) / 6.0;
-                let pcat_y = dy + 42.0 * s;
+                let pcat_y = dy + 33.0 * s;
                 for (ci, clbl) in pcat_labels.iter().enumerate() {
                     let cx = dx + 8.0 * s + ci as f32 * (pcat_w + 4.0 * s);
                     let active_c = self.prod_picker_cat == ci as u8;
                     if ui_button(cx, pcat_y, pcat_w, 22.0 * s, clbl, active_c, s, tap, font) {
                         self.prod_picker_cat = ci as u8;
+                        self.prod_scroll = 0.0;
                         ui_hit = true;
                     }
                 }
 
-                // Если открыт выбор моделей конкретной категории (1..=5) — показываем список (с фильтром устаревших!)
+                // Прокручиваемая область (scissor-обрезка!)
+                let vp_x = dx + 6.0 * s;
+                let vp_y = pcat_y + 27.0 * s;
+                let vp_w = dw - 16.0 * s;
+                let vp_h = (dy + dh - 8.0 * s) - vp_y;
+                let content_h = if self.prod_picker_cat == 0 {
+                    4.0 * 74.0 * s + 168.0 * s + (self.sim.countries[self.player].naval_queue.len().max(1) as f32) * 32.0 * s
+                } else {
+                    320.0 * s
+                };
+                let max_sc = (content_h - vp_h).max(0.0);
+                let mp_pr = Vec2::from(mouse_position());
+                if mp_pr.x >= vp_x && mp_pr.x <= vp_x + vp_w + 8.0 * s && mp_pr.y >= vp_y && mp_pr.y <= vp_y + vp_h {
+                    let wy = mouse_wheel().1;
+                    if wy.abs() > 0.01 {
+                        self.prod_scroll = (self.prod_scroll - wy * 30.0 * s).clamp(0.0, max_sc);
+                    }
+                    if is_mouse_button_down(MouseButton::Left) {
+                        let dy_px = mouse_delta_position().y * sh * 0.5;
+                        if dy_px.abs() > 0.5 {
+                            self.prod_scroll = (self.prod_scroll + dy_px).clamp(0.0, max_sc);
+                        }
+                    }
+                }
+                self.prod_scroll = self.prod_scroll.clamp(0.0, max_sc);
+                let dpi_pr = screen_dpi_scale().max(1.0);
+                {
+                    let mut gl = unsafe { get_internal_gl() };
+                    gl.flush();
+                    gl.quad_gl.scissor(Some((
+                        (vp_x * dpi_pr).round() as i32,
+                        (vp_y * dpi_pr).round() as i32,
+                        ((vp_w + 2.0 * s) * dpi_pr).round().max(1.0) as i32,
+                        (vp_h * dpi_pr).round().max(1.0) as i32,
+                    )));
+                }
+
                 if self.prod_picker_cat > 0 {
-                    let py_list = pcat_y + 28.0 * s;
+                    let mut ry_p = vp_y + 2.0 * s - self.prod_scroll;
                     if self.prod_picker_cat == 5 {
-                        // Категория ⚓ ФЛОТ: конвои + все проекты кораблей + старые корпуса при УСТАР.
                         let my_conv = self.sim.countries[self.player].convoys;
                         let conv_on = self.sim.countries[self.player].convoy_prod_on;
-                        draw_rectangle(dx + 8.0 * s, py_list, dw - 16.0 * s, 44.0 * s, Color::from_rgba(22, 34, 46, 246));
-                        draw_rectangle_lines(dx + 8.0 * s, py_list, dw - 16.0 * s, 44.0 * s, 1.2 * s, Color::from_rgba(78, 186, 208, 240));
-                        draw_txt(&format!("⚓ Конвой  |  В наличии: {} шт.", my_conv), dx + 16.0 * s, py_list + 18.0 * s, 11.8 * s, Color::from_rgba(128, 232, 246, 255), font);
-                        draw_txt("Дешёвые торговые транспорты (+0.55/д на верфь)", dx + 16.0 * s, py_list + 34.0 * s, 9.0 * s, LIGHTGRAY, font);
-                        if ui_button(dx + dw - 104.0 * s, py_list + 9.0 * s, 88.0 * s, 26.0 * s, if conv_on { "СТРОИТСЯ ✓" } else { "+ СТРОИТЬ" }, conv_on, s, tap, font) {
+                        draw_rectangle(vp_x, ry_p, vp_w, 48.0 * s, Color::from_rgba(18, 34, 48, 248));
+                        draw_rectangle(vp_x, ry_p, 4.0 * s, 48.0 * s, Color::from_rgba(88, 212, 232, 255));
+                        draw_rectangle_lines(vp_x, ry_p, vp_w, 48.0 * s, 1.0 * s, Color::from_rgba(72, 168, 192, 230));
+                        draw_txt(&format!("⚓ Конвой  |  В наличии: {} шт.", my_conv), vp_x + 12.0 * s, ry_p + 19.0 * s, 11.4 * s, Color::from_rgba(128, 232, 246, 255), font);
+                        draw_txt("Дешёвый транспорт (+0.55/д на верфь)", vp_x + 12.0 * s, ry_p + 36.0 * s, 8.8 * s, LIGHTGRAY, font);
+                        if ui_button(vp_x + vp_w - 98.0 * s, ry_p + 11.0 * s, 90.0 * s, 26.0 * s, if conv_on { "СТРОИТСЯ ✓" } else { "+ СТРОИТЬ" }, conv_on, s, tap, font) {
                             self.sim.toggle_convoy_prod(self.player);
                             ui_hit = true;
                         }
+                        ry_p += 54.0 * s;
 
                         let templates: Vec<(usize, String, f32, bool)> = self.sim.countries[self.player]
                             .ship_templates
@@ -8614,39 +8672,36 @@ impl GameState {
                             .enumerate()
                             .map(|(i, t)| (i, t.name.clone(), t.cost, i == 0 && self.sim.countries[self.player].ship_templates.len() > 2))
                             .collect();
-                        let mut ry_s = py_list + 52.0 * s;
                         for (ti, tname, tcost, is_old) in templates {
                             if is_old && !self.prod_show_outdated {
                                 continue;
                             }
-                            draw_rectangle(dx + 8.0 * s, ry_s, dw - 16.0 * s, 42.0 * s, Color::from_rgba(24, 30, 40, 242));
-                            draw_rectangle_lines(dx + 8.0 * s, ry_s, dw - 16.0 * s, 42.0 * s, 1.0 * s, if is_old { DARKGRAY } else { GOLD });
+                            draw_rectangle(vp_x, ry_p, vp_w, 46.0 * s, Color::from_rgba(22, 28, 38, 246));
+                            draw_rectangle(vp_x, ry_p, 4.0 * s, 46.0 * s, if is_old { GRAY } else { GOLD });
+                            draw_rectangle_lines(vp_x, ry_p, vp_w, 46.0 * s, 1.0 * s, Color::from_rgba(74, 86, 102, 220));
                             let tag_s = if is_old { " [УСТАР.]" } else { "" };
-                            draw_txt(&format!("{}{}", short_name(&tname, 22), tag_s), dx + 16.0 * s, ry_s + 18.0 * s, 11.4 * s, if is_old { LIGHTGRAY } else { WHITE }, font);
-                            draw_txt(&format!("Стоимость: {:.0} произв.", tcost), dx + 16.0 * s, ry_s + 33.0 * s, 9.0 * s, GRAY, font);
-                            if ui_button(dx + dw - 104.0 * s, ry_s + 8.0 * s, 88.0 * s, 26.0 * s, "+ В ОЧЕРЕДЬ", false, s, tap, font) {
+                            draw_txt(&format!("{}{}", short_name(&tname, 22), tag_s), vp_x + 12.0 * s, ry_p + 18.0 * s, 11.0 * s, if is_old { LIGHTGRAY } else { WHITE }, font);
+                            draw_txt(&format!("Стоимость: {:.0} произв.", tcost), vp_x + 12.0 * s, ry_p + 34.0 * s, 8.8 * s, GRAY, font);
+                            if ui_button(vp_x + vp_w - 98.0 * s, ry_p + 10.0 * s, 90.0 * s, 26.0 * s, "+ В ОЧЕРЕДЬ", false, s, tap, font) {
                                 self.sim.queue_ship_template(self.player, ti);
                                 self.prod_picker_cat = 0;
+                                self.prod_scroll = 0.0;
                                 ui_hit = true;
                             }
-                            ry_s += 48.0 * s;
-                            if ry_s + 42.0 * s > dy + dh - 34.0 * s {
-                                break;
-                            }
+                            ry_p += 52.0 * s;
                         }
                     } else {
-                        // Категории 1..=4: выбор актуального или устаревшего поколения оружия/техники!
                         let li = (self.prod_picker_cat - 1) as usize;
                         let models: &[(&str, &str, bool)] = match li {
                             0 => &[
-                                ("Винтовки обр. 1891–1900 (дёшево)", "Минимум ресурсов · баз. атака", true),
-                                ("Винтовки 1910 (стандарт)", "Сбалансированное пехотное", false),
-                                ("Винтовки 1915 (улучш.)", "Выше атака · дороже пр-во", false),
-                                ("Пулемёты / ПП 1918", "Макс. огневая мощь", false),
+                                ("Винтовки обр. 1891–1900", "Минимум ресурсов · базовая атака", true),
+                                ("Винтовки 1910 (стандарт)", "Сбалансированное пехотное оружие", false),
+                                ("Винтовки 1915 (улучш.)", "Выше атака · дороже производство", false),
+                                ("Пулемёты / ПП 1918", "Максимальная огневая мощь", false),
                             ],
                             1 => &[
-                                ("Бронзовые пушки 1898 (дёшево)", "Слабая пробиваемость · дёшево", true),
-                                ("Полевая артиллерия 1910", "Стандартная дивизионная", false),
+                                ("Бронзовые пушки 1898", "Слабая пробиваемость · дёшево", true),
+                                ("Полевая артиллерия 1910", "Стандартная дивизионная пушка", false),
                                 ("Гаубицы 1915 (усилен.)", "Высокая софт-атака", false),
                                 ("Тяжёлые орудия 1918", "Максимум прорыва", false),
                             ],
@@ -8656,201 +8711,192 @@ impl GameState {
                                 ("Полевой госпиталь и радио", "Меньше потерь · дороже", false),
                             ],
                             _ => &[
-                                ("Этажерка 1909 (устар.)", "Дешёвый разведчик", true),
+                                ("Этажерка 1909", "Дешёвый разведчик", true),
                                 ("Биплан 1912 (стандарт)", "Надёжная авиация", false),
                                 ("Истребитель 1915", "Превосходство в воздухе", false),
                                 ("Бомбардировщик 1917", "Удар по войскам", false),
                             ],
                         };
-                        let mut ry_m = py_list;
                         for (mi, (mname, mdesc, is_old)) in models.iter().enumerate() {
                             if *is_old && !self.prod_show_outdated {
                                 continue;
                             }
                             let is_cur = self.prod_selected_model[li] == mi as u8;
-                            draw_rectangle(dx + 8.0 * s, ry_m, dw - 16.0 * s, 44.0 * s, if is_cur { Color::from_rgba(32, 48, 38, 248) } else { Color::from_rgba(24, 30, 40, 242) });
-                            draw_rectangle_lines(dx + 8.0 * s, ry_m, dw - 16.0 * s, 44.0 * s, if is_cur { 1.5 * s } else { 1.0 * s }, if is_cur { GOLD } else { Color::from_rgba(78, 88, 102, 220) });
+                            draw_rectangle(vp_x, ry_p, vp_w, 48.0 * s, if is_cur { Color::from_rgba(24, 44, 34, 248) } else { Color::from_rgba(22, 28, 38, 246) });
+                            draw_rectangle(vp_x, ry_p, 4.0 * s, 48.0 * s, if is_cur { Color::from_rgba(96, 224, 120, 255) } else if *is_old { GRAY } else { GOLD });
+                            draw_rectangle_lines(vp_x, ry_p, vp_w, 48.0 * s, if is_cur { 1.4 * s } else { 1.0 * s }, if is_cur { GOLD } else { Color::from_rgba(74, 86, 102, 220) });
                             let tag_s = if *is_old { " [УСТАР.]" } else { "" };
-                            draw_txt(&format!("{}{}", mname, tag_s), dx + 16.0 * s, ry_m + 18.0 * s, 10.8 * s, if *is_old { LIGHTGRAY } else { WHITE }, font);
-                            draw_txt(mdesc, dx + 16.0 * s, ry_m + 34.0 * s, 8.8 * s, GRAY, font);
-                            if ui_button(dx + dw - 104.0 * s, ry_m + 9.0 * s, 88.0 * s, 26.0 * s, if is_cur { "ВЫБРАНО ✓" } else { "ВЫБРАТЬ" }, is_cur, s, tap, font) {
+                            draw_txt(&format!("{}{}", mname, tag_s), vp_x + 12.0 * s, ry_p + 18.0 * s, 10.8 * s, if *is_old { LIGHTGRAY } else { WHITE }, font);
+                            draw_txt(mdesc, vp_x + 12.0 * s, ry_p + 34.0 * s, 8.8 * s, GRAY, font);
+                            if ui_button(vp_x + vp_w - 98.0 * s, ry_p + 11.0 * s, 90.0 * s, 26.0 * s, if is_cur { "ВЫБРАНО ✓" } else { "ВЫБРАТЬ" }, is_cur, s, tap, font) {
                                 self.prod_selected_model[li] = mi as u8;
                                 self.prod_picker_cat = 0;
+                                self.prod_scroll = 0.0;
                                 ui_hit = true;
                             }
-                            ry_m += 50.0 * s;
+                            ry_p += 54.0 * s;
                         }
                     }
-                    if ui_button(dx + 10.0 * s, dy + dh - 30.0 * s, dw - 20.0 * s, 22.0 * s, "← НАЗАД К ЛИНИЯМ ПРОИЗВОДСТВА", false, s, tap, font) {
-                        self.prod_picker_cat = 0;
+                } else {
+                    let line_accent = [
+                        Color::from_rgba(196, 168, 92, 255),
+                        Color::from_rgba(222, 132, 74, 255),
+                        Color::from_rgba(118, 198, 146, 255),
+                        Color::from_rgba(118, 186, 238, 255),
+                    ];
+                    let rows: [(u8, &str, u32, f32, f32, f32); 4] = [
+                        (0, "Винтовки", lr, er, lr as f32 * 4.5 * er, sr),
+                        (1, "Артиллерия", la, ea, la as f32 * 0.85 * ea, sa),
+                        (2, "Поддержка", ls, es, ls as f32 * 1.4 * es, ss),
+                        (3, "Аэропланы", lp, ep, lp as f32 * 0.45 * ep, sp_stock),
+                    ];
+                    let mut adj_cmd: Option<(u8, i32)> = None;
+                    for (idx, (line_id, name, assigned, eff, daily, stock)) in rows.iter().enumerate() {
+                        let ry = vp_y + 2.0 * s + idx as f32 * 74.0 * s - self.prod_scroll;
+                        let acc = line_accent[idx];
+                        draw_rectangle(vp_x, ry, vp_w, 68.0 * s, Color::from_rgba(21, 27, 36, 248));
+                        draw_rectangle(vp_x, ry, 4.0 * s, 68.0 * s, acc);
+                        draw_rectangle_lines(vp_x, ry, vp_w, 68.0 * s, 1.0 * s, Color::from_rgba(68, 78, 94, 225));
+
+                        // Крупная карточка иконки техники слева
+                        draw_rectangle(vp_x + 10.0 * s, ry + 10.0 * s, 48.0 * s, 48.0 * s, Color::from_rgba(13, 17, 23, 255));
+                        draw_rectangle_lines(vp_x + 10.0 * s, ry + 10.0 * s, 48.0 * s, 48.0 * s, 1.0 * s, acc);
+                        draw_equip_icon(*line_id, vp_x + 34.0 * s, ry + 34.0 * s, 30.0 * s);
+
+                        draw_txt(name, vp_x + 66.0 * s, ry + 18.0 * s, 12.2 * s, WHITE, font);
+                        let out_col = if *stock >= 20.0 { Color::from_rgba(116, 232, 134, 255) } else { ORANGE };
+                        draw_txt(&format!("+{:.1}/д  ·  Склад {:.0}", daily, stock), vp_x + vp_w - 150.0 * s, ry + 18.0 * s, 10.4 * s, out_col, font);
+
+                        // Полоса эффективности с % внутри
+                        let ex = vp_x + 66.0 * s;
+                        let ey = ry + 24.0 * s;
+                        let ew = 166.0 * s;
+                        draw_rectangle(ex, ey, ew, 12.0 * s, Color::from_rgba(14, 18, 24, 255));
+                        let eff_col = if *eff >= 0.75 { Color::from_rgba(66, 178, 92, 255) } else { Color::from_rgba(202, 152, 48, 255) };
+                        draw_rectangle(ex, ey, ew * eff.clamp(0.0, 1.0), 12.0 * s, eff_col);
+                        draw_rectangle_lines(ex, ey, ew, 12.0 * s, 0.8 * s, Color::from_rgba(78, 88, 102, 220));
+                        draw_txt_centered(&format!("Эфф. {:.0}%", eff * 100.0), ex + ew * 0.5, ey + 9.2 * s, 8.2 * s, WHITE, font);
+
+                        // Аккуратная сетка слотов заводов (2×5, как в HoI4!)
+                        let shown_slots = (*assigned).min(10);
+                        for slot in 0..10u32 {
+                            let sx = vp_x + 66.0 * s + (slot % 5) as f32 * 14.0 * s;
+                            let sy = ry + 41.0 * s + (slot / 5) as f32 * 11.0 * s;
+                            let scol = if slot < shown_slots { Color::from_rgba(78, 206, 98, 255) } else { Color::from_rgba(38, 46, 56, 255) };
+                            draw_rectangle(sx, sy, 11.5 * s, 8.5 * s, scol);
+                        }
+                        draw_txt(&format!("{} зав.", assigned), vp_x + 142.0 * s, ry + 56.0 * s, 10.6 * s, GOLD, font);
+
+                        let by_ctl = ry + 39.0 * s;
+                        if ui_button(vp_x + vp_w - 144.0 * s, by_ctl, 32.0 * s, 22.0 * s, "-5", false, s, tap, font) {
+                            adj_cmd = Some((*line_id, -5));
+                            ui_hit = true;
+                        }
+                        if ui_button(vp_x + vp_w - 109.0 * s, by_ctl, 30.0 * s, 22.0 * s, "-", false, s, tap, font) {
+                            adj_cmd = Some((*line_id, -1));
+                            ui_hit = true;
+                        }
+                        if ui_button(vp_x + vp_w - 76.0 * s, by_ctl, 30.0 * s, 22.0 * s, "+", false, s, tap, font) {
+                            adj_cmd = Some((*line_id, 1));
+                            ui_hit = true;
+                        }
+                        if ui_button(vp_x + vp_w - 43.0 * s, by_ctl, 34.0 * s, 22.0 * s, "+5", false, s, tap, font) {
+                            adj_cmd = Some((*line_id, 5));
+                            ui_hit = true;
+                        }
+                    }
+                    if let Some((lid, dlt)) = adj_cmd {
+                        self.sim.adjust_prod_line(self.player, lid, dlt);
+                    }
+
+                    // ===== МОРСКИЕ ВЕРФИ И КОНВОИ (В ТОЙ ЖЕ ПРОКРУТКЕ!) =====
+                    let ny = vp_y + 4.0 * 74.0 * s + 6.0 * s - self.prod_scroll;
+                    let q_len = self.sim.countries[self.player].naval_queue.len();
+                    let nav_h = 104.0 * s + (q_len.max(1) as f32) * 32.0 * s;
+                    draw_rectangle(vp_x, ny, vp_w, nav_h, Color::from_rgba(16, 28, 40, 248));
+                    draw_rectangle(vp_x, ny, vp_w, 2.2 * s, Color::from_rgba(78, 198, 222, 245));
+                    draw_rectangle_lines(vp_x, ny, vp_w, nav_h, 1.1 * s, Color::from_rgba(64, 152, 178, 235));
+                    let my_conv = self.sim.countries[self.player].convoys;
+                    let conv_on = self.sim.countries[self.player].convoy_prod_on;
+                    draw_txt(&format!("⚓ ВЕРФИ: {}  ·  КОНВОИ: {}", docks_f, my_conv), vp_x + 12.0 * s, ny + 18.0 * s, 11.4 * s, Color::from_rgba(116, 228, 242, 255), font);
+                    if ui_button(vp_x + vp_w - 106.0 * s, ny + 4.0 * s, 96.0 * s, 20.0 * s, if conv_on { "КОНВ: ВКЛ ✓" } else { "КОНВ: ВЫКЛ" }, conv_on, s, tap, font) {
+                        self.sim.toggle_convoy_prod(self.player);
                         ui_hit = true;
                     }
-                } else {
-                let rows: [(u8, &str, u32, f32, f32, f32); 4] = [
-                    (0, "Винтовки", lr, er, lr as f32 * 4.5 * er, sr),
-                    (1, "Артиллерия", la, ea, la as f32 * 0.85 * ea, sa),
-                    (2, "Поддержка", ls, es, ls as f32 * 1.4 * es, ss),
-                    (3, "Аэропланы", lp, ep, lp as f32 * 0.45 * ep, sp_stock),
-                ];
 
-                let mut adj_cmd: Option<(u8, i32)> = None;
-                for (idx, (line_id, name, assigned, eff, daily, stock)) in rows.iter().enumerate() {
-                    let ry = dy + 68.0 * s + idx as f32 * 58.0 * s;
-                    draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 54.0 * s, Color::from_rgba(26, 32, 42, 240));
-                    draw_rectangle_lines(dx + 8.0 * s, ry, dw - 16.0 * s, 57.0 * s, 1.0 * s, Color::from_rgba(74, 84, 100, 255));
-
-                    draw_rectangle(dx + 14.0 * s, ry + 5.0 * s, 26.0 * s, 26.0 * s, Color::from_rgba(18, 22, 28, 255));
-                    draw_equip_icon(*line_id, dx + 27.0 * s, ry + 18.0 * s, 20.0 * s);
-
-                    draw_txt(name, dx + 46.0 * s, ry + 15.0 * s, 12.2 * s, WHITE, font);
-                    draw_txt(
-                        &format!("+{:.1}/д  |  Склад: {:.0}", daily, stock),
-                        dx + 250.0 * s,
-                        ry + 15.0 * s,
-                        11.0 * s,
-                        if *stock >= 20.0 { Color::from_rgba(140, 240, 150, 255) } else { ORANGE },
-                        font,
-                    );
-
-                    draw_txt(&format!("Эфф: {:.0}%", eff * 100.0), dx + 46.0 * s, ry + 29.0 * s, 10.4 * s, LIGHTGRAY, font);
-                    draw_rectangle(dx + 110.0 * s, ry + 22.0 * s, 136.0 * s, 8.0 * s, Color::from_rgba(38, 44, 54, 255));
-                    let eff_col = if *eff >= 0.75 {
-                        Color::from_rgba(85, 205, 105, 255)
-                    } else {
-                        Color::from_rgba(215, 175, 55, 255)
-                    };
-                    draw_rectangle(dx + 110.0 * s, ry + 22.0 * s, 136.0 * s * eff.clamp(0.0, 1.0), 8.0 * s, eff_col);
-
-                    let shown_slots = (*assigned).min(15);
-                    for slot in 0..15u32 {
-                        let sx = dx + 14.0 * s + slot as f32 * 13.5 * s;
-                        let sy = ry + 36.0 * s;
-                        let col = if slot < shown_slots {
-                            Color::from_rgba(84, 198, 96, 255)
-                        } else {
-                            Color::from_rgba(45, 52, 64, 255)
+                    let st_len = self.sim.countries[self.player].ship_templates.len();
+                    let show_ships = st_len.min(3);
+                    let total_nb = 1 + show_ships;
+                    let btn_w = (vp_w - 20.0 * s - ((total_nb - 1) as f32 * 4.0 * s)) / total_nb as f32;
+                    if ui_button(vp_x + 10.0 * s, ny + 30.0 * s, btn_w, 25.0 * s, if conv_on { "КОНВ ✓" } else { "+КОНВОЙ" }, conv_on, s, tap, font) {
+                        self.sim.toggle_convoy_prod(self.player);
+                        ui_hit = true;
+                    }
+                    for si in 0..show_ships {
+                        let (sname, scost) = {
+                            let st = &self.sim.countries[self.player].ship_templates[si];
+                            (short_name(&st.name, 8), st.cost)
                         };
-                        draw_rectangle(sx, sy, 11.0 * s, 14.0 * s, col);
+                        let bx = vp_x + 10.0 * s + (si + 1) as f32 * (btn_w + 4.0 * s);
+                        if ui_button(bx, ny + 30.0 * s, btn_w, 25.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
+                            self.sim.queue_ship_template(self.player, si);
+                            ui_hit = true;
+                        }
                     }
-                    if *assigned > 15 {
-                        draw_txt(&format!("+{}", assigned - 15), dx + 220.0 * s, ry + 48.0 * s, 11.0 * s, GOLD, font);
+
+                    if q_len == 0 {
+                        draw_txt("Очередь верфей пуста — выберите корабль или конвой выше.", vp_x + 12.0 * s, ny + 76.0 * s, 9.8 * s, GRAY, font);
                     } else {
-                        draw_txt(&format!("{} зав.", assigned), dx + 220.0 * s, ry + 48.0 * s, 10.8 * s, GOLD, font);
+                        let mut cancel_nav: Option<usize> = None;
+                        let q_snap: Vec<(usize, String, u32, f32, f32)> = self.sim.countries[self.player]
+                            .naval_queue
+                            .iter()
+                            .enumerate()
+                            .map(|(qi, o)| {
+                                let nm = self.sim.countries[self.player]
+                                    .ship_templates
+                                    .get(o.template_idx)
+                                    .map(|t| t.name.clone())
+                                    .unwrap_or_else(|| o.kind.label().to_string());
+                                (qi, nm, o.count, o.progress, o.cost)
+                            })
+                            .collect();
+                        for (qi, nm, cnt, prog, cost) in q_snap {
+                            let qy = ny + 62.0 * s + qi as f32 * 32.0 * s;
+                            let pct = (prog / cost * 100.0).clamp(0.0, 100.0);
+                            draw_txt(&format!("{} x{} ({:.0}%)", short_name(&nm, 22), cnt, pct), vp_x + 12.0 * s, qy + 12.0 * s, 10.2 * s, WHITE, font);
+                            draw_rectangle(vp_x + 12.0 * s, qy + 16.0 * s, vp_w - 58.0 * s, 8.0 * s, Color::from_rgba(24, 34, 44, 255));
+                            draw_rectangle(vp_x + 12.0 * s, qy + 16.0 * s, (vp_w - 58.0 * s) * (pct / 100.0), 8.0 * s, Color::from_rgba(46, 214, 198, 255));
+                            if ui_button(vp_x + vp_w - 38.0 * s, qy + 3.0 * s, 26.0 * s, 22.0 * s, "X", false, s, tap, font) {
+                                cancel_nav = Some(qi);
+                                ui_hit = true;
+                            }
+                        }
+                        if let Some(qi) = cancel_nav {
+                            self.sim.cancel_ship(self.player, qi);
+                        }
                     }
-
-                    if ui_button(dx + 272.0 * s, ry + 30.0 * s, 30.0 * s, 22.0 * s, "-5", false, s, tap, font) {
-                        adj_cmd = Some((*line_id, -5));
-                        ui_hit = true;
-                    }
-                    if ui_button(dx + 305.0 * s, ry + 30.0 * s, 30.0 * s, 22.0 * s, " -", false, s, tap, font) {
-                        adj_cmd = Some((*line_id, -1));
-                        ui_hit = true;
-                    }
-                    if ui_button(dx + 338.0 * s, ry + 30.0 * s, 30.0 * s, 22.0 * s, " +", false, s, tap, font) {
-                        adj_cmd = Some((*line_id, 1));
-                        ui_hit = true;
-                    }
-                    if ui_button(dx + 371.0 * s, ry + 30.0 * s, 32.0 * s, 22.0 * s, "+5", false, s, tap, font) {
-                        adj_cmd = Some((*line_id, 5));
-                        ui_hit = true;
-                    }
-                }
-                if let Some((lid, dlt)) = adj_cmd {
-                    self.sim.adjust_prod_line(self.player, lid, dlt);
-                }
-
-                // ===== ВЕРФИ: СТРОИТЕЛЬСТВО КОРАБЛЕЙ И КОНВОЕВ (КАК В HoI4) =====
-                let ny = dy + 300.0 * s;
-                draw_rectangle(dx + 8.0 * s, ny, dw - 16.0 * s, 122.0 * s, Color::from_rgba(20, 28, 38, 244));
-                draw_rectangle_lines(dx + 8.0 * s, ny, dw - 16.0 * s, 122.0 * s, 1.2 * s, Color::from_rgba(64, 152, 178, 235));
-                let my_conv = self.sim.countries[self.player].convoys;
-                let conv_on = self.sim.countries[self.player].convoy_prod_on;
-                draw_txt(
-                    &format!("ВЕРФИ: {}  |  КОНВОИ: {}", docks_f, my_conv),
-                    dx + 16.0 * s,
-                    ny + 18.0 * s,
-                    11.8 * s,
-                    Color::from_rgba(110, 226, 236, 255),
-                    font,
-                );
-                let conv_lbl = if conv_on { "КОНВ: ВКЛ" } else { "КОНВ: ВЫКЛ" };
-                if ui_button(dx + dw - 102.0 * s, ny + 4.0 * s, 86.0 * s, 20.0 * s, conv_lbl, conv_on, s, tap, font) {
-                    self.sim.toggle_convoy_prod(self.player);
-                    ui_hit = true;
-                }
-
-                let st_len = self.sim.countries[self.player].ship_templates.len();
-                let show_ships = st_len.min(3);
-                let total_nb = 1 + show_ships;
-                let btn_w = (dw - 32.0 * s - ((total_nb - 1) as f32 * 4.0 * s)) / total_nb as f32;
-                // Кнопка прямой постановки конвоя на верфи (как в HoI4!)
-                if ui_button(dx + 14.0 * s, ny + 30.0 * s, btn_w, 26.0 * s, if conv_on { "КОНВ ✓" } else { "+КОНВОЙ" }, conv_on, s, tap, font) {
-                    self.sim.toggle_convoy_prod(self.player);
-                    ui_hit = true;
-                }
-                for si in 0..show_ships {
-                    let (sname, scost) = {
-                        let st = &self.sim.countries[self.player].ship_templates[si];
-                        (short_name(&st.name, 8), st.cost)
-                    };
-                    let bx = dx + 14.0 * s + (si + 1) as f32 * (btn_w + 4.0 * s);
-                    if ui_button(bx, ny + 30.0 * s, btn_w, 26.0 * s, &format!("+{} ({:.0})", sname, scost), false, s, tap, font) {
-                        self.sim.queue_ship_template(self.player, si);
-                        ui_hit = true;
-                    }
-                }
-
-                let first_ship_info = self.sim.countries[self.player]
-                    .naval_queue
-                    .first()
-                    .map(|sh_ord| {
-                        let nm = self.sim.countries[self.player]
-                            .ship_templates
-                            .get(sh_ord.template_idx)
-                            .map(|t| t.name.clone())
-                            .unwrap_or_else(|| sh_ord.kind.label().to_string());
-                        (nm, sh_ord.count, sh_ord.progress, sh_ord.cost)
-                    });
-                if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
-                    let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
                     draw_txt(
-                        &format!("Строится: {} x{} ({:.0}%)", short_name(&sh_lbl, 22), sh_cnt, pct),
-                        dx + 16.0 * s,
-                        ny + 78.0 * s,
-                        11.2 * s,
-                        WHITE,
-                        font,
-                    );
-                    draw_rectangle(dx + 16.0 * s, ny + 86.0 * s, dw - 68.0 * s, 10.0 * s, Color::from_rgba(32, 42, 52, 255));
-                    draw_rectangle(dx + 16.0 * s, ny + 86.0 * s, (dw - 68.0 * s) * (pct / 100.0), 10.0 * s, Color::from_rgba(46, 214, 198, 255));
-                    if ui_button(dx + dw - 44.0 * s, ny + 74.0 * s, 28.0 * s, 24.0 * s, "X", false, s, tap, font) {
-                        self.sim.cancel_ship(self.player, 0);
-                        ui_hit = true;
-                    }
-                } else {
-                    draw_txt(
-                        "Очередь верфей пуста — выберите проект выше.",
-                        dx + 16.0 * s,
-                        ny + 84.0 * s,
-                        10.6 * s,
-                        GRAY,
+                        if conv_on && docks_f > 0 { "Верфи строят конвои автоматически (+0.55/д на верфь)." } else if docks_f == 0 { "Постройте военную верфь в прибрежной провинции." } else { "Постройка конвоев приостановлена." },
+                        vp_x + 12.0 * s,
+                        ny + nav_h - 10.0 * s,
+                        8.8 * s,
+                        LIGHTGRAY,
                         font,
                     );
                 }
-                draw_txt(
-                    if conv_on && docks_f > 0 {
-                        "Верфи строят конвои автоматически (+0.55/д на верфь)."
-                    } else if docks_f == 0 {
-                        "Постройте военную верфь в прибрежной провинции."
-                    } else {
-                        "Производство конвоев приостановлено."
-                    },
-                    dx + 16.0 * s,
-                    ny + 112.0 * s,
-                    9.4 * s,
-                    LIGHTGRAY,
-                    font,
-                );
+
+                {
+                    let mut gl = unsafe { get_internal_gl() };
+                    gl.flush();
+                    gl.quad_gl.scissor(None);
+                }
+                if max_sc > 1.0 {
+                    let sb_x = dx + dw - 6.0 * s;
+                    draw_rectangle(sb_x, vp_y, 3.5 * s, vp_h, Color::from_rgba(28, 34, 42, 220));
+                    let th = (vp_h * (vp_h / content_h)).clamp(24.0 * s, vp_h);
+                    let ty = vp_y + (self.prod_scroll / max_sc) * (vp_h - th);
+                    draw_rectangle(sb_x, ty, 3.5 * s, th, GOLD);
                 }
             }
             // ===== ВКЛАДКА 3: АРМИЯ И КОНСТРУКТОР ШАБЛОНОВ HoI4 (КАСКИ, ПОЛКИ, ШИРИНА ФРОНТА) =====
