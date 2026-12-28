@@ -8163,12 +8163,12 @@ impl GameState {
                 }
                 let rtot = self.sim.country_resources(self.player);
                 let rrows: [(&str, u32, &str, Color); 6] = [
-                    ("Уголь", rtot.coal, "энергия, заводы и железные дороги", Color::from_rgba(176, 184, 196, 255)),
-                    ("Нефть", rtot.oil, "флот, бронетехника и авиация", Color::from_rgba(222, 168, 86, 255)),
-                    ("Железо", rtot.iron, "сталь, пушки, винтовки и корабли", Color::from_rgba(136, 186, 228, 255)),
-                    ("Каучук", rtot.rubber, "шины, техника и изоляция", Color::from_rgba(128, 212, 132, 255)),
-                    ("Вольфрам", rtot.tungsten, "тяжёлая артиллерия и бронебойные", Color::from_rgba(226, 132, 108, 255)),
-                    ("Алюминий", rtot.aluminum, "бокситы, дирижабли и аэропланы", Color::from_rgba(168, 224, 242, 255)),
+                    ("Уголь", rtot.0, "энергия, заводы и железные дороги", Color::from_rgba(176, 184, 196, 255)),
+                    ("Нефть", rtot.1, "флот, бронетехника и авиация", Color::from_rgba(222, 168, 86, 255)),
+                    ("Железо", rtot.2, "сталь, пушки, винтовки и корабли", Color::from_rgba(136, 186, 228, 255)),
+                    ("Каучук", rtot.3, "шины, техника и изоляция", Color::from_rgba(128, 212, 132, 255)),
+                    ("Вольфрам", rtot.4, "тяжёлая артиллерия и бронебойные", Color::from_rgba(226, 132, 108, 255)),
+                    ("Алюминий", rtot.5, "бокситы, дирижабли и аэропланы", Color::from_rgba(168, 224, 242, 255)),
                 ];
                 for (i, (rn, val, rdesc, rcol)) in rrows.iter().enumerate() {
                     let ry = dy + 32.0 * s + i as f32 * 38.0 * s;
@@ -8181,7 +8181,7 @@ impl GameState {
                 }
                 if ui_button(dx + 10.0 * s, dy + dh - 34.0 * s, dw - 20.0 * s, 26.0 * s, "ГЕОЛОГОРАЗВЕДКА В РЕШЕНИЯХ →", false, s, tap, font) {
                     self.active_tab = 8;
-                    self.decision_cat = DecisionCategory::Resources;
+                    self.decision_cat = DecisionCategory::Exploration;
                     ui_hit = true;
                 }
                 if tap.map(|p| p.x >= dx && p.x <= dx + dw && p.y >= dy && p.y <= dy + dh).unwrap_or(false) {
