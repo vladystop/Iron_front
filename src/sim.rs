@@ -1505,6 +1505,75 @@ pub fn country_past_verb(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Ideology {
+    Monarchist = 0,
+    Democratic = 1,
+    Communist = 2,
+    Nationalist = 3,
+}
+
+impl Ideology {
+    pub fn label(self) -> &'static str {
+        match self {
+            Ideology::Monarchist => "Монархизм",
+            Ideology::Democratic => "Демократия",
+            Ideology::Communist => "Коммунизм",
+            Ideology::Nationalist => "Национализм",
+        }
+    }
+    pub fn color_rgb(self) -> [u8; 3] {
+        match self {
+            Ideology::Monarchist => [196, 174, 118],
+            Ideology::Democratic => [76, 152, 228],
+            Ideology::Communist => [212, 72, 68],
+            Ideology::Nationalist => [218, 132, 54],
+        }
+    }
+    pub fn idx(self) -> usize {
+        self as usize
+    }
+}
+
+/// Исторический политический строй, правящая идеология, популярность и 4 партии на 1910 год.
+pub fn country_politics_1910(cid: usize) -> (Ideology, &'static str, [f32; 4], [&'static str; 4]) {
+    match cid {
+        0 => (Ideology::Monarchist, "Самодержавие", [54.0, 18.0, 16.0, 12.0], ["Дом Романовых", "Кадеты", "РСДРП", "Союз рус. народа"]), // РУС
+        1 => (Ideology::Monarchist, "Конст. монархия", [46.0, 20.0, 22.0, 12.0], ["Консерваторы", "Прогрессисты", "СДПГ", "Пангерманцы"]), // ГЕР
+        2 => (Ideology::Monarchist, "Дуалист. монархия", [52.0, 18.0, 16.0, 14.0], ["Габсбурги", "Либералы", "СДП", "Христиан.-соц."]), // АВВ
+        3 => (Ideology::Democratic, "Парл. республика", [14.0, 52.0, 22.0, 12.0], ["Аксьон Франсез", "Радикалы", "СФИО", "Лига патриотов"]), // ФРА
+        4 => (Ideology::Monarchist, "Конст. монархия", [44.0, 38.0, 12.0, 6.0], ["Консерваторы", "Либералы", "Лейбористы", "Оранж. лига"]), // БРИ
+        5 => (Ideology::Nationalist, "Младотурки", [28.0, 16.0, 10.0, 46.0], ["Абдулхамидисты", "Свобода и соглас.", "Социалисты", "Иттихад"]), // ОСМ
+        6 => (Ideology::Monarchist, "Конст. монархия", [42.0, 28.0, 18.0, 12.0], ["Савойский дом", "Либералы", "ИСП", "Националисты"]), // ИТА
+        7 => (Ideology::Democratic, "Презид. республика", [6.0, 68.0, 14.0, 12.0], ["Аристократы", "Республиканцы", "Соц. партия", "Популисты"]), // США
+        8 => (Ideology::Monarchist, "Империя Мэйдзи", [48.0, 22.0, 6.0, 24.0], ["Гэнро", "Кэнсэйкай", "Сякай-то", "Чёрный дракон"]), // ЯПО
+        9 => (Ideology::Monarchist, "Абс. монархия", [50.0, 22.0, 10.0, 18.0], ["Династия Цин", "Тунмэнхой", "Соц. лига", "Реваншисты"]), // ЦИН
+        10 => (Ideology::Monarchist, "Конст. монархия", [48.0, 26.0, 14.0, 12.0], ["Консерваторы", "Либералы", "ИСРП", "Нац. фронт"]), // ИСП
+        11 => (Ideology::Monarchist, "Конст. монархия", [44.0, 32.0, 14.0, 10.0], ["Мигелисты", "Республиканцы", "ПСП", "Интегралисты"]), // ПОР
+        12 => (Ideology::Monarchist, "Конст. монархия", [48.0, 26.0, 16.0, 10.0], ["Католич. партия", "Либералы", "БРП", "Рексисты"]), // БЕЛ
+        13 => (Ideology::Monarchist, "Конст. монархия", [46.0, 28.0, 16.0, 10.0], ["Антиревол.", "Либералы", "СДРП", "Нац. блок"]), // НИД
+        14 => (Ideology::Monarchist, "Конст. монархия", [44.0, 28.0, 20.0, 8.0], ["Консерваторы", "Либералы", "СДРПШ", "Активисты"]), // ШВЕ
+        15 => (Ideology::Monarchist, "Конст. монархия", [46.0, 28.0, 10.0, 16.0], ["Радикалы", "Прогрессисты", "ССДП", "Чёрная рука"]), // СЕР
+        16 => (Ideology::Monarchist, "Конст. монархия", [52.0, 24.0, 8.0, 16.0], ["Каджары", "Конституционал.", "Эдтемаийун", "Ревнители"]), // ПЕР
+        18 => (Ideology::Democratic, "Дикт. / республика", [18.0, 44.0, 18.0, 20.0], ["Порфиристы", "Мадеристы", "Анархо-синдик.", "Националисты"]), // МЕК
+        23 => (Ideology::Monarchist, "Конст. монархия", [44.0, 34.0, 14.0, 8.0], ["Хёйре", "Венстре", "Рабочая партия", "Федералисты"]), // НОР
+        37 => (Ideology::Monarchist, "Режим Рана", [64.0, 16.0, 6.0, 14.0], ["Династия Рана", "Реформат. Шах", "Дем. кружок", "Клан гуркхов"]), // НЕП (ист. 1910: Чандра Шамшер)
+        38 => (Ideology::Monarchist, "Королевство", [58.0, 22.0, 8.0, 12.0], ["Негоши", "Народная п.", "Социалисты", "Пансербы"]), // ЧРН
+        39 => (Ideology::Monarchist, "Конст. монархия", [40.0, 36.0, 8.0, 16.0], ["Королев. двор", "Либералы (Вениз.)", "СРК", "Мегали-идея"]), // ГРЕ
+        40 => (Ideology::Monarchist, "Конст. монархия", [46.0, 26.0, 14.0, 14.0], ["Консерваторы", "Либералы", "БРСДП", "Рев. нац."]), // БОЛ
+        41 => (Ideology::Monarchist, "Конст. монархия", [48.0, 28.0, 10.0, 14.0], ["Консерваторы", "Нац.-либералы", "Социалисты", "Желез. кружки"]), // РУМ
+        63 => (Ideology::Monarchist, "Насл. монархия", [72.0, 10.0, 4.0, 14.0], ["Династия Вангчук", "Реформаторы", "Нар. кружок", "Совет пенлопов"]), // БУТ (ист. 1910: Угьен Вангчук)
+        19 | 20 | 21 | 24 | 25 | 26 | 27 => {
+            (Ideology::Democratic, "Республика", [18.0, 54.0, 14.0, 14.0], ["Консерваторы", "Либералы", "Социалисты", "Каудильо"])
+        }
+        56 | 57 => {
+            (Ideology::Monarchist, "Эмират / ханство", [62.0, 14.0, 8.0, 16.0], ["Династия", "Джадиды", "Социалисты", "Ревнители"])
+        }
+        _ => (Ideology::Monarchist, "Протекторат / монарх.", [52.0, 24.0, 12.0, 12.0], ["Монархисты", "Либералы", "Социалисты", "Националисты"]),
+    }
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
@@ -1542,7 +1611,40 @@ pub struct Country {
     pub overlord: Option<usize>,
     pub autonomy: AutonomyLevel,
     pub autonomy_pts: f32,
+    pub ideology: Ideology,
+    pub gov_type: &'static str,
+    pub party_pop: [f32; 4],
+    pub party_names: [&'static str; 4],
     pub research: ResearchState,
+}
+
+impl Country {
+    /// Плавно меняет популярность указанной идеологии, сохраняя сумму 100%.
+    #[allow(dead_code)]
+    pub fn shift_party_pop(&mut self, target: Ideology, delta: f32) {
+        let ti = target.idx();
+        let before = self.party_pop[ti];
+        let after = (before + delta).clamp(0.0, 100.0);
+        let diff = after - before;
+        if diff.abs() < 0.01 {
+            return;
+        }
+        self.party_pop[ti] = after;
+        let other_sum: f32 = (0..4).filter(|&i| i != ti).map(|i| self.party_pop[i]).sum();
+        if other_sum > 0.01 {
+            let scale = ((100.0 - after) / other_sum).max(0.0);
+            for i in 0..4 {
+                if i != ti {
+                    self.party_pop[i] *= scale;
+                }
+            }
+        }
+        // Выравниваем сумму ровно в 100
+        let tot: f32 = self.party_pop.iter().sum();
+        if (tot - 100.0).abs() > 0.01 {
+            self.party_pop[ti] = (self.party_pop[ti] + (100.0 - tot)).clamp(0.0, 100.0);
+        }
+    }
 }
 
 pub struct Province {
@@ -2134,7 +2236,9 @@ impl Sim {
         let mut countries: Vec<Country> = countries_1910()
             .into_iter()
             .enumerate()
-            .map(|(cid, c)| Country {
+            .map(|(cid, c)| {
+                let (ideology, gov_type, party_pop, party_names) = country_politics_1910(cid);
+                Country {
                 tag: c.tag,
                 name: c.name,
                 color: c.color,
@@ -2168,8 +2272,12 @@ impl Sim {
                 overlord: None,
                 autonomy: AutonomyLevel::Dominion,
                 autonomy_pts: 0.0,
+                ideology,
+                gov_type,
+                party_pop,
+                party_names,
                 research: ResearchState::init_for_country(cid),
-            })
+            }})
             .collect();
 
         // Исторические стартовые законы 1910 года
