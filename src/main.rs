@@ -8660,7 +8660,7 @@ impl GameState {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
                 let dw = if self.army_subtab == 0 && self.editing_tpl { 548.0 * s } else { 434.0 * s };
-                let dh = 384.0 * s;
+                let dh = 406.0 * s;
                 draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 246));
                 draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
 
@@ -9174,7 +9174,7 @@ impl GameState {
                 let dx = 10.0 * s;
                 let dy = 84.0 * s;
                 let dw = if self.nav_air_mode > 0 { 530.0 * s } else { 434.0 * s };
-                let dh = 384.0 * s;
+                let dh = 406.0 * s;
                 draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 246));
                 draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
 
@@ -9344,29 +9344,70 @@ impl GameState {
                     }
                     let (at_name, at_cost) = {
                         let t = &self.sim.countries[self.player].air_templates[self.selected_air_tpl];
-                        (short_name(&t.name, 16), t.cost_planes)
+                        (short_name(&t.name, 14), t.cost_planes)
                     };
                     draw_txt(
-                        &format!("АВИАЦИЯ (Склад: {:.0} сам.) | Проект: {}", planes_stock, at_name),
+                        &format!("АЭРОДРОМЫ И АВИАЦИЯ  |  Склад: {:.0} сам.", planes_stock),
                         dx + 10.0 * s,
-                        dy + 238.0 * s,
-                        11.6 * s,
+                        dy + 239.0 * s,
+                        11.4 * s,
                         GOLD,
                         font,
                     );
+                    if ui_button(dx + dw - 104.0 * s, dy + 227.0 * s, 96.0 * s, 20.0 * s, "+ АЭРОДРОМ", false, s, tap, font) {
+                        self.active_tab = 1;
+                        self.build_brush = Some(BuildKind::Airbase);
+                        self.rebase_wing_idx = None;
+                        ui_hit = true;
+                    }
+
+                    // Список доступных аэропортов игрока (как в HoI4: клик выбирает базу для прикрепления)
+                    let my_airbases: Vec<(usize, String, u8, u8)> = self
+                        .sim
+                        .provinces
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| p.owner == self.player && p.airbase > 0)
+                        .map(|(pid, p)| {
+                            let used = self.sim.air_wings.iter().filter(|w| w.province == pid).count() as u8;
+                            (pid, short_name(p.name, 11), used, p.airbase)
+                        })
+                        .collect();
                     let air_target = self
                         .selected_prov
                         .filter(|&pid| self.sim.provinces[pid].owner == self.player && self.sim.provinces[pid].airbase > 0)
-                        .or_else(|| self.sim.provinces.iter().position(|p| p.owner == self.player && p.airbase > 0));
+                        .or_else(|| my_airbases.first().map(|a| a.0));
+
+                    if my_airbases.is_empty() {
+                        draw_txt("Нет аэродромов — нажмите «+ АЭРОДРОМ» и постройте в регионе.", dx + 10.0 * s, dy + 263.0 * s, 10.0 * s, ORANGE, font);
+                    } else {
+                        let shown_ab = my_airbases.len().min(3);
+                        let ab_w = (dw - 20.0 * s - (shown_ab.saturating_sub(1) as f32 * 4.0 * s)) / shown_ab as f32;
+                        for (ai, (pid, aname, used, cap)) in my_airbases.iter().take(3).enumerate() {
+                            let abx = dx + 10.0 * s + ai as f32 * (ab_w + 4.0 * s);
+                            let sel_ab = air_target == Some(*pid);
+                            let lbl_ab = format!("✈ {} {}/{}", aname, used, cap);
+                            if ui_button(abx, dy + 249.0 * s, ab_w, 22.0 * s, &lbl_ab, sel_ab, s, tap, font) {
+                                self.selected_prov = Some(*pid);
+                                ui_hit = true;
+                            }
+                        }
+                    }
+
                     let air_tname = air_target
-                        .map(|pid| short_name(self.sim.provinces[pid].name, 14))
-                        .unwrap_or_else(|| "нет аэродр.".to_string());
+                        .map(|pid| short_name(self.sim.provinces[pid].name, 12))
+                        .unwrap_or_else(|| "нет базы".to_string());
+                    // Переключатель проекта (самолёт / бомбардировщик / дирижабль) + кнопка прикрепления к аэропорту
+                    if ui_button(dx + 8.0 * s, dy + 275.0 * s, 26.0 * s, 25.0 * s, "◄", false, s, tap, font) {
+                        self.selected_air_tpl = if self.selected_air_tpl == 0 { at_len.saturating_sub(1) } else { self.selected_air_tpl - 1 };
+                        ui_hit = true;
+                    }
                     if ui_button(
-                        dx + 8.0 * s,
-                        dy + 244.0 * s,
-                        dw - 16.0 * s,
-                        26.0 * s,
-                        &format!("+ ЗВЕНО «{}» ({:.0} сам.) -> {}", at_name, at_cost, air_tname),
+                        dx + 37.0 * s,
+                        dy + 275.0 * s,
+                        dw - 74.0 * s,
+                        25.0 * s,
+                        &format!("+ «{}» ({:.0}) → {}", at_name, at_cost, air_tname),
                         false,
                         s,
                         tap,
@@ -9379,9 +9420,13 @@ impl GameState {
                         }
                         ui_hit = true;
                     }
+                    if ui_button(dx + dw - 34.0 * s, dy + 275.0 * s, 26.0 * s, 25.0 * s, "►", false, s, tap, font) {
+                        self.selected_air_tpl = (self.selected_air_tpl + 1) % at_len.max(1);
+                        ui_hit = true;
+                    }
 
                     if self.rebase_wing_idx.is_some() {
-                        draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 283.0 * s, 10.8 * s, Color::from_rgba(195, 155, 255, 255), font);
+                        draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 312.0 * s, 10.0 * s, Color::from_rgba(195, 155, 255, 255), font);
                     }
 
                     let player_wings: Vec<(usize, String, AirMission, String)> = self
@@ -9400,11 +9445,11 @@ impl GameState {
                         })
                         .collect();
                     if player_wings.is_empty() {
-                        draw_txt("Нет развёрнутых авиазвеньев.", dx + 10.0 * s, dy + 298.0 * s, 11.2 * s, GRAY, font);
+                        draw_txt("Нет прикреплённых звеньев — выберите аэропорт выше.", dx + 10.0 * s, dy + 324.0 * s, 10.8 * s, GRAY, font);
                     } else {
                         let mut cycle_w = None;
                         for (row_i, (wi, base_n, mission, tn)) in player_wings.iter().take(3).enumerate() {
-                            let ry = dy + 288.0 * s + row_i as f32 * 30.0 * s;
+                            let ry = dy + 310.0 * s + row_i as f32 * 30.0 * s;
                             draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 27.0 * s, Color::from_rgba(26, 32, 42, 235));
                             draw_txt(&format!("{} ({})", tn, base_n), dx + 14.0 * s, ry + 18.0 * s, 11.0 * s, WHITE, font);
                             if ui_button(
