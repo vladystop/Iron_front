@@ -1733,11 +1733,13 @@ fn r_txt_fit(
 ) {
     let mut fsz = size.round().max(min_size.round()).max(8.0) as u16;
     let min_fsz = min_size.round().max(8.0) as u16;
-    while fsz > min_fsz {
-        if measure_text(text, font, fsz, 1.0).width <= max_w {
-            break;
+    let w = measure_text(text, font, fsz, 1.0).width;
+    if w > max_w && fsz > min_fsz {
+        let est = ((fsz as f32) * (max_w / w.max(1.0))).floor() as u16;
+        fsz = est.clamp(min_fsz, fsz.saturating_sub(1));
+        if fsz > min_fsz && measure_text(text, font, fsz, 1.0).width > max_w {
+            fsz -= 1;
         }
-        fsz -= 1;
     }
     draw_text_ex(
         text,
@@ -1760,9 +1762,14 @@ fn r_txt_c_fit(
     let mut fsz = size.round().max(min_size.round()).max(8.0) as u16;
     let min_fsz = min_size.round().max(8.0) as u16;
     let mut w = measure_text(text, font, fsz, 1.0).width;
-    while fsz > min_fsz && w > max_w {
-        fsz -= 1;
+    if w > max_w && fsz > min_fsz {
+        let est = ((fsz as f32) * (max_w / w.max(1.0))).floor() as u16;
+        fsz = est.clamp(min_fsz, fsz.saturating_sub(1));
         w = measure_text(text, font, fsz, 1.0).width;
+        if w > max_w && fsz > min_fsz {
+            fsz -= 1;
+            w = measure_text(text, font, fsz, 1.0).width;
+        }
     }
     draw_text_ex(
         text,

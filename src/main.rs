@@ -5821,7 +5821,11 @@ impl GameState {
                 let line_w = if is_sel { 3.6 * s } else { 2.5 * s };
 
                 for &bp in border.iter() {
-                    let (bp_x, bp_y) = lonlat_to_pixel(self.sim.provinces[bp].lon, self.sim.provinces[bp].lat);
+                    let pg_bp = self.prov_geom[bp];
+                    let (bp_x, bp_y) = (pg_bp.px, pg_bp.py);
+                    if (bp_y - self.cam_y).abs() > vis_h_ov + 36.0 {
+                        continue;
+                    }
                     let mut arrow_drawn = false;
 
                     for &en_nb in &self.sim.provinces[bp].neighbors {
@@ -5829,17 +5833,19 @@ impl GameState {
                             continue;
                         }
                         let key = (bp.min(en_nb), bp.max(en_nb));
-                        let (ex, ey) = lonlat_to_pixel(self.sim.provinces[en_nb].lon, self.sim.provinces[en_nb].lat);
+                        let pg_en = self.prov_geom[en_nb];
+                        let (ex, ey) = (pg_en.px, pg_en.py);
                         let exs = bp_x + shortest_dx(bp_x, ex);
 
                         if let Some(segs) = self.shared_borders.get(&key) {
                             let mut mid_sx = 0.0f32;
                             let mut mid_sy = 0.0f32;
                             let mut mid_n = 0.0f32;
+                            let step_px = if rel_z < 2.0 { 18.0 } else if rel_z < 3.2 { 13.0 } else { 9.5 };
 
                             for &(x1, y1, x2, y2) in segs {
                                 let seg_len = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
-                                let steps = (seg_len / 10.0).ceil().max(1.0) as usize;
+                                let steps = (seg_len / step_px).ceil().max(1.0) as usize;
                                 // Усредняем центр границы относительно bp_x для корректного wrap
                                 let mx_raw = (x1 + x2) * 0.5;
                                 let my_raw = (y1 + y2) * 0.5;
@@ -5850,6 +5856,9 @@ impl GameState {
 
                                 for wrap in wraps.clone() {
                                     let ox = wrap as f32 * MAP_W as f32;
+                                    if (mx_ref + ox - self.cam_x).abs() > vis_w + 42.0 {
+                                        continue;
+                                    }
                                     let mut prev_pt: Option<Vec2> = None;
                                     for st in 0..=steps {
                                         let t = st as f32 / steps as f32;
@@ -5883,8 +5892,11 @@ impl GameState {
                                 let bh = self.atlas.sample_height(bmx.rem_euclid(MAP_W as f32), bmy) + 0.36;
                                 for wrap in wraps.clone() {
                                     let ox = wrap as f32 * MAP_W as f32;
+                                    if (bmx + ox - self.cam_x).abs() > vis_w + 48.0 {
+                                        continue;
+                                    }
                                     let Some(s1) = Self::project_3d(&vp, bmx + ox, bh, bmy) else { continue; };
-                                    let Some(s2) = Self::project_3d(&vp, exs + ox, self.prov_geom[en_nb].h_center + 0.32, ey) else { continue; };
+                                    let Some(s2) = Self::project_3d(&vp, exs + ox, pg_en.h_center + 0.32, ey) else { continue; };
                                     if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
                                         continue;
                                     }
@@ -5916,8 +5928,11 @@ impl GameState {
                             let py = dx / len * 6.0;
                             for wrap in wraps.clone() {
                                 let ox = wrap as f32 * MAP_W as f32;
-                                let Some(p0) = Self::project_3d(&vp, mx - px + ox, self.prov_geom[bp].h_center + 0.34, my - py) else { continue; };
-                                let Some(p1) = Self::project_3d(&vp, mx + px + ox, self.prov_geom[en_nb].h_center + 0.34, my + py) else { continue; };
+                                if (mx + ox - self.cam_x).abs() > vis_w + 32.0 {
+                                    continue;
+                                }
+                                let Some(p0) = Self::project_3d(&vp, mx - px + ox, pg_bp.h_center + 0.34, my - py) else { continue; };
+                                let Some(p1) = Self::project_3d(&vp, mx + px + ox, pg_en.h_center + 0.34, my + py) else { continue; };
                                 draw_line(p0.x, p0.y, p1.x, p1.y, line_w * 1.6, casing_col);
                                 draw_line(p0.x, p0.y, p1.x, p1.y, line_w, base_col);
                             }
@@ -5929,14 +5944,16 @@ impl GameState {
 
         // Линии соседей и золотое кольцо выбранной провинции
         if let Some(sel) = self.selected_prov {
-            let (px, py) = lonlat_to_pixel(self.sim.provinces[sel].lon, self.sim.provinces[sel].lat);
+            let pg_s = self.prov_geom[sel];
+            let (px, py) = (pg_s.px, pg_s.py);
             for wrap in wraps.clone() {
                 let ox = wrap as f32 * MAP_W as f32;
-                let Some(p1) = Self::project_3d(&vp, px + ox, self.prov_geom[sel].h_center + 0.22, py) else { continue; };
+                let Some(p1) = Self::project_3d(&vp, px + ox, pg_s.h_center + 0.22, py) else { continue; };
                 for &nb in &self.sim.provinces[sel].neighbors {
-                    let (nx, ny) = lonlat_to_pixel(self.sim.provinces[nb].lon, self.sim.provinces[nb].lat);
+                    let pg_n = self.prov_geom[nb];
+                    let (nx, ny) = (pg_n.px, pg_n.py);
                     let nx_short = px + shortest_dx(px, nx);
-                    let Some(p2) = Self::project_3d(&vp, nx_short + ox, self.prov_geom[nb].h_center + 0.22, ny) else { continue; };
+                    let Some(p2) = Self::project_3d(&vp, nx_short + ox, pg_n.h_center + 0.22, ny) else { continue; };
                     if (p1.x < -80.0 && p2.x < -80.0) || (p1.x > sw + 80.0 && p2.x > sw + 80.0) {
                         continue;
                     }
@@ -5970,8 +5987,14 @@ impl GameState {
                     let total_hops = 1 + d.move_path.len();
                     for hop_i in 0..total_hops {
                         let next_p = if hop_i == 0 { first_target } else { d.move_path[hop_i - 1] };
-                        let (x1, y1) = lonlat_to_pixel(self.sim.provinces[prev_p].lon, self.sim.provinces[prev_p].lat);
-                        let (x2, y2) = lonlat_to_pixel(self.sim.provinces[next_p].lon, self.sim.provinces[next_p].lat);
+                        let pg1 = self.prov_geom[prev_p];
+                        let pg2 = self.prov_geom[next_p];
+                        let (x1, y1) = (pg1.px, pg1.py);
+                        let (x2, y2) = (pg2.px, pg2.py);
+                        if (y1 - self.cam_y).abs() > vis_h_ov + 40.0 && (y2 - self.cam_y).abs() > vis_h_ov + 40.0 {
+                            prev_p = next_p;
+                            continue;
+                        }
                         let x2_short = x1 + shortest_dx(x1, x2);
                         let hostile = self.sim.is_at_war(d.owner, self.sim.provinces[next_p].owner);
                         let col = if hostile {
@@ -5984,8 +6007,11 @@ impl GameState {
                         let is_last = hop_i + 1 == total_hops;
                         for wrap in wraps.clone() {
                             let ox = wrap as f32 * MAP_W as f32;
-                            let Some(s1) = Self::project_3d(&vp, x1 + ox, self.prov_geom[prev_p].h_center + 0.26, y1) else { continue; };
-                            let Some(s2) = Self::project_3d(&vp, x2_short + ox, self.prov_geom[next_p].h_center + 0.26, y2) else { continue; };
+                            if (x1 + ox - self.cam_x).abs() > vis_w + 48.0 && (x2_short + ox - self.cam_x).abs() > vis_w + 48.0 {
+                                continue;
+                            }
+                            let Some(s1) = Self::project_3d(&vp, x1 + ox, pg1.h_center + 0.26, y1) else { continue; };
+                            let Some(s2) = Self::project_3d(&vp, x2_short + ox, pg2.h_center + 0.26, y2) else { continue; };
                             if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
                                 continue;
                             }
@@ -6060,13 +6086,19 @@ impl GameState {
 
             for (pid, st_opt) in self.prov_stacks.iter().enumerate() {
                 let Some(st) = st_opt else { continue; };
-                let p = &self.sim.provinces[pid];
-                let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+                let pg = self.prov_geom[pid];
+                if (pg.py - self.cam_y).abs() > vis_h_ov {
+                    continue;
+                }
                 let avg_org = st.org_sum / st.count as f32;
                 let avg_hp = st.hp_sum / st.count as f32;
                 let is_sel = self.selected_prov == Some(pid);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.prov_geom[pid].h_center + 0.20, py) else { continue; };
+                    let wx = pg.px + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    let Some(pos) = Self::project_3d(&vp, wx, pg.h_center + 0.20, pg.py) else { continue; };
                     if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 44.0 * s || pos.y > sh + 20.0 {
                         continue;
                     }
@@ -6080,11 +6112,14 @@ impl GameState {
                     continue;
                 }
                 let Some(target) = d.moving_to else { continue; };
-                let (x1, y1) = lonlat_to_pixel(self.sim.provinces[d.province].lon, self.sim.provinces[d.province].lat);
-                let (x2, y2) = lonlat_to_pixel(self.sim.provinces[target].lon, self.sim.provinces[target].lat);
+                let pg1 = self.prov_geom[d.province];
+                let pg2 = self.prov_geom[target];
                 let t = (d.move_progress / 100.0).clamp(0.05, 0.95);
-                let mx = x1 + shortest_dx(x1, x2) * t;
-                let my = y1 + (y2 - y1) * t;
+                let mx = pg1.px + shortest_dx(pg1.px, pg2.px) * t;
+                let my = pg1.py + (pg2.py - pg1.py) * t;
+                if (my - self.cam_y).abs() > vis_h_ov {
+                    continue;
+                }
                 let max_org = self.sim.countries[d.owner]
                     .templates
                     .get(d.template_idx)
@@ -6095,8 +6130,14 @@ impl GameState {
                     .get(d.template_idx)
                     .map(template_visual_kind)
                     .unwrap_or(BattalionKind::Infantry);
+                let mut div_h: Option<f32> = None;
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, mx + wrap as f32 * MAP_W as f32, self.atlas.sample_height(mx, my) + 0.24, my) else { continue; };
+                    let wx = mx + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    let h = *div_h.get_or_insert_with(|| self.atlas.sample_height(mx.rem_euclid(MAP_W as f32), my) + 0.24);
+                    let Some(pos) = Self::project_3d(&vp, wx, h, my) else { continue; };
                     if pos.x < -30.0 || pos.x > sw + 30.0 || pos.y < 44.0 * s || pos.y > sh + 20.0 {
                         continue;
                     }
@@ -6129,7 +6170,7 @@ impl GameState {
                 if d.province >= np {
                     continue;
                 }
-                if d.owner == self.player {
+                if d.owner == self.player && (self.prov_geom[d.province].py - self.cam_y).abs() <= vis_h_ov + 28.0 {
                     let has_foreign_nb = self.sim.provinces[d.province]
                         .neighbors
                         .iter()
@@ -6156,16 +6197,23 @@ impl GameState {
                     if cnt == 0 {
                         continue;
                     }
+                    let pg_nb = self.prov_geom[nb];
+                    if (pg_nb.py - self.cam_y).abs() > vis_h_ov + 24.0 {
+                        continue;
+                    }
                     self.shown_enemy_buf[nb] = true;
                     let at_war = self.sim.is_at_war(self.player, n_own);
                     let tag = self.sim.countries[n_own].tag;
                     let col = self.sim.countries[n_own].color;
-                    let (nx, ny) = lonlat_to_pixel(self.sim.provinces[nb].lon, self.sim.provinces[nb].lat);
                     let lbl = format!("{}:{}", tag, cnt);
                     let bw = (38.0 + lbl.chars().count() as f32 * 4.5).max(44.0) * bs;
                     let bh = 15.0 * bs;
                     for wrap in wraps.clone() {
-                        let Some(pos) = Self::project_3d(&vp, nx + wrap as f32 * MAP_W as f32, self.prov_geom[nb].h_center + 0.28, ny) else { continue; };
+                        let wx = pg_nb.px + wrap as f32 * MAP_W as f32;
+                        if (wx - self.cam_x).abs() > vis_w + 30.0 {
+                            continue;
+                        }
+                        let Some(pos) = Self::project_3d(&vp, wx, pg_nb.h_center + 0.28, pg_nb.py) else { continue; };
                         if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 46.0 * s || pos.y > sh {
                             continue;
                         }
@@ -6236,6 +6284,10 @@ impl GameState {
                 if self.build_brush == Some(BuildKind::Dockyard) && !p.coastal {
                     continue;
                 }
+                let pg = self.prov_geom[pid];
+                if (pg.py - self.cam_y).abs() > vis_h_ov {
+                    continue;
+                }
                 let q_fac = self.sim.queued_factory_slots(self.player, pid);
                 let q_inf = self.sim.queued_kind_count(self.player, pid, BuildKind::Infrastructure) as u32;
                 let q_fort = self.sim.queued_kind_count(self.player, pid, BuildKind::Fort) as u32;
@@ -6252,7 +6304,7 @@ impl GameState {
                     }
                 }
 
-                let (px, py) = lonlat_to_pixel(p.lon, p.lat);
+                let (px, py) = (pg.px, pg.py);
                 let (top_str, bot_str, is_full, is_queued, bot_col) = match self.build_brush {
                     Some(BuildKind::Infrastructure) => {
                         let cur = p.infrastructure as u32;
@@ -6311,7 +6363,11 @@ impl GameState {
                 };
 
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py) + 0.22, py) else { continue; };
+                    let wx = px + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    let Some(pos) = Self::project_3d(&vp, wx, pg.h_center + 0.22, py) else { continue; };
                     if pos.x < -40.0 || pos.x > sw + 40.0 || pos.y < 44.0 * s || pos.y > sh {
                         continue;
                     }
@@ -6338,9 +6394,17 @@ impl GameState {
                 if f.owner != self.player {
                     continue;
                 }
-                let (px, py) = lonlat_to_pixel(self.sim.provinces[f.port_province].lon, self.sim.provinces[f.port_province].lat);
+                let pg = self.prov_geom[f.port_province];
+                if (pg.py - self.cam_y).abs() > vis_h_ov {
+                    continue;
+                }
+                let (px, py) = (pg.px, pg.py);
                 for wrap in wraps.clone() {
-                    let Some(pos) = Self::project_3d(&vp, px + wrap as f32 * MAP_W as f32, self.atlas.sample_height(px, py) + 0.22, py) else { continue; };
+                    let wx = px + wrap as f32 * MAP_W as f32;
+                    if (wx - self.cam_x).abs() > vis_w {
+                        continue;
+                    }
+                    let Some(pos) = Self::project_3d(&vp, wx, pg.h_center + 0.22, py) else { continue; };
                     if pos.x < -40.0 || pos.x > sw + 40.0 {
                         continue;
                     }
@@ -6649,7 +6713,7 @@ impl GameState {
         let brief_hist = country_brief_history(c_tag, c_name);
         let (civ_f, mil_f) = self.sim.country_factories(sel_id);
         let docks_f = self.sim.country_dockyards(sel_id);
-        let prov_cnt = self.sim.provinces.iter().filter(|p| p.owner == sel_id).count();
+        let prov_cnt = self.sim.country_prov_count(sel_id);
         let div_cnt = self.sim.divisions.iter().filter(|d| d.owner == sel_id).count();
         let ship_cnt: u32 = self
             .sim
@@ -10774,7 +10838,7 @@ impl GameState {
                             .iter()
                             .filter(|&&(_, orig, occ)| orig == tid && (occ == self.player || self.sim.are_allies(self.player, occ)))
                             .count();
-                        let owned_left = self.sim.provinces.iter().filter(|p| p.owner == tid).count();
+                        let owned_left = self.sim.country_prov_count(tid);
                         let prewar = (occ_cnt + owned_left).max(1);
                         draw_rectangle(dx + 10.0 * s, r3_y, dw - 20.0 * s, 32.0 * s, Color::from_rgba(34, 24, 24, 235));
                         draw_txt(
@@ -12802,6 +12866,7 @@ async fn main() {
 
     let mut last_interact = macroquad::miniquad::date::now();
     let mut last_map_refresh = 0.0_f64;
+    let mut last_mouse = mouse_position();
 
     loop {
         let frame_start = macroquad::miniquad::date::now();
@@ -12811,7 +12876,7 @@ async fn main() {
         game.update_simulation(dt);
 
         let active_gesture = game.pinch_ids.is_some() || game.is_panning;
-        // Перерисовка карты (загрузка двух текстур 2880x1440 на GPU) не чаще раза в 0,5 с и не во время жеста зума
+        // Перерисовка карты (тайлы 4×2 720×720) не чаще раза в 0,5 с и не во время жеста зума
         if game.show_alliances_drawer != game.last_alliances_mode
             || (!active_gesture && game.sim.map_dirty && frame_start - last_map_refresh >= 0.5)
         {
@@ -12834,13 +12899,31 @@ async fn main() {
         }
 
         clear_background(Color::from_rgba(14, 28, 44, 255));
-        game.draw_map_3d();
-        game.draw_map_overlays_2d();
+        let full_focus_open = game.started && game.active_tab == 9 && game.sim.peace_conf.is_none();
+        if !full_focus_open {
+            game.draw_map_3d();
+            game.draw_map_overlays_2d();
+        }
         game.draw_hud_and_actions();
 
-        // Ограничитель кадров: главная причина перегрева телефона — рендер без паузы на максимальной частоте экрана.
         let now = macroquad::miniquad::date::now();
-        if game.mouse_down
+        let cur_mouse = mouse_position();
+        let mouse_moved = (cur_mouse.0 - last_mouse.0).abs() > 0.5 || (cur_mouse.1 - last_mouse.1).abs() > 0.5;
+        last_mouse = cur_mouse;
+        let wheel = mouse_wheel();
+        let key_nav = is_key_down(KeyCode::W)
+            || is_key_down(KeyCode::A)
+            || is_key_down(KeyCode::S)
+            || is_key_down(KeyCode::D)
+            || is_key_down(KeyCode::Up)
+            || is_key_down(KeyCode::Down)
+            || is_key_down(KeyCode::Left)
+            || is_key_down(KeyCode::Right);
+        if mouse_moved
+            || wheel.0 != 0.0
+            || wheel.1 != 0.0
+            || key_nav
+            || game.mouse_down
             || game.is_panning
             || game.pan_touch_id.is_some()
             || game.pinch_ids.is_some()
@@ -12849,25 +12932,48 @@ async fn main() {
         {
             last_interact = now;
         }
-        let target_fps = if game.settings.eco_fps {
-            if now - last_interact < 0.6 {
-                40.0
+
+        #[cfg(target_os = "android")]
+        {
+            let target_fps = if game.settings.eco_fps {
+                if now - last_interact < 1.2 || game.active_tab != 0 {
+                    40.0
+                } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
+                    20.0
+                } else {
+                    24.0
+                }
+            } else if now - last_interact < 1.2 || game.active_tab != 0 {
+                60.0
             } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
-                18.0
-            } else {
                 24.0
+            } else {
+                30.0
+            };
+            let budget = 1.0 / target_fps - 0.004;
+            let spent = now - frame_start;
+            if spent < budget {
+                std::thread::sleep(std::time::Duration::from_secs_f64(budget - spent));
             }
-        } else if now - last_interact < 0.6 {
-            60.0
-        } else if game.paused || !game.started || game.menu_modal != MenuModal::None {
-            24.0
-        } else {
-            30.0
-        };
-        let budget = 1.0 / target_fps - 0.004;
-        let spent = now - frame_start;
-        if spent < budget {
-            std::thread::sleep(std::time::Duration::from_secs_f64(budget - spent));
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let target_fps = if game.settings.eco_fps {
+                if now - last_interact < 2.0 || game.active_tab != 0 {
+                    45.0
+                } else {
+                    24.0
+                }
+            } else if now - last_interact < 2.0 || game.active_tab != 0 {
+                60.0
+            } else {
+                30.0
+            };
+            let budget = 1.0 / target_fps - 0.004;
+            let spent = now - frame_start;
+            if budget - spent > 0.016 {
+                std::thread::sleep(std::time::Duration::from_secs_f64(budget - spent));
+            }
         }
 
         next_frame().await;
