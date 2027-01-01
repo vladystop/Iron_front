@@ -1,3 +1,5 @@
+use crate::decisions::{ALL_DECISIONS, DECISION_COUNT, DecisionId};
+use crate::focuses::{FocusReward, focus_locked_by_excl, focuses_for_country};
 use crate::geo_shapes::compute_coastal_provinces;
 use crate::research::*;
 use crate::world_1910::*;
@@ -1505,6 +1507,75 @@ pub fn country_past_verb(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Ideology {
+    Monarchist = 0,
+    Democratic = 1,
+    Communist = 2,
+    Nationalist = 3,
+}
+
+impl Ideology {
+    pub fn label(self) -> &'static str {
+        match self {
+            Ideology::Monarchist => "Монархизм",
+            Ideology::Democratic => "Демократия",
+            Ideology::Communist => "Коммунизм",
+            Ideology::Nationalist => "Национализм",
+        }
+    }
+    pub fn color_rgb(self) -> [u8; 3] {
+        match self {
+            Ideology::Monarchist => [196, 174, 118],
+            Ideology::Democratic => [76, 152, 228],
+            Ideology::Communist => [212, 72, 68],
+            Ideology::Nationalist => [218, 132, 54],
+        }
+    }
+    pub fn idx(self) -> usize {
+        self as usize
+    }
+}
+
+/// Исторический политический строй, правящая идеология, популярность и 4 партии на 1910 год.
+pub fn country_politics_1910(cid: usize) -> (Ideology, &'static str, [f32; 4], [&'static str; 4]) {
+    match cid {
+        0 => (Ideology::Monarchist, "Самодержавие", [54.0, 18.0, 16.0, 12.0], ["Дом Романовых", "Кадеты", "РСДРП", "Союз рус. народа"]), // РУС
+        1 => (Ideology::Monarchist, "Конст. монархия", [46.0, 20.0, 22.0, 12.0], ["Консерваторы", "Прогрессисты", "СДПГ", "Пангерманцы"]), // ГЕР
+        2 => (Ideology::Monarchist, "Дуалист. монархия", [52.0, 18.0, 16.0, 14.0], ["Габсбурги", "Либералы", "СДП", "Христиан.-соц."]), // АВВ
+        3 => (Ideology::Democratic, "Парл. республика", [14.0, 52.0, 22.0, 12.0], ["Аксьон Франсез", "Радикалы", "СФИО", "Лига патриотов"]), // ФРА
+        4 => (Ideology::Monarchist, "Конст. монархия", [44.0, 38.0, 12.0, 6.0], ["Консерваторы", "Либералы", "Лейбористы", "Оранж. лига"]), // БРИ
+        5 => (Ideology::Nationalist, "Младотурки", [28.0, 16.0, 10.0, 46.0], ["Абдулхамидисты", "Свобода и соглас.", "Социалисты", "Иттихад"]), // ОСМ
+        6 => (Ideology::Monarchist, "Конст. монархия", [42.0, 28.0, 18.0, 12.0], ["Савойский дом", "Либералы", "ИСП", "Националисты"]), // ИТА
+        7 => (Ideology::Democratic, "Презид. республика", [6.0, 68.0, 14.0, 12.0], ["Аристократы", "Республиканцы", "Соц. партия", "Популисты"]), // США
+        8 => (Ideology::Monarchist, "Империя Мэйдзи", [48.0, 22.0, 6.0, 24.0], ["Гэнро", "Кэнсэйкай", "Сякай-то", "Чёрный дракон"]), // ЯПО
+        9 => (Ideology::Monarchist, "Абс. монархия", [50.0, 22.0, 10.0, 18.0], ["Династия Цин", "Тунмэнхой", "Соц. лига", "Реваншисты"]), // ЦИН
+        10 => (Ideology::Monarchist, "Конст. монархия", [48.0, 26.0, 14.0, 12.0], ["Консерваторы", "Либералы", "ИСРП", "Нац. фронт"]), // ИСП
+        11 => (Ideology::Monarchist, "Конст. монархия", [44.0, 32.0, 14.0, 10.0], ["Мигелисты", "Республиканцы", "ПСП", "Интегралисты"]), // ПОР
+        12 => (Ideology::Monarchist, "Конст. монархия", [48.0, 26.0, 16.0, 10.0], ["Католич. партия", "Либералы", "БРП", "Рексисты"]), // БЕЛ
+        13 => (Ideology::Monarchist, "Конст. монархия", [46.0, 28.0, 16.0, 10.0], ["Антиревол.", "Либералы", "СДРП", "Нац. блок"]), // НИД
+        14 => (Ideology::Monarchist, "Конст. монархия", [44.0, 28.0, 20.0, 8.0], ["Консерваторы", "Либералы", "СДРПШ", "Активисты"]), // ШВЕ
+        15 => (Ideology::Monarchist, "Конст. монархия", [46.0, 28.0, 10.0, 16.0], ["Радикалы", "Прогрессисты", "ССДП", "Чёрная рука"]), // СЕР
+        16 => (Ideology::Monarchist, "Конст. монархия", [52.0, 24.0, 8.0, 16.0], ["Каджары", "Конституционал.", "Эдтемаийун", "Ревнители"]), // ПЕР
+        18 => (Ideology::Democratic, "Дикт. / республика", [18.0, 44.0, 18.0, 20.0], ["Порфиристы", "Мадеристы", "Анархо-синдик.", "Националисты"]), // МЕК
+        23 => (Ideology::Monarchist, "Конст. монархия", [44.0, 34.0, 14.0, 8.0], ["Хёйре", "Венстре", "Рабочая партия", "Федералисты"]), // НОР
+        37 => (Ideology::Monarchist, "Режим Рана", [64.0, 16.0, 6.0, 14.0], ["Династия Рана", "Реформат. Шах", "Дем. кружок", "Клан гуркхов"]), // НЕП (ист. 1910: Чандра Шамшер)
+        38 => (Ideology::Monarchist, "Королевство", [58.0, 22.0, 8.0, 12.0], ["Негоши", "Народная п.", "Социалисты", "Пансербы"]), // ЧРН
+        39 => (Ideology::Monarchist, "Конст. монархия", [40.0, 36.0, 8.0, 16.0], ["Королев. двор", "Либералы (Вениз.)", "СРК", "Мегали-идея"]), // ГРЕ
+        40 => (Ideology::Monarchist, "Конст. монархия", [46.0, 26.0, 14.0, 14.0], ["Консерваторы", "Либералы", "БРСДП", "Рев. нац."]), // БОЛ
+        41 => (Ideology::Monarchist, "Конст. монархия", [48.0, 28.0, 10.0, 14.0], ["Консерваторы", "Нац.-либералы", "Социалисты", "Желез. кружки"]), // РУМ
+        63 => (Ideology::Monarchist, "Насл. монархия", [72.0, 10.0, 4.0, 14.0], ["Династия Вангчук", "Реформаторы", "Нар. кружок", "Совет пенлопов"]), // БУТ (ист. 1910: Угьен Вангчук)
+        19 | 20 | 21 | 24 | 25 | 26 | 27 => {
+            (Ideology::Democratic, "Республика", [18.0, 54.0, 14.0, 14.0], ["Консерваторы", "Либералы", "Социалисты", "Каудильо"])
+        }
+        56 | 57 => {
+            (Ideology::Monarchist, "Эмират / ханство", [62.0, 14.0, 8.0, 16.0], ["Династия", "Джадиды", "Социалисты", "Ревнители"])
+        }
+        _ => (Ideology::Monarchist, "Протекторат / монарх.", [52.0, 24.0, 12.0, 12.0], ["Монархисты", "Либералы", "Социалисты", "Националисты"]),
+    }
+}
+
 pub struct Country {
     pub tag: &'static str,
     pub name: &'static str,
@@ -1542,7 +1613,201 @@ pub struct Country {
     pub overlord: Option<usize>,
     pub autonomy: AutonomyLevel,
     pub autonomy_pts: f32,
+    pub ideology: Ideology,
+    pub gov_type: &'static str,
+    pub party_pop: [f32; 4],
+    pub party_names: [&'static str; 4],
+    pub decision_cd: [u16; DECISION_COUNT],
+    pub active_focus: Option<u8>,
+    pub focus_progress: f32,
+    pub focus_done: u128,
+    pub convoys: u32,
+    pub convoy_prod_on: bool,
+    pub convoy_progress: f32,
+    pub econ_spirit_lvl: i8, // -1=нач. индустр. (-20%), 0=нейтр., +1=модерн. (+10%), +2=лидер (+20%)
+    pub army_spirit_lvl: i8, // -1=децентрал. армия, 0=нейтр., +1=реформ., +2=элитная армия
+    pub advisors_mask: u8,   // битовая маска 6 советников/офицеров (0..2 полит., 3..5 офицеры)
     pub research: ResearchState,
+}
+
+pub const ADVISOR_COUNT: usize = 6;
+
+pub struct AdvisorDef {
+    pub role: &'static str,
+    pub name: &'static str,
+    pub cost_pp: f32,
+    pub is_officer: bool,
+    pub pp_day: f32,
+    pub prod_mult: f32,
+    pub xp_day: f32,
+    pub stab_day: f32,
+    pub ws_day: f32,
+    pub buff_txt: &'static str,
+    pub debuff_txt: &'static str,
+}
+
+pub const ADVISORS: [AdvisorDef; ADVISOR_COUNT] = [
+    AdvisorDef {
+        role: "Полит. советник",
+        name: "Капитан промышл.",
+        cost_pp: 100.0,
+        is_officer: false,
+        pp_day: 0.0,
+        prod_mult: 0.10,
+        xp_day: 0.0,
+        stab_day: -0.02,
+        ws_day: 0.0,
+        buff_txt: "+10% выпуск заводов",
+        debuff_txt: "-0.02% стаб./д",
+    },
+    AdvisorDef {
+        role: "Полит. советник",
+        name: "Министр агитации",
+        cost_pp: 90.0,
+        is_officer: false,
+        pp_day: 0.22,
+        prod_mult: -0.04,
+        xp_day: 0.0,
+        stab_day: 0.0,
+        ws_day: 0.04,
+        buff_txt: "+0.22 ПВ/д  +0.04% ВП/д",
+        debuff_txt: "-4% выпуск заводов",
+    },
+    AdvisorDef {
+        role: "Полит. советник",
+        name: "Финансист кабинета",
+        cost_pp: 90.0,
+        is_officer: false,
+        pp_day: 0.12,
+        prod_mult: 0.0,
+        xp_day: 0.0,
+        stab_day: 0.04,
+        ws_day: -0.03,
+        buff_txt: "+0.04% стаб./д  +0.12 ПВ/д",
+        debuff_txt: "-0.03% ВП/д",
+    },
+    AdvisorDef {
+        role: "Офицер штаба",
+        name: "Нач. Генштаба",
+        cost_pp: 110.0,
+        is_officer: true,
+        pp_day: -0.08,
+        prod_mult: 0.0,
+        xp_day: 0.14,
+        stab_day: 0.0,
+        ws_day: 0.02,
+        buff_txt: "+0.14 опыт/д  +0.02% ВП/д",
+        debuff_txt: "-0.08 ПВ/д",
+    },
+    AdvisorDef {
+        role: "Офицер штаба",
+        name: "Комиссар снабж.",
+        cost_pp: 100.0,
+        is_officer: true,
+        pp_day: 0.0,
+        prod_mult: 0.07,
+        xp_day: 0.09,
+        stab_day: -0.015,
+        ws_day: 0.0,
+        buff_txt: "+0.09 опыт/д  +7% пр-во",
+        debuff_txt: "-0.015% стаб./д",
+    },
+    AdvisorDef {
+        role: "Офицер штаба",
+        name: "Реформатор армии",
+        cost_pp: 120.0,
+        is_officer: true,
+        pp_day: -0.05,
+        prod_mult: -0.05,
+        xp_day: 0.20,
+        stab_day: 0.0,
+        ws_day: 0.0,
+        buff_txt: "+0.20 опыт армии/д",
+        debuff_txt: "-5% пр-во  -0.05 ПВ/д",
+    },
+];
+
+impl Country {
+    pub fn econ_spirit_label(&self) -> (&'static str, &'static str) {
+        match self.econ_spirit_lvl {
+            i if i < 0 => ("Нач. индустриализация", "-20% пр-во"),
+            0 => ("Переходн. экономика", "0% бонус"),
+            1 => ("Развитая индустрия", "+10% пр-во"),
+            _ => ("Промышл. сверхдержава", "+20% пр-во"),
+        }
+    }
+
+    pub fn econ_prod_mult(&self) -> f32 {
+        match self.econ_spirit_lvl {
+            i if i < 0 => 0.80,
+            0 => 1.00,
+            1 => 1.10,
+            _ => 1.20,
+        }
+    }
+
+    pub fn army_spirit_label(&self) -> (&'static str, &'static str) {
+        match self.army_spirit_lvl {
+            i if i < 0 => ("Децентрализ. армия", "нужна реформа"),
+            0 => ("Регулярная армия", "0% бонус"),
+            1 => ("Реформиров. штаб", "+10% орг."),
+            _ => ("Военная машина", "+20% орг."),
+        }
+    }
+
+    pub fn advisor_active(&self, idx: usize) -> bool {
+        idx < ADVISOR_COUNT && (self.advisors_mask & (1u8 << idx)) != 0
+    }
+
+    pub fn advisor_count(&self) -> usize {
+        self.advisors_mask.count_ones() as usize
+    }
+
+    /// Возвращает суммарные модификаторы советников/офицеров: (pp_day, prod_mult, xp_day, stab_day, ws_day).
+    pub fn advisor_totals(&self) -> (f32, f32, f32, f32, f32) {
+        let mut pp = 0.0;
+        let mut prod = 0.0;
+        let mut xp = 0.0;
+        let mut stab = 0.0;
+        let mut ws = 0.0;
+        for (i, a) in ADVISORS.iter().enumerate() {
+            if self.advisor_active(i) {
+                pp += a.pp_day;
+                prod += a.prod_mult;
+                xp += a.xp_day;
+                stab += a.stab_day;
+                ws += a.ws_day;
+            }
+        }
+        (pp, prod, xp, stab, ws)
+    }
+
+    /// Плавно меняет популярность указанной идеологии, сохраняя сумму 100%.
+    #[allow(dead_code)]
+    pub fn shift_party_pop(&mut self, target: Ideology, delta: f32) {
+        let ti = target.idx();
+        let before = self.party_pop[ti];
+        let after = (before + delta).clamp(0.0, 100.0);
+        let diff = after - before;
+        if diff.abs() < 0.01 {
+            return;
+        }
+        self.party_pop[ti] = after;
+        let other_sum: f32 = (0..4).filter(|&i| i != ti).map(|i| self.party_pop[i]).sum();
+        if other_sum > 0.01 {
+            let scale = ((100.0 - after) / other_sum).max(0.0);
+            for i in 0..4 {
+                if i != ti {
+                    self.party_pop[i] *= scale;
+                }
+            }
+        }
+        // Выравниваем сумму ровно в 100
+        let tot: f32 = self.party_pop.iter().sum();
+        if (tot - 100.0).abs() > 0.01 {
+            self.party_pop[ti] = (self.party_pop[ti] + (100.0 - tot)).clamp(0.0, 100.0);
+        }
+    }
 }
 
 pub struct Province {
@@ -1567,6 +1832,13 @@ pub struct Province {
     pub resistance: f32,
     pub compliance: f32,
     pub garrison_fill: f32,
+    // Исторические ресурсы (1910): (уголь, нефть, железо, каучук, вольфрам, алюминий)
+    pub coal: u16,
+    pub oil: u16,
+    pub iron: u16,
+    pub rubber: u16,
+    pub tungsten: u16,
+    pub aluminum: u16,
 }
 
 impl Province {
@@ -1832,47 +2104,6 @@ pub struct PeaceConference {
     pub scroll: usize,
 }
 
-#[derive(Clone, Copy, Default)]
-struct CountryEconCache {
-    raw_civ: u32,
-    raw_mil: u32,
-    eff_civ: u32,
-    eff_mil: u32,
-    docks: u32,
-    prov_count: u32,
-}
-
-#[derive(Default)]
-struct SimScratch {
-    org_dmg: Vec<f32>,
-    hp_dmg: Vec<f32>,
-    xp_gain: Vec<f32>,
-    ws_gain: Vec<(usize, usize, f32)>,
-    divs_by_prov: Vec<Vec<usize>>,
-    attackers_by_target: Vec<Vec<usize>>,
-    defenders: Vec<usize>,
-    from_provs: Vec<usize>,
-    active_att: Vec<usize>,
-    active_def: Vec<usize>,
-    captured: Vec<(usize, usize)>,
-    touched_losers: Vec<(usize, usize)>,
-    fl_border: Vec<usize>,
-    is_border: Vec<bool>,
-    border_load: Vec<u32>,
-    enemy_divs_at: Vec<usize>,
-    need_targets: Vec<usize>,
-    bfs_is_target: Vec<bool>,
-    bfs_first_step: Vec<Option<usize>>,
-    bfs_visited: Vec<bool>,
-    bfs_queue: std::collections::VecDeque<usize>,
-    sup_capitals: Vec<Option<(usize, u32)>>,
-    sup_q: Vec<usize>,
-    sup_has_sea: Vec<bool>,
-    sup_sea_q: Vec<usize>,
-    ai_div_counts: Vec<usize>,
-    ai_first_prov: Vec<Option<usize>>,
-}
-
 pub struct Sim {
     pub countries: Vec<Country>,
     pub provinces: Vec<Province>,
@@ -1902,11 +2133,10 @@ pub struct Sim {
     pub month: u32,
     pub day: u32,
     pub hour: u32,
+    pub world_tension: f32,
+    pub tech_alert_count: u32,
+    pub tech_alert_title: String,
     pub map_dirty: bool,
-    pub supply_dirty: bool,
-    war_masks: Vec<u128>,
-    econ_cache: Vec<CountryEconCache>,
-    scratch: SimScratch,
 }
 
 pub fn days_in_month(year: i32, month: u32) -> u32 {
@@ -2172,7 +2402,9 @@ impl Sim {
         let mut countries: Vec<Country> = countries_1910()
             .into_iter()
             .enumerate()
-            .map(|(cid, c)| Country {
+            .map(|(cid, c)| {
+                let (ideology, gov_type, party_pop, party_names) = country_politics_1910(cid);
+                Country {
                 tag: c.tag,
                 name: c.name,
                 color: c.color,
@@ -2206,8 +2438,22 @@ impl Sim {
                 overlord: None,
                 autonomy: AutonomyLevel::Dominion,
                 autonomy_pts: 0.0,
+                ideology,
+                gov_type,
+                party_pop,
+                party_names,
+                decision_cd: [0; DECISION_COUNT],
+                active_focus: None,
+                focus_progress: 0.0,
+                focus_done: 0,
+                convoys: if cid <= 9 { 35 } else { 15 },
+                convoy_prod_on: true,
+                convoy_progress: 0.0,
+                econ_spirit_lvl: if cid == 1 || cid == 4 || cid == 7 { 1 } else if cid == 0 || cid == 2 || cid == 3 || cid == 5 || cid == 6 || cid == 9 { -1 } else { 0 },
+                army_spirit_lvl: if cid == 1 || cid == 3 { 1 } else if cid == 0 || cid == 2 || cid == 5 || cid == 6 || cid == 7 || cid == 9 { -1 } else { 0 },
+                advisors_mask: 0,
                 research: ResearchState::init_for_country(cid),
-            })
+            }})
             .collect();
 
         // Исторические стартовые законы 1910 года
@@ -2288,6 +2534,7 @@ impl Sim {
                     p.terrain,
                     total,
                 );
+                let (coal, oil, iron, rubber, tungsten, aluminum) = province_resources_1910(p.name, p.terrain);
                 Province {
                     name: p.name,
                     owner: p.owner,
@@ -2310,6 +2557,12 @@ impl Sim {
                     resistance: 0.0,
                     compliance: 100.0,
                     garrison_fill: 1.0,
+                    coal,
+                    oil,
+                    iron,
+                    rubber,
+                    tungsten,
+                    aluminum,
                 }
             })
             .collect();
@@ -2558,8 +2811,7 @@ impl Sim {
             }
         }
 
-        let num_c = countries.len();
-        let mut sim = Self {
+        Self {
             countries,
             provinces,
             divisions,
@@ -2588,14 +2840,11 @@ impl Sim {
             month: 1,
             day: 1,
             hour: 0,
+            world_tension: 0.0,
+            tech_alert_count: 0,
+            tech_alert_title: String::new(),
             map_dirty: false,
-            supply_dirty: true,
-            war_masks: vec![0u128; num_c],
-            econ_cache: vec![CountryEconCache::default(); num_c],
-            scratch: SimScratch::default(),
-        };
-        sim.rebuild_econ_cache();
-        sim
+        }
     }
 
     pub fn apply_coastal_map(&mut self, grid: &[Option<usize>]) {
@@ -2668,7 +2917,6 @@ impl Sim {
             }
         }
 
-        self.rebuild_econ_cache();
         self.recompute_supply();
     }
 
@@ -2694,93 +2942,23 @@ impl Sim {
             .collect()
     }
 
-    pub fn rebuild_econ_cache(&mut self) {
-        let num_c = self.countries.len();
-        let mut civ_f = vec![0.0f32; num_c];
-        let mut mil_f = vec![0.0f32; num_c];
-        let mut dock_f = vec![0.0f32; num_c];
-        let mut raw_civ = vec![0u32; num_c];
-        let mut raw_mil = vec![0u32; num_c];
-        let mut raw_d = vec![0u32; num_c];
-        let mut prov_cnt = vec![0u32; num_c];
-
-        for p in &self.provinces {
-            let cid = p.owner;
-            if cid < num_c {
-                let mult = p.effective_factory_mult();
-                civ_f[cid] += p.civ_factories as f32 * mult;
-                mil_f[cid] += p.mil_factories as f32 * mult;
-                dock_f[cid] += p.dockyards as f32 * mult;
-                raw_civ[cid] += p.civ_factories;
-                raw_mil[cid] += p.mil_factories;
-                raw_d[cid] += p.dockyards;
-                prov_cnt[cid] += 1;
-            }
-        }
-
-        self.econ_cache.clear();
-        self.econ_cache.resize(num_c, CountryEconCache::default());
-        for cid in 0..num_c {
-            let rc = (civ_f[cid].round() as u32).max(if raw_civ[cid] > 0 { 1 } else { 0 });
-            let rm = (mil_f[cid].round() as u32).max(if raw_mil[cid] > 0 { 1 } else { 0 });
-            let dk = (dock_f[cid].round() as u32).max(if raw_d[cid] > 0 { 1 } else { 0 });
-            self.econ_cache[cid] = CountryEconCache {
-                raw_civ: rc,
-                raw_mil: rm,
-                eff_civ: rc,
-                eff_mil: rm,
-                docks: dk,
-                prov_count: prov_cnt[cid],
-            };
-        }
-
-        for sub in 0..num_c {
-            if let Some(ov) = self.countries[sub].overlord {
-                if ov < num_c {
-                    let rc = self.econ_cache[sub].raw_civ;
-                    let rm = self.econ_cache[sub].raw_mil;
-                    let aut = self.countries[sub].autonomy;
-                    let pc = ((rc as f32 * aut.civ_tribute_rate()).round() as u32).min(rc);
-                    let pm = ((rm as f32 * aut.mil_tribute_rate()).round() as u32).min(rm);
-                    self.econ_cache[sub].eff_civ = self.econ_cache[sub].eff_civ.saturating_sub(pc);
-                    self.econ_cache[sub].eff_mil = self.econ_cache[sub].eff_mil.saturating_sub(pm);
-                    self.econ_cache[ov].eff_civ += pc;
-                    self.econ_cache[ov].eff_mil += pm;
-                }
-            }
-        }
-    }
-
-    pub fn rebuild_war_masks(&mut self) {
-        self.war_masks.clear();
-        self.war_masks.resize(self.countries.len(), 0u128);
-        for &(a, b) in &self.wars {
-            if a != b && a < self.war_masks.len() && b < 128 {
-                self.war_masks[a] |= 1u128 << b;
-            }
-            if a != b && b < self.war_masks.len() && a < 128 {
-                self.war_masks[b] |= 1u128 << a;
-            }
-        }
-    }
-
-    #[inline]
-    fn push_war_pair(&mut self, a: usize, b: usize) {
-        self.wars.push((a, b));
-        if a != b && a < self.war_masks.len() && b < 128 {
-            self.war_masks[a] |= 1u128 << b;
-        }
-        if a != b && b < self.war_masks.len() && a < 128 {
-            self.war_masks[b] |= 1u128 << a;
-        }
-    }
-
-    #[inline]
     pub fn raw_country_factories(&self, cid: usize) -> (u32, u32) {
-        self.econ_cache
-            .get(cid)
-            .map(|e| (e.raw_civ, e.raw_mil))
-            .unwrap_or((0, 0))
+        let mut civ_f = 0.0f32;
+        let mut mil_f = 0.0f32;
+        let mut raw_civ = 0u32;
+        let mut raw_mil = 0u32;
+        for p in &self.provinces {
+            if p.owner == cid {
+                let mult = p.effective_factory_mult();
+                civ_f += p.civ_factories as f32 * mult;
+                mil_f += p.mil_factories as f32 * mult;
+                raw_civ += p.civ_factories;
+                raw_mil += p.mil_factories;
+            }
+        }
+        let civ = (civ_f.round() as u32).max(if raw_civ > 0 { 1 } else { 0 });
+        let mil = (mil_f.round() as u32).max(if raw_mil > 0 { 1 } else { 0 });
+        (civ, mil)
     }
 
     pub fn factory_tribute_to_overlord(&self, sub: usize) -> (u32, u32) {
@@ -2807,17 +2985,150 @@ impl Sim {
         (sum_c, sum_m)
     }
 
-    #[inline]
     pub fn country_factories(&self, cid: usize) -> (u32, u32) {
-        self.econ_cache
-            .get(cid)
-            .map(|e| (e.eff_civ, e.eff_mil))
-            .unwrap_or((0, 0))
+        let (mut civ, mut mil) = self.raw_country_factories(cid);
+        if self.countries.get(cid).and_then(|c| c.overlord).is_some() {
+            let (pc, pm) = self.factory_tribute_to_overlord(cid);
+            civ = civ.saturating_sub(pc);
+            mil = mil.saturating_sub(pm);
+        }
+        let (rc, rm) = self.factory_tribute_received(cid);
+        (civ + rc, mil + rm)
     }
 
-    #[inline]
+    pub fn start_focus(&mut self, cid: usize, idx: usize) -> bool {
+        let list = focuses_for_country(cid);
+        if idx >= list.len() {
+            return false;
+        }
+        let f = &list[idx];
+        let done = (self.countries[cid].focus_done & (1u128 << f.idx)) != 0;
+        let pre_ok = f.prereq.map(|p| (self.countries[cid].focus_done & (1u128 << p)) != 0).unwrap_or(true);
+        let excl_locked = focus_locked_by_excl(list, self.countries[cid].focus_done, self.countries[cid].active_focus, f);
+        if done || excl_locked || self.countries[cid].active_focus.is_some() || !pre_ok {
+            return false;
+        }
+        self.countries[cid].active_focus = Some(idx as u8);
+        self.countries[cid].focus_progress = 0.0;
+        self.push_log(format!("{}: начат фокус «{}»", self.countries[cid].name, f.title));
+        true
+    }
+
+    pub fn execute_decision(&mut self, cid: usize, id: DecisionId) -> bool {
+        let def = &ALL_DECISIONS[id as usize];
+        let idx = id as usize;
+        if self.countries[cid].decision_cd[idx] > 0 || self.countries[cid].pp < def.cost_pp {
+            return false;
+        }
+        self.countries[cid].pp -= def.cost_pp;
+        self.countries[cid].decision_cd[idx] = def.cooldown_days;
+        let ruling = self.countries[cid].ideology;
+        match id {
+            DecisionId::RaidCommunist => {
+                self.countries[cid].shift_party_pop(Ideology::Communist, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::RaidDemocratic => {
+                self.countries[cid].shift_party_pop(Ideology::Democratic, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::RaidMonarchist => {
+                self.countries[cid].shift_party_pop(Ideology::Monarchist, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::RaidNationalist => {
+                self.countries[cid].shift_party_pop(Ideology::Nationalist, -8.0);
+                self.countries[cid].shift_party_pop(ruling, 3.0);
+                self.countries[cid].stability = (self.countries[cid].stability - 3.0).clamp(0.0, 100.0);
+            }
+            DecisionId::Propaganda => {
+                self.countries[cid].shift_party_pop(ruling, 10.0);
+                self.countries[cid].stability = (self.countries[cid].stability + 5.0).clamp(0.0, 100.0);
+            }
+            DecisionId::WarBonds => {
+                self.countries[cid].war_support = (self.countries[cid].war_support + 6.0).clamp(0.0, 100.0);
+                self.countries[cid].rifles += 200.0;
+                self.countries[cid].artillery += 40.0;
+            }
+            DecisionId::ProspectCoal => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.coal as u32) * 10 + p.civ_factories).map(|(i, _)| i) {
+                    self.provinces[pid].coal = self.provinces[pid].coal.saturating_add(16);
+                }
+            }
+            DecisionId::ProspectOil => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.oil as u32) * 10 + p.civ_factories).map(|(i, _)| i) {
+                    self.provinces[pid].oil = self.provinces[pid].oil.saturating_add(14);
+                }
+            }
+            DecisionId::ProspectIron => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.iron as u32) * 10 + p.civ_factories).map(|(i, _)| i) {
+                    self.provinces[pid].iron = self.provinces[pid].iron.saturating_add(14);
+                }
+            }
+            DecisionId::ProspectRubber => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.rubber as u32) * 10 + if p.terrain == 4 { 5 } else { 0 }).map(|(i, _)| i) {
+                    self.provinces[pid].rubber = self.provinces[pid].rubber.saturating_add(12);
+                }
+            }
+            DecisionId::ProspectTungsten => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.tungsten as u32) * 10 + if p.terrain == 2 { 5 } else { 0 }).map(|(i, _)| i) {
+                    self.provinces[pid].tungsten = self.provinces[pid].tungsten.saturating_add(10);
+                }
+            }
+            DecisionId::ProspectAluminum => {
+                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| (p.aluminum as u32) * 10 + if p.terrain == 2 { 5 } else { 0 }).map(|(i, _)| i) {
+                    self.provinces[pid].aluminum = self.provinces[pid].aluminum.saturating_add(12);
+                }
+            }
+        }
+        self.push_log(format!("{}: принято решение «{}»", self.countries[cid].name, def.title));
+        true
+    }
+
     pub fn country_dockyards(&self, cid: usize) -> u32 {
-        self.econ_cache.get(cid).map(|e| e.docks).unwrap_or(0)
+        let mut dock_f = 0.0f32;
+        let mut raw_d = 0u32;
+        for p in &self.provinces {
+            if p.owner == cid {
+                dock_f += p.dockyards as f32 * p.effective_factory_mult();
+                raw_d += p.dockyards;
+            }
+        }
+        (dock_f.round() as u32).max(if raw_d > 0 { 1 } else { 0 })
+    }
+
+    /// Суммарная добыча ресурсов страны с учётом технологий добычи и НПЗ: (уголь, нефть, железо, каучук, вольфрам, алюминий).
+    #[allow(dead_code)]
+    pub fn country_resources(&self, cid: usize) -> (u32, u32, u32, u32, u32, u32) {
+        let mut c_sum = 0u32;
+        let mut o_sum = 0u32;
+        let mut i_sum = 0u32;
+        let mut r_sum = 0u32;
+        let mut t_sum = 0u32;
+        let mut a_sum = 0u32;
+        for p in self.provinces.iter().filter(|p| p.owner == cid) {
+            c_sum += p.coal as u32;
+            o_sum += p.oil as u32;
+            i_sum += p.iron as u32;
+            r_sum += p.rubber as u32;
+            t_sum += p.tungsten as u32;
+            a_sum += p.aluminum as u32;
+        }
+        let mult = self.countries[cid].research.resource_yield_mult();
+        let ref_t = self.countries[cid].research.refinery_tier() as u32;
+        let syn_oil = ref_t * 10;
+        let syn_rub = if ref_t >= 4 { 14 } else { 0 };
+        (
+            ((c_sum as f32) * mult).round() as u32,
+            ((o_sum as f32) * mult).round() as u32 + syn_oil,
+            ((i_sum as f32) * mult).round() as u32,
+            ((r_sum as f32) * mult).round() as u32 + syn_rub,
+            ((t_sum as f32) * mult).round() as u32,
+            ((a_sum as f32) * mult).round() as u32,
+        )
     }
 
     pub fn set_occupation_law(&mut self, cid: usize, law: OccupationLaw) {
@@ -2901,7 +3212,6 @@ impl Sim {
         self.provinces[pid].resistance = 0.0;
         self.provinces[pid].compliance = 100.0;
         self.provinces[pid].garrison_fill = 1.0;
-        self.rebuild_econ_cache();
         self.push_log(format!("Регион {} стал национальной территорией!", pname));
         true
     }
@@ -2927,13 +3237,8 @@ impl Sim {
         }
     }
 
-    #[inline]
     pub fn is_country_at_war(&self, cid: usize) -> bool {
-        if cid < self.war_masks.len() && self.countries.len() <= 128 {
-            self.war_masks[cid] != 0
-        } else {
-            self.wars.iter().any(|&(a, b)| a == cid || b == cid)
-        }
+        self.wars.iter().any(|&(a, b)| a == cid || b == cid)
     }
 
     pub fn consumer_goods_civ(&self, cid: usize) -> u32 {
@@ -3404,72 +3709,68 @@ impl Sim {
     pub fn recompute_supply(&mut self) {
         let num_p = self.provinces.len();
         let num_c = self.countries.len();
-        let mut sc = std::mem::take(&mut self.scratch);
-
         for p in &mut self.provinces {
             p.supplied = false;
         }
 
-        sc.sup_capitals.clear();
-        sc.sup_capitals.resize(num_c, None);
+        let mut capitals = vec![None; num_c];
         for (pid, p) in self.provinces.iter().enumerate() {
             let score = p.used_slots() * 10 + p.infrastructure as u32;
-            match sc.sup_capitals[p.owner] {
-                None => sc.sup_capitals[p.owner] = Some((pid, score)),
-                Some((_, best_s)) if score > best_s => sc.sup_capitals[p.owner] = Some((pid, score)),
+            match capitals[p.owner] {
+                None => capitals[p.owner] = Some((pid, score)),
+                Some((_, best_s)) if score > best_s => capitals[p.owner] = Some((pid, score)),
                 _ => {}
             }
         }
 
-        sc.sup_q.clear();
+        let mut q = Vec::new();
         for cid in 0..num_c {
-            if let Some((cap, _)) = sc.sup_capitals[cid] {
+            if let Some((cap, _)) = capitals[cid] {
                 self.provinces[cap].supplied = true;
-                sc.sup_q.push(cap);
+                q.push(cap);
             }
         }
 
         let mut head = 0;
-        while head < sc.sup_q.len() {
-            let u = sc.sup_q[head];
+        while head < q.len() {
+            let u = q[head];
             head += 1;
             let own = self.provinces[u].owner;
             for idx in 0..self.provinces[u].neighbors.len() {
                 let v = self.provinces[u].neighbors[idx];
                 if self.are_same_imperial_bloc(self.provinces[v].owner, own) && !self.provinces[v].supplied {
                     self.provinces[v].supplied = true;
-                    sc.sup_q.push(v);
+                    q.push(v);
                 }
             }
         }
 
-        sc.sup_has_sea.clear();
-        sc.sup_has_sea.resize(num_c, false);
+        let mut has_sea_supply = vec![false; num_c];
         for p in &self.provinces {
             if p.coastal && p.supplied {
                 let root = self.countries[p.owner].overlord.unwrap_or(p.owner);
-                sc.sup_has_sea[p.owner] = true;
-                sc.sup_has_sea[root] = true;
+                has_sea_supply[p.owner] = true;
+                has_sea_supply[root] = true;
             }
         }
-        sc.sup_sea_q.clear();
+        let mut sea_q = Vec::new();
         for (pid, p) in self.provinces.iter_mut().enumerate() {
             let root = self.countries[p.owner].overlord.unwrap_or(p.owner);
-            if p.coastal && !p.supplied && (sc.sup_has_sea[p.owner] || sc.sup_has_sea[root]) {
+            if p.coastal && !p.supplied && (has_sea_supply[p.owner] || has_sea_supply[root]) {
                 p.supplied = true;
-                sc.sup_sea_q.push(pid);
+                sea_q.push(pid);
             }
         }
         let mut sh = 0;
-        while sh < sc.sup_sea_q.len() {
-            let u = sc.sup_sea_q[sh];
+        while sh < sea_q.len() {
+            let u = sea_q[sh];
             sh += 1;
             let own = self.provinces[u].owner;
             for idx in 0..self.provinces[u].neighbors.len() {
                 let v = self.provinces[u].neighbors[idx];
                 if self.are_same_imperial_bloc(self.provinces[v].owner, own) && !self.provinces[v].supplied {
                     self.provinces[v].supplied = true;
-                    sc.sup_sea_q.push(v);
+                    sea_q.push(v);
                 }
             }
         }
@@ -3479,9 +3780,6 @@ impl Sim {
                 d.supplied = self.provinces[d.province].supplied;
             }
         }
-
-        self.scratch = sc;
-        self.supply_dirty = false;
     }
 
     // ===== ФЛОТ, АВИАЦИЯ И КОНСТРУКТОРЫ HoI4 =====
@@ -3527,25 +3825,157 @@ impl Sim {
             self.push_log("Нужно 5 опыта для модернизации корабля!".to_string());
             return false;
         }
-        let c = &mut self.countries[cid];
-        c.army_xp -= 5.0;
-        let t = &mut c.ship_templates[tpl_idx];
-        match slot {
-            0 => {
-                t.hull = match t.hull {
-                    ShipKind::Destroyer => ShipKind::Cruiser,
-                    ShipKind::Cruiser => ShipKind::Battleship,
-                    ShipKind::Battleship => ShipKind::Destroyer,
-                };
+        let changed = {
+            let c = &mut self.countries[cid];
+            let res = c.research.clone();
+            let t = &mut c.ship_templates[tpl_idx];
+            let mut ch = false;
+            match slot {
+                0 => {
+                    t.hull = match t.hull {
+                        ShipKind::Destroyer => ShipKind::Cruiser,
+                        ShipKind::Cruiser => ShipKind::Battleship,
+                        ShipKind::Battleship => ShipKind::Destroyer,
+                    };
+                    ch = true;
+                }
+                1 => {
+                    let start = t.gun;
+                    let mut nxt = t.gun.next();
+                    for _ in 0..3 {
+                        if res.is_ship_gun_unlocked(nxt) {
+                            if nxt != start {
+                                t.gun = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                2 => {
+                    let start = t.aux;
+                    let mut nxt = t.aux.next();
+                    for _ in 0..4 {
+                        if res.is_ship_aux_unlocked(nxt) {
+                            if nxt != start {
+                                t.aux = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                3 => {
+                    let start = t.armor;
+                    let mut nxt = t.armor.next();
+                    for _ in 0..3 {
+                        if res.is_ship_armor_unlocked(nxt) {
+                            if nxt != start {
+                                t.armor = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                4 => {
+                    let start = t.engine;
+                    let mut nxt = t.engine.next();
+                    for _ in 0..3 {
+                        if res.is_ship_engine_unlocked(nxt) {
+                            if nxt != start {
+                                t.engine = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                _ => {
+                    let start = t.spec;
+                    let mut nxt = t.spec.next();
+                    for _ in 0..4 {
+                        if res.is_ship_spec_unlocked(nxt) {
+                            if nxt != start {
+                                t.spec = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
             }
-            1 => t.gun = t.gun.next(),
-            2 => t.aux = t.aux.next(),
-            3 => t.armor = t.armor.next(),
-            4 => t.engine = t.engine.next(),
-            _ => t.spec = t.spec.next(),
+            if ch {
+                c.army_xp -= 5.0;
+                t.recompute();
+            }
+            ch
+        };
+        if !changed {
+            self.push_log("Нет других изученных модулей! Исследуйте: ФЛОТ -> МОДУЛИ.".to_string());
+            return false;
         }
-        t.recompute();
         true
+    }
+
+    pub fn toggle_convoy_prod(&mut self, cid: usize) {
+        let on = {
+            let c = &mut self.countries[cid];
+            c.convoy_prod_on = !c.convoy_prod_on;
+            c.convoy_prod_on
+        };
+        let cname = self.countries[cid].name;
+        if on {
+            self.push_log(format!("{}: верфи начали строить конвои.", cname));
+        } else {
+            self.push_log(format!("{}: постройка конвоев приостановлена.", cname));
+        }
+    }
+
+    /// Проверяет, является ли переход между соседними провинциями морским (нужны конвои).
+    /// Узкие разрешённые проходы: Корсика(1203)↔Сардиния(573)↔Пьемонт(175), Синай/Суэц(1083).
+    /// Сицилия(182) и прочие проливы/океаны требуют конвои (и господство на море при высадке на врага).
+    pub fn is_sea_crossing(&self, a: usize, b: usize) -> bool {
+        let pair = (a.min(b), a.max(b));
+        // Разрешённые исторические узкие переходы (как просил игрок)
+        const ALLOWED_LAND_BRIDGES: [(usize, usize); 3] = [
+            (175, 1203), // Пьемонт ↔ Корсика
+            (573, 1203), // Сардиния ↔ Корсика
+            (175, 573),  // Пьемонт ↔ Сардиния
+        ];
+        if ALLOWED_LAND_BRIDGES.contains(&pair) || a == 1083 || b == 1083 {
+            return false;
+        }
+        // Сицилия — только морем / конвоями!
+        if (a == 182 || b == 182) && a != b {
+            return true;
+        }
+        let (lon1, lat1) = (self.provinces[a].lon, self.provinces[a].lat);
+        let (lon2, lat2) = (self.provinces[b].lon, self.provinces[b].lat);
+        let mut dlon = (lon1 - lon2).abs();
+        if dlon > 180.0 {
+            dlon = 360.0 - dlon;
+        }
+        let dlat = (lat1 - lat2).abs();
+        const SEA_STRAITS: [(usize, usize); 71] = [
+            (1, 356), (13, 134), (17, 423), (48, 70), (53, 130), (65, 70), (71, 72), (72, 79),
+            (130, 146), (130, 147), (130, 158), (131, 145), (132, 136), (134, 135), (134, 197),
+            (144, 252), (155, 256), (181, 205), (182, 210), (182, 258),
+            (209, 307), (210, 307), (262, 370), (263, 317), (284, 318), (285, 318), (288, 318),
+            (298, 305), (299, 306), (354, 401), (354, 402), (354, 403), (370, 371),
+            (373, 410), (373, 414), (393, 400), (393, 408), (397, 408), (397, 414),
+            (398, 407), (399, 407), (400, 407), (400, 408), (401, 402), (402, 403), (404, 423),
+            (406, 407), (408, 414), (408, 423), (409, 414), (409, 416), (409, 417), (409, 421),
+            (411, 412), (413, 415), (413, 416), (413, 417), (413, 424), (416, 417), (417, 418),
+            (418, 428), (419, 420), (419, 421), (419, 428), (420, 421), (420, 422), (421, 423),
+            (422, 433), (431, 432), (431, 433), (431, 434),
+        ];
+        dlon > 16.0 || dlat > 14.0 || SEA_STRAITS.contains(&pair)
     }
 
     pub fn queue_ship_template(&mut self, cid: usize, tpl_idx: usize) -> bool {
@@ -3643,16 +4073,69 @@ impl Sim {
             self.push_log("Нужно 5 опыта для модернизации самолёта!".to_string());
             return false;
         }
-        let c = &mut self.countries[cid];
-        c.army_xp -= 5.0;
-        let t = &mut c.air_templates[tpl_idx];
-        match slot {
-            0 => t.frame = t.frame.next(),
-            1 => t.weapon = t.weapon.next(),
-            2 => t.engine = t.engine.next(),
-            _ => t.defense = t.defense.next(),
+        let changed = {
+            let c = &mut self.countries[cid];
+            let res = c.research.clone();
+            let t = &mut c.air_templates[tpl_idx];
+            let mut ch = false;
+            match slot {
+                0 => {
+                    t.frame = t.frame.next();
+                    ch = true;
+                }
+                1 => {
+                    let start = t.weapon;
+                    let mut nxt = t.weapon.next();
+                    for _ in 0..4 {
+                        if res.is_air_weapon_unlocked(nxt) {
+                            if nxt != start {
+                                t.weapon = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                2 => {
+                    let start = t.engine;
+                    let mut nxt = t.engine.next();
+                    for _ in 0..3 {
+                        if res.is_air_engine_unlocked(nxt) {
+                            if nxt != start {
+                                t.engine = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+                _ => {
+                    let start = t.defense;
+                    let mut nxt = t.defense.next();
+                    for _ in 0..4 {
+                        if res.is_air_defense_unlocked(nxt) {
+                            if nxt != start {
+                                t.defense = nxt;
+                                ch = true;
+                            }
+                            break;
+                        }
+                        nxt = nxt.next();
+                    }
+                }
+            }
+            if ch {
+                c.army_xp -= 5.0;
+                t.recompute();
+            }
+            ch
+        };
+        if !changed {
+            self.push_log("Нет других изученных модулей! Исследуйте: АВИА -> МОДУЛИ.".to_string());
+            return false;
         }
-        t.recompute();
         true
     }
 
@@ -3758,16 +4241,8 @@ impl Sim {
         ((cas * air_g_m).min(0.65), (sup * air_a_m).min(0.48))
     }
 
-    #[inline]
     pub fn is_at_war(&self, a: usize, b: usize) -> bool {
-        if a == b {
-            return false;
-        }
-        if a < self.war_masks.len() && b < 128 {
-            (self.war_masks[a] & (1u128 << b)) != 0
-        } else {
-            self.wars.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a))
-        }
+        a != b && self.wars.iter().any(|&(x, y)| (x == a && y == b) || (x == b && y == a))
     }
 
     pub fn country_alliance(&self, cid: usize) -> Option<usize> {
@@ -4405,7 +4880,6 @@ impl Sim {
         self.countries[cid].train_queue.clear();
         self.countries[cid].naval_queue.clear();
         self.wars.retain(|&(a, b)| a != cid && b != cid);
-        self.rebuild_war_masks();
         self.war_scores.retain(|&(e, en, _)| e != cid && en != cid);
         self.non_aggression.retain(|&(a, b)| a != cid && b != cid);
         self.guarantees.retain(|&(g, t)| g != cid && t != cid);
@@ -4421,8 +4895,6 @@ impl Sim {
             }
         }
         self.alliances.retain(|al| al.members.len() >= 2);
-        self.rebuild_econ_cache();
-        self.supply_dirty = true;
         self.map_dirty = true;
     }
 
@@ -4539,8 +5011,6 @@ impl Sim {
             self.stop_plans_against(w, pc.loser);
             if self.get_relation(w, pc.loser) < -25 { self.set_relation(w, pc.loser, -25); }
         }
-        self.rebuild_war_masks();
-        self.rebuild_econ_cache();
 
         self.map_dirty = true;
         self.recompute_supply();
@@ -4873,7 +5343,7 @@ impl Sim {
         for en in enemies {
             if en != ally && !self.are_allies(ally, en) && !self.is_at_war(ally, en) {
                 self.non_aggression.retain(|&p| p != (ally.min(en), ally.max(en)));
-                self.push_war_pair(ally, en);
+                self.wars.push((ally, en));
                 last_en = Some(en);
                 joined += 1;
             }
@@ -4918,7 +5388,7 @@ impl Sim {
         for en in enemies {
             if en != actor && !self.are_allies(actor, en) && !self.is_at_war(actor, en) {
                 self.non_aggression.retain(|&p| p != (actor.min(en), actor.max(en)));
-                self.push_war_pair(actor, en);
+                self.wars.push((actor, en));
                 last_en = Some(en);
                 joined += 1;
             }
@@ -4966,7 +5436,6 @@ impl Sim {
         self.countries[subject].autonomy = next;
         self.countries[subject].autonomy_pts = (self.countries[subject].autonomy_pts - 250.0).max(0.0);
         self.adjust_relation(overlord, subject, -15);
-        self.rebuild_econ_cache();
         self.clamp_prod_lines(subject);
         let msg = format!(
             "{}: автономия {} понижена до статуса «{}».",
@@ -5018,7 +5487,6 @@ impl Sim {
         if let Some(next) = self.countries[subject].autonomy.raise() {
             self.countries[subject].autonomy = next;
             self.countries[subject].autonomy_pts = (self.countries[subject].autonomy_pts + 200.0).min(1000.0);
-            self.rebuild_econ_cache();
             self.clamp_prod_lines(ov);
             let verb_got = match self.c_sfx(subject) {
                 "о" => "добилось",
@@ -5038,8 +5506,6 @@ impl Sim {
         } else {
             self.countries[subject].overlord = None;
             self.countries[subject].autonomy_pts = 0.0;
-            self.rebuild_econ_cache();
-            self.supply_dirty = true;
             self.clamp_prod_lines(ov);
             let msg = format!(
                 "{} провозгласил{} полную независимость от {}!",
@@ -5131,7 +5597,6 @@ impl Sim {
         }
         self.alliances.retain(|al| al.members.len() >= 2);
         self.wars.retain(|&(x, y)| x != absorbed && y != absorbed);
-        self.rebuild_war_masks();
         self.war_scores.retain(|&(e, en, _)| e != absorbed && en != absorbed);
         self.non_aggression.retain(|&(x, y)| x != absorbed && y != absorbed);
         self.guarantees.retain(|&(x, y)| x != absorbed && y != absorbed);
@@ -5140,7 +5605,6 @@ impl Sim {
         self.justifications.retain(|j| j.actor != absorbed && j.target != absorbed);
         self.war_goals.retain(|&(x, y, _)| x != absorbed && y != absorbed);
         self.war_occupations.retain(|&(_, o, c)| o != absorbed && c != absorbed);
-        self.rebuild_econ_cache();
         self.clamp_prod_lines(target);
         self.map_dirty = true;
         self.recompute_supply();
@@ -5201,7 +5665,9 @@ impl Sim {
         self.justifications.retain(|j| !(j.actor == a && j.target == b));
         self.war_goals.retain(|&(x, y, _)| !(x == a && y == b));
         self.set_relation(a, b, -100);
-        self.push_war_pair(a, b);
+        self.wars.push((a, b));
+        let is_major = a <= 9 || b <= 9;
+        self.world_tension = (self.world_tension + if is_major { 12.0 } else { 6.0 }).clamp(0.0, 100.0);
         let body = format!(
             "{} объявил{} войну {}.",
             self.c_nom(a),
@@ -5223,7 +5689,7 @@ impl Sim {
                 self.non_aggression.retain(|&p| p != (m.min(a), m.max(a)));
                 self.improving_relations.retain(|&p| p != (m, a) && p != (a, m));
                 self.set_relation(m, a, -100);
-                self.push_war_pair(m, a);
+                self.wars.push((m, a));
                 let abody = format!(
                     "{} вступил{} в войну за союзника {} против {}.",
                     self.c_nom(m),
@@ -5243,7 +5709,7 @@ impl Sim {
                 self.non_aggression.retain(|&p| p != (g.min(a), g.max(a)));
                 self.improving_relations.retain(|&p| p != (g, a) && p != (a, g));
                 self.set_relation(g, a, -100);
-                self.push_war_pair(g, a);
+                self.wars.push((g, a));
                 let gbody = format!(
                     "{} вступил{} в войну по гарантии {} против {}.",
                     self.c_nom(g),
@@ -5304,7 +5770,7 @@ impl Sim {
                 self.non_aggression.retain(|&p| p != (x.min(y), x.max(y)));
                 self.improving_relations.retain(|&p| p != (x, y) && p != (y, x));
                 self.set_relation(x, y, -100);
-                self.push_war_pair(x, y);
+                self.wars.push((x, y));
                 let sbody = format!(
                     "{} вступил{} в войну на стороне империи против {}.",
                     self.c_nom(x),
@@ -5347,8 +5813,6 @@ impl Sim {
             self.bounce_foreign_divisions(pid, allowed_owner);
         }
         self.wars.retain(|&(x, y)| !((x == a && y == b) || (x == b && y == a)));
-        self.rebuild_war_masks();
-        self.rebuild_econ_cache();
         self.war_scores.retain(|&(e, en, _)| !((e == a && en == b) || (e == b && en == a)));
         if self.get_relation(a, b) < -25 { self.set_relation(a, b, -25); }
         self.stop_plans_against(a, b);
@@ -5965,50 +6429,41 @@ impl Sim {
         self.run_frontlines();
     }
 
-    fn next_friendly_step_scratch(
-        provinces: &[Province],
-        owner: usize,
-        start: usize,
-        targets: &[usize],
-        sc: &mut SimScratch,
-    ) -> Option<usize> {
+    fn next_friendly_step(&self, owner: usize, start: usize, targets: &[usize]) -> Option<usize> {
         if targets.is_empty() || targets.contains(&start) {
             return None;
         }
-        let n = provinces.len();
-        sc.bfs_is_target.clear();
-        sc.bfs_is_target.resize(n, false);
+        let n = self.provinces.len();
+        let mut is_target = vec![false; n];
         for &t in targets {
-            sc.bfs_is_target[t] = true;
+            is_target[t] = true;
         }
-        sc.bfs_first_step.clear();
-        sc.bfs_first_step.resize(n, None);
-        sc.bfs_visited.clear();
-        sc.bfs_visited.resize(n, false);
-        sc.bfs_queue.clear();
-        sc.bfs_visited[start] = true;
+        let mut first_step = vec![None; n];
+        let mut visited = vec![false; n];
+        let mut queue = std::collections::VecDeque::new();
+        visited[start] = true;
 
-        for &nb in &provinces[start].neighbors {
-            if provinces[nb].owner == owner {
-                sc.bfs_visited[nb] = true;
-                sc.bfs_first_step[nb] = Some(nb);
-                if sc.bfs_is_target[nb] {
+        for &nb in &self.provinces[start].neighbors {
+            if self.provinces[nb].owner == owner {
+                visited[nb] = true;
+                first_step[nb] = Some(nb);
+                if is_target[nb] {
                     return Some(nb);
                 }
-                sc.bfs_queue.push_back(nb);
+                queue.push_back(nb);
             }
         }
 
-        while let Some(cur) = sc.bfs_queue.pop_front() {
-            let fs = sc.bfs_first_step[cur];
-            for &nb in &provinces[cur].neighbors {
-                if !sc.bfs_visited[nb] && provinces[nb].owner == owner {
-                    sc.bfs_visited[nb] = true;
-                    sc.bfs_first_step[nb] = fs;
-                    if sc.bfs_is_target[nb] {
+        while let Some(cur) = queue.pop_front() {
+            let fs = first_step[cur];
+            for &nb in &self.provinces[cur].neighbors {
+                if !visited[nb] && self.provinces[nb].owner == owner {
+                    visited[nb] = true;
+                    first_step[nb] = fs;
+                    if is_target[nb] {
                         return fs;
                     }
-                    sc.bfs_queue.push_back(nb);
+                    queue.push_back(nb);
                 }
             }
         }
@@ -6017,54 +6472,43 @@ impl Sim {
 
     pub fn run_frontlines(&mut self) {
         self.refresh_frontlines();
-        if self.armies.is_empty() {
-            return;
-        }
+        let armies_snap = self.armies.clone();
         let num_p = self.provinces.len();
-        let mut sc = std::mem::take(&mut self.scratch);
-
-        for ai in 0..self.armies.len() {
-            let Some(enemy) = self.armies[ai].frontline_enemy else {
+        for army in armies_snap {
+            let Some(enemy) = army.frontline_enemy else {
                 continue;
             };
-            if self.armies[ai].frontline_provinces.is_empty() {
+            let owner = army.owner;
+            let border = &army.frontline_provinces;
+            if border.is_empty() {
                 continue;
             }
-            let army_id = self.armies[ai].id;
-            let owner = self.armies[ai].owner;
-            let execute_plan = self.armies[ai].execute_plan;
-            sc.fl_border.clear();
-            sc.fl_border.extend_from_slice(&self.armies[ai].frontline_provinces);
-
             let at_war = self.is_at_war(owner, enemy);
 
-            sc.is_border.clear();
-            sc.is_border.resize(num_p, false);
-            for &bp in &sc.fl_border {
-                sc.is_border[bp] = true;
+            let mut is_border = vec![false; num_p];
+            for &bp in border {
+                is_border[bp] = true;
             }
 
-            sc.border_load.clear();
-            sc.border_load.resize(num_p, 0);
-            sc.enemy_divs_at.clear();
-            sc.enemy_divs_at.resize(num_p, 0);
+            let mut border_load = vec![0u32; num_p];
+            let mut enemy_divs_at = vec![0usize; num_p];
             for d in &self.divisions {
-                if d.owner == owner && d.army_id == Some(army_id) {
+                if d.owner == owner && d.army_id == Some(army.id) {
                     if let Some(mt) = d.moving_to {
-                        if sc.is_border[mt] {
-                            sc.border_load[mt] += 1;
+                        if is_border[mt] {
+                            border_load[mt] += 1;
                         }
-                    } else if sc.is_border[d.province] {
-                        sc.border_load[d.province] += 1;
+                    } else if is_border[d.province] {
+                        border_load[d.province] += 1;
                     }
                 } else if self.is_at_war(owner, d.owner) && d.province < num_p {
-                    sc.enemy_divs_at[d.province] += 1;
+                    enemy_divs_at[d.province] += 1;
                 }
             }
 
             for di in 0..self.divisions.len() {
                 if self.divisions[di].owner != owner
-                    || self.divisions[di].army_id != Some(army_id)
+                    || self.divisions[di].army_id != Some(army.id)
                     || self.divisions[di].moving_to.is_some()
                 {
                     continue;
@@ -6076,34 +6520,30 @@ impl Sim {
                 }
                 let cur_p = self.divisions[di].province;
 
-                if !sc.is_border[cur_p] {
-                    let min_load = sc.fl_border.iter().map(|&bp| sc.border_load[bp]).min().unwrap_or(0);
-                    sc.need_targets.clear();
-                    for &bp in &sc.fl_border {
-                        if sc.border_load[bp] <= min_load + 1 {
-                            sc.need_targets.push(bp);
-                        }
-                    }
-                    let targets_tmp = std::mem::take(&mut sc.need_targets);
-                    let step_opt = Self::next_friendly_step_scratch(&self.provinces, owner, cur_p, &targets_tmp, &mut sc);
-                    sc.need_targets = targets_tmp;
-                    if let Some(step) = step_opt {
+                if !is_border[cur_p] {
+                    let min_load = border.iter().map(|&bp| border_load[bp]).min().unwrap_or(0);
+                    let need_targets: Vec<usize> = border
+                        .iter()
+                        .copied()
+                        .filter(|&bp| border_load[bp] <= min_load + 1)
+                        .collect();
+                    if let Some(step) = self.next_friendly_step(owner, cur_p, &need_targets) {
                         self.divisions[di].moving_to = Some(step);
                         self.divisions[di].move_progress = 0.0;
-                        if sc.is_border[step] {
-                            sc.border_load[step] += 1;
+                        if is_border[step] {
+                            border_load[step] += 1;
                         }
                     }
                     continue;
                 }
 
-                if execute_plan && at_war && self.divisions[di].org >= 16.0 {
+                if army.execute_plan && at_war && self.divisions[di].org >= 16.0 {
                     let mut best_target: Option<(usize, usize)> = None;
                     for &nb in &self.provinces[cur_p].neighbors {
                         if !self.is_at_war(owner, self.provinces[nb].owner) {
                             continue;
                         }
-                        let enemy_divs = sc.enemy_divs_at[nb];
+                        let enemy_divs = enemy_divs_at[nb];
                         if best_target.map(|(_, c)| enemy_divs < c).unwrap_or(true) {
                             best_target = Some((nb, enemy_divs));
                         }
@@ -6117,27 +6557,25 @@ impl Sim {
 
                 // Не перекидываем дивизии между участками фронта, пока идёт наступление или они ещё не отдохнули:
                 // иначе стек постоянно «мигает» между соседними провинциями.
-                let balancing_ok = !(execute_plan && at_war) && self.divisions[di].org >= 16.0;
-                if balancing_ok && sc.border_load[cur_p] >= 2 {
+                let balancing_ok = !(army.execute_plan && at_war) && self.divisions[di].org >= 16.0;
+                if balancing_ok && border_load[cur_p] >= 2 {
                     let mut best_nb: Option<(usize, u32)> = None;
                     for &nb in &self.provinces[cur_p].neighbors {
-                        if sc.is_border[nb] && sc.border_load[nb] + 1 < sc.border_load[cur_p] {
-                            if best_nb.map(|(_, l)| sc.border_load[nb] < l).unwrap_or(true) {
-                                best_nb = Some((nb, sc.border_load[nb]));
+                        if is_border[nb] && border_load[nb] + 1 < border_load[cur_p] {
+                            if best_nb.map(|(_, l)| border_load[nb] < l).unwrap_or(true) {
+                                best_nb = Some((nb, border_load[nb]));
                             }
                         }
                     }
                     if let Some((nb, _)) = best_nb {
                         self.divisions[di].moving_to = Some(nb);
                         self.divisions[di].move_progress = 0.0;
-                        sc.border_load[cur_p] = sc.border_load[cur_p].saturating_sub(1);
-                        sc.border_load[nb] += 1;
+                        border_load[cur_p] = border_load[cur_p].saturating_sub(1);
+                        border_load[nb] += 1;
                     }
                 }
             }
         }
-
-        self.scratch = sc;
     }
 
     pub fn find_division_path(&self, owner: usize, start: usize, goal: usize) -> Option<Vec<usize>> {
@@ -6208,37 +6646,45 @@ impl Sim {
 
         let first_step = path[0];
         let first_owner = self.provinces[first_step].owner;
-        let (lon1, lat1) = (self.provinces[from_prov].lon, self.provinces[from_prov].lat);
-        let (lon2, lat2) = (self.provinces[first_step].lon, self.provinces[first_step].lat);
-        let mut dlon = (lon1 - lon2).abs();
-        if dlon > 180.0 {
-            dlon = 360.0 - dlon;
+        // Проверяем морские переходы и наличие конвоев на КАЖДОМ шаге маршрута!
+        let n_divs = self.divisions.iter().filter(|d| d.owner == player && d.province == from_prov).count() as u32;
+        if n_divs == 0 {
+            return;
         }
-        let dlat = (lat1 - lat2).abs();
-        let pair = (from_prov.min(first_step), from_prov.max(first_step));
-        const SEA_STRAITS: [(usize, usize); 71] = [
-            (1, 356), (13, 134), (17, 423), (48, 70), (53, 130), (65, 70), (71, 72), (72, 79),
-            (130, 146), (130, 147), (130, 158), (131, 145), (132, 136), (134, 135), (134, 197),
-            (144, 252), (155, 256), (181, 205), (182, 210), (182, 258),
-            (209, 307), (210, 307), (262, 370), (263, 317), (284, 318), (285, 318), (288, 318),
-            (298, 305), (299, 306), (354, 401), (354, 402), (354, 403), (370, 371),
-            (373, 410), (373, 414), (393, 400), (393, 408), (397, 408), (397, 414),
-            (398, 407), (399, 407), (400, 407), (400, 408), (401, 402), (402, 403), (404, 423),
-            (406, 407), (408, 414), (408, 423), (409, 414), (409, 416), (409, 417), (409, 421),
-            (411, 412), (413, 415), (413, 416), (413, 417), (413, 424), (416, 417), (417, 418),
-            (418, 428), (419, 420), (419, 421), (419, 428), (420, 421), (420, 422), (421, 423),
-            (422, 433), (431, 432), (431, 433), (431, 434),
-        ];
-        let is_sea_crossing = dlon > 35.0 || dlat > 25.0 || SEA_STRAITS.contains(&pair);
-        if is_sea_crossing && first_owner != player {
-            let my_nav = self.country_naval_supremacy(player);
-            let en_nav = self.country_naval_supremacy(first_owner);
-            if en_nav > my_nav * 1.25 {
+        let mut has_sea = false;
+        let mut hostile_sea_owner: Option<usize> = None;
+        let mut prev_p = from_prov;
+        for &step_p in &path {
+            if self.is_sea_crossing(prev_p, step_p) {
+                has_sea = true;
+                let s_owner = self.provinces[step_p].owner;
+                if s_owner != player && hostile_sea_owner.is_none() {
+                    hostile_sea_owner = Some(s_owner);
+                }
+            }
+            prev_p = step_p;
+        }
+        if has_sea {
+            let avail_c = self.countries[player].convoys;
+            if avail_c < n_divs {
                 self.push_log(format!(
-                    "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
-                    self.countries[first_owner].tag, en_nav, my_nav
+                    "Не хватает конвоев для морского перехода! Нужно {} (есть {}). Стройте конвои на верфях (ВМФ).",
+                    n_divs, avail_c
                 ));
                 return;
+            }
+            if let Some(en_cid) = hostile_sea_owner {
+                let my_nav = self.country_naval_supremacy(player);
+                let en_nav = self.country_naval_supremacy(en_cid);
+                if en_nav > my_nav * 1.25 {
+                    self.push_log(format!(
+                        "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
+                        self.countries[en_cid].tag, en_nav, my_nav
+                    ));
+                    return;
+                }
+                // Боевая морская высадка расходует 1 конвой на дивизию
+                self.countries[player].convoys = self.countries[player].convoys.saturating_sub(n_divs);
             }
         }
 
@@ -6287,34 +6733,18 @@ impl Sim {
 
         let n = self.divisions.len();
         let num_p = self.provinces.len();
-        let mut sc = std::mem::take(&mut self.scratch);
-        sc.org_dmg.clear();
-        sc.org_dmg.resize(n, 0.0f32);
-        sc.hp_dmg.clear();
-        sc.hp_dmg.resize(n, 0.0f32);
-        sc.xp_gain.clear();
-        sc.xp_gain.resize(self.countries.len(), 0.0f32);
-        sc.ws_gain.clear();
+        let mut org_dmg = vec![0.0f32; n];
+        let mut hp_dmg = vec![0.0f32; n];
+        let mut xp_gain = vec![0.0f32; self.countries.len()];
+        let mut ws_gain: Vec<(usize, usize, f32)> = Vec::new();
 
-        // Группируем дивизии по провинции и атакующих по цели без повторных аллокаций
-        if sc.divs_by_prov.len() != num_p {
-            sc.divs_by_prov.resize_with(num_p, Vec::new);
-        } else {
-            for v in &mut sc.divs_by_prov {
-                v.clear();
-            }
-        }
-        if sc.attackers_by_target.len() != num_p {
-            sc.attackers_by_target.resize_with(num_p, Vec::new);
-        } else {
-            for v in &mut sc.attackers_by_target {
-                v.clear();
-            }
-        }
+        // Группируем дивизии по провинции и атакующих по цели для быстрого расчёта боёв
+        let mut divs_by_prov: Vec<Vec<usize>> = vec![Vec::new(); num_p];
+        let mut attackers_by_target: Vec<Vec<usize>> = vec![Vec::new(); num_p];
         for i in 0..n {
             let cur_p = self.divisions[i].province;
             if cur_p < num_p {
-                sc.divs_by_prov[cur_p].push(i);
+                divs_by_prov[cur_p].push(i);
             }
             let att_owner = self.divisions[i].owner;
             let Some(target) = self.divisions[i].moving_to else {
@@ -6327,26 +6757,26 @@ impl Sim {
                 self.divisions[i].move_progress = 0.0;
                 continue;
             }
-            sc.attackers_by_target[target].push(i);
+            attackers_by_target[target].push(i);
         }
 
         for target in 0..num_p {
-            if sc.attackers_by_target[target].is_empty() {
+            if attackers_by_target[target].is_empty() {
                 continue;
             }
-            let first_att_owner = self.divisions[sc.attackers_by_target[target][0]].owner;
+            let att_list = &attackers_by_target[target];
+            let first_att_owner = self.divisions[att_list[0]].owner;
             let target_owner = self.provinces[target].owner;
 
-            sc.defenders.clear();
-            for &j in &sc.divs_by_prov[target] {
-                if self.is_at_war(first_att_owner, self.divisions[j].owner) {
-                    sc.defenders.push(j);
-                }
-            }
+            let defenders: Vec<usize> = divs_by_prov[target]
+                .iter()
+                .copied()
+                .filter(|&j| self.is_at_war(first_att_owner, self.divisions[j].owner))
+                .collect();
 
-            if sc.defenders.is_empty() {
+            if defenders.is_empty() {
                 let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
-                for &i in &sc.attackers_by_target[target] {
+                for &i in att_list {
                     let att_owner = self.divisions[i].owner;
                     let (att_spd, sup_save) = {
                         let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
@@ -6361,21 +6791,21 @@ impl Sim {
                     self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
                 }
             } else {
-                sc.from_provs.clear();
-                for &i in &sc.attackers_by_target[target] {
+                let mut from_provs: Vec<usize> = Vec::new();
+                for &i in att_list {
                     let fp = self.divisions[i].province;
-                    if !sc.from_provs.contains(&fp) {
-                        sc.from_provs.push(fp);
+                    if !from_provs.contains(&fp) {
+                        from_provs.push(fp);
                     }
                 }
-                let max_width = BASE_COMBAT_WIDTH + (sc.from_provs.len().saturating_sub(1) as u32) * FLANK_COMBAT_WIDTH;
+                let max_width = BASE_COMBAT_WIDTH + (from_provs.len().saturating_sub(1) as u32) * FLANK_COMBAT_WIDTH;
 
-                sc.active_att.clear();
+                let mut active_att: Vec<usize> = Vec::new();
                 let mut used_att_w = 0u32;
-                for &i in &sc.attackers_by_target[target] {
+                for &i in att_list {
                     let w = self.countries[self.divisions[i].owner].templates[self.divisions[i].template_idx].combat_width;
                     if used_att_w < max_width {
-                        sc.active_att.push(i);
+                        active_att.push(i);
                         used_att_w += w;
                     }
                 }
@@ -6385,12 +6815,12 @@ impl Sim {
                     1.0
                 };
 
-                sc.active_def.clear();
+                let mut active_def: Vec<usize> = Vec::new();
                 let mut used_def_w = 0u32;
-                for &j in &sc.defenders {
+                for &j in &defenders {
                     let w = self.countries[self.divisions[j].owner].templates[self.divisions[j].template_idx].combat_width;
                     if used_def_w < max_width {
-                        sc.active_def.push(j);
+                        active_def.push(j);
                         used_def_w += w;
                     }
                 }
@@ -6403,8 +6833,8 @@ impl Sim {
                 let terrain_mult = terrain_defense_bonus(self.provinces[target].terrain);
                 let fort_mult = 1.0 + self.provinces[target].forts as f32 * 0.12;
 
-                for (k, &i) in sc.active_att.iter().enumerate() {
-                    let def_id = sc.active_def[k % sc.active_def.len()];
+                for (k, &i) in active_att.iter().enumerate() {
+                    let def_id = active_def[k % active_def.len()];
                     let att_owner = self.divisions[i].owner;
                     let def_owner = self.divisions[def_id].owner;
 
@@ -6460,63 +6890,60 @@ impl Sim {
                         self.divisions[i].move_progress += adv;
                     }
 
-                    sc.org_dmg[def_id] += dmg_to_def;
-                    sc.hp_dmg[def_id] += dmg_to_def * 0.25;
-                    sc.org_dmg[i] += dmg_to_att;
-                    sc.hp_dmg[i] += dmg_to_att * 0.22;
+                    org_dmg[def_id] += dmg_to_def;
+                    hp_dmg[def_id] += dmg_to_def * 0.25;
+                    org_dmg[i] += dmg_to_att;
+                    hp_dmg[i] += dmg_to_att * 0.22;
 
-                    sc.xp_gain[att_owner] += 0.03;
-                    sc.xp_gain[def_owner] += 0.03;
-                    sc.ws_gain.push((att_owner, def_owner, dmg_to_def * 0.35));
-                    sc.ws_gain.push((def_owner, att_owner, dmg_to_att * 0.25));
+                    xp_gain[att_owner] += 0.03;
+                    xp_gain[def_owner] += 0.03;
+                    ws_gain.push((att_owner, def_owner, dmg_to_def * 0.35));
+                    ws_gain.push((def_owner, att_owner, dmg_to_att * 0.25));
                 }
             }
         }
 
-        for (cid, &xp) in sc.xp_gain.iter().enumerate() {
+        for (cid, xp) in xp_gain.into_iter().enumerate() {
             if xp > 0.0 {
                 self.countries[cid].army_xp = (self.countries[cid].army_xp + xp).min(500.0);
             }
         }
-        for i in 0..sc.ws_gain.len() {
-            let (e, en, pts) = sc.ws_gain[i];
+        for (e, en, pts) in ws_gain {
             self.add_war_score(e, en, pts);
         }
 
-        sc.captured.clear();
+        let mut captured: Vec<(usize, usize)> = Vec::new();
         for i in 0..n {
-            self.divisions[i].org = (self.divisions[i].org - sc.org_dmg[i]).max(0.0);
-            self.divisions[i].hp = (self.divisions[i].hp - sc.hp_dmg[i]).max(0.0);
+            self.divisions[i].org = (self.divisions[i].org - org_dmg[i]).max(0.0);
+            self.divisions[i].hp = (self.divisions[i].hp - hp_dmg[i]).max(0.0);
 
             if self.divisions[i].org <= 5.0 {
                 if self.divisions[i].moving_to.is_some() {
                     self.divisions[i].moving_to = None;
                     self.divisions[i].move_path.clear();
                     self.divisions[i].move_progress = 0.0;
-                } else if sc.org_dmg[i] > 0.0 {
+                } else if org_dmg[i] > 0.0 {
                     let cur = self.divisions[i].province;
                     let own = self.divisions[i].owner;
-                    let mut safe_retreat = None;
-                    let mut fallback_retreat = None;
-                    for &nb in &self.provinces[cur].neighbors {
-                        if self.provinces[nb].owner != own {
-                            continue;
-                        }
-                        if fallback_retreat.is_none() {
-                            fallback_retreat = Some(nb);
-                        }
-                        if !self.provinces[nb]
-                            .neighbors
-                            .iter()
-                            .any(|&x| self.is_at_war(own, self.provinces[x].owner))
-                        {
-                            safe_retreat = Some(nb);
-                            break;
-                        }
-                    }
-                    if let Some(rp) = safe_retreat.or(fallback_retreat) {
+                    let friendly: Vec<usize> = self.provinces[cur]
+                        .neighbors
+                        .iter()
+                        .copied()
+                        .filter(|&nb| self.provinces[nb].owner == own)
+                        .collect();
+                    // Предпочитаем провинцию, не граничащую с врагом (иначе дивизия отступает прямо под удар и «прыгает» туда-обратно)
+                    let retreat = friendly
+                        .iter()
+                        .copied()
+                        .find(|&nb| {
+                            !self.provinces[nb]
+                                .neighbors
+                                .iter()
+                                .any(|&x| self.is_at_war(own, self.provinces[x].owner))
+                        })
+                        .or_else(|| friendly.first().copied());
+                    if let Some(rp) = retreat {
                         self.divisions[i].province = rp;
-                        self.divisions[i].supplied = self.provinces[rp].supplied;
                         self.divisions[i].entrench = 0.0;
                     } else {
                         self.divisions[i].hp = 0.0;
@@ -6528,11 +6955,10 @@ impl Sim {
                 if let Some(target) = self.divisions[i].moving_to {
                     let owner = self.divisions[i].owner;
                     self.divisions[i].province = target;
-                    self.divisions[i].supplied = self.provinces[target].supplied;
                     self.divisions[i].move_progress = 0.0;
                     self.divisions[i].entrench = 0.0;
                     if self.is_at_war(owner, self.provinces[target].owner) {
-                        sc.captured.push((target, owner));
+                        captured.push((target, owner));
                     }
                     if !self.divisions[i].move_path.is_empty() {
                         let next_p = self.divisions[i].move_path.remove(0);
@@ -6555,9 +6981,8 @@ impl Sim {
         self.divisions.retain(|d| d.hp > 1.0);
 
         let mut need_supply_update = false;
-        sc.touched_losers.clear();
-        for ci in 0..sc.captured.len() {
-            let (pid, new_owner) = sc.captured[ci];
+        let mut touched_losers: Vec<(usize, usize)> = Vec::new();
+        for (pid, new_owner) in captured {
             let old_owner = self.provinces[pid].owner;
             if old_owner != new_owner {
                 // Обновляем список оккупированных в текущей войне провинций (для белого мира и конференций)
@@ -6594,17 +7019,13 @@ impl Sim {
                     self.year, self.month, self.day, self.countries[new_owner].tag, self.provinces[pid].name, cap_pts
                 );
                 self.push_log(msg);
-                if !sc.touched_losers.iter().any(|&(l, _)| l == old_owner) {
-                    sc.touched_losers.push((old_owner, new_owner));
+                if !touched_losers.iter().any(|&(l, _)| l == old_owner) {
+                    touched_losers.push((old_owner, new_owner));
                 }
             }
         }
 
-        let touched_losers = std::mem::take(&mut sc.touched_losers);
-        self.scratch = sc;
-
         if need_supply_update {
-            self.rebuild_econ_cache();
             self.recompute_supply();
         }
         // Проверяем капитуляцию стран, потерявших все или >=65% провинций
@@ -6644,21 +7065,12 @@ impl Sim {
     }
 
     fn tick_day(&mut self, player: usize) {
-        if self.supply_dirty {
-            self.recompute_supply();
-        } else {
-            let num_p = self.provinces.len();
-            for d in &mut self.divisions {
-                if d.province < num_p {
-                    d.supplied = self.provinces[d.province].supplied;
-                }
-            }
-        }
+        self.recompute_supply();
         let num_c = self.countries.len();
         let mut completed_logs: Vec<String> = Vec::new();
 
         for cid in 0..num_c {
-            if self.econ_cache.get(cid).map(|e| e.prov_count == 0).unwrap_or(true) {
+            if !self.provinces.iter().any(|p| p.owner == cid) {
                 continue;
             }
             if let Some(_ov) = self.countries[cid].overlord {
@@ -6677,19 +7089,29 @@ impl Sim {
             let at_war = self.is_country_at_war(cid);
             {
                 let c = &mut self.countries[cid];
+                // Постройка конвоев на военных верфях (как в HoI4)
+                if c.convoy_prod_on && docks > 0 {
+                    c.convoy_progress += docks as f32 * 0.55;
+                    while c.convoy_progress >= 1.0 {
+                        c.convoy_progress -= 1.0;
+                        c.convoys = c.convoys.saturating_add(1);
+                    }
+                }
+                let (adv_pp, adv_prod, adv_xp, adv_stab, adv_ws) = c.advisor_totals();
                 let tr_m = c.trade_law.prod_mult();
                 c.manpower += daily_mp;
-                c.pp = (c.pp + 0.65).min(9999.0);
+                c.pp = (c.pp + 0.65 + adv_pp).clamp(0.0, 9999.0);
+                c.army_xp = (c.army_xp + adv_xp).min(500.0);
                 if at_war {
                     c.army_xp = (c.army_xp + 0.15).min(500.0);
-                    c.war_support = (c.war_support + 0.06).min(100.0);
-                    c.stability = (c.stability - 0.015).max(35.0);
+                    c.war_support = (c.war_support + 0.06 + adv_ws).clamp(15.0, 100.0);
+                    c.stability = (c.stability - 0.015 + adv_stab).clamp(15.0, 100.0);
                 } else {
-                    c.stability = (c.stability + 0.025).min(95.0);
-                    c.war_support = (c.war_support - 0.01).max(30.0);
+                    c.stability = (c.stability + 0.025 + adv_stab).clamp(15.0, 95.0);
+                    c.war_support = (c.war_support - 0.01 + adv_ws).clamp(15.0, 100.0);
                 }
 
-                let out_m = c.research.factory_output_mult();
+                let out_m = c.research.factory_output_mult() * c.econ_prod_mult() * (1.0 + adv_prod).max(0.50);
                 let eff_g = c.research.factory_eff_gain_mult();
                 if c.line_rifles > 0 {
                     c.eff_rifles = (c.eff_rifles + 0.0022 * eff_g).min(1.0);
@@ -6710,7 +7132,6 @@ impl Sim {
             }
 
             let mut free_civ = self.available_civ(cid);
-            let mut built_econ_building = false;
             let mut q = std::mem::take(&mut self.countries[cid].build_queue);
             for order in &mut q {
                 if free_civ == 0 {
@@ -6797,9 +7218,6 @@ impl Sim {
                         }
                     };
 
-                    if built && order.kind.uses_factory_slot() {
-                        built_econ_building = true;
-                    }
                     if built && cid == player {
                         completed_logs.push(format!(
                             "{:04}-{:02}-{:02}: Построено — {} ({})",
@@ -6813,9 +7231,6 @@ impl Sim {
             }
             q.retain(|o| o.count > 0 && self.provinces[o.province].owner == cid);
             self.countries[cid].build_queue = q;
-            if built_econ_building {
-                self.rebuild_econ_cache();
-            }
 
             let mut tq = std::mem::take(&mut self.countries[cid].train_queue);
             for ord in &mut tq {
@@ -6921,6 +7336,59 @@ impl Sim {
                 self.countries[cid].naval_queue = nq;
             }
 
+            for cd in &mut self.countries[cid].decision_cd {
+                if *cd > 0 {
+                    *cd -= 1;
+                }
+            }
+            if let Some(fi) = self.countries[cid].active_focus {
+                let f = focuses_for_country(cid)[fi as usize];
+                self.countries[cid].focus_progress += 1.0;
+                if self.countries[cid].focus_progress >= f.days as f32 {
+                    self.countries[cid].active_focus = None;
+                    self.countries[cid].focus_progress = 0.0;
+                    self.countries[cid].focus_done |= 1u128 << f.idx;
+                    for &rw in f.rewards {
+                        match rw {
+                            FocusReward::Pp(v) => self.countries[cid].pp += v,
+                            FocusReward::Stab(v) => self.countries[cid].stability = (self.countries[cid].stability + v).clamp(0.0, 100.0),
+                            FocusReward::WarSup(v) => self.countries[cid].war_support = (self.countries[cid].war_support + v).clamp(0.0, 100.0),
+                            FocusReward::ArmyXp(v) => self.countries[cid].army_xp += v,
+                            FocusReward::Rifles(v) => self.countries[cid].rifles += v,
+                            FocusReward::Artillery(v) => self.countries[cid].artillery += v,
+                            FocusReward::ResearchSlot => { self.countries[cid].research.grant_slot(); }
+                            FocusReward::ImproveEconSpirit => {
+                                self.countries[cid].econ_spirit_lvl = (self.countries[cid].econ_spirit_lvl + 1).clamp(-1, 2);
+                            }
+                            FocusReward::ImproveArmySpirit => {
+                                self.countries[cid].army_spirit_lvl = (self.countries[cid].army_spirit_lvl + 1).clamp(-1, 2);
+                            }
+                            FocusReward::PartyPop { ideo, delta } => {
+                                let target = match ideo {
+                                    0 => Ideology::Monarchist,
+                                    1 => Ideology::Democratic,
+                                    2 => Ideology::Communist,
+                                    _ => Ideology::Nationalist,
+                                };
+                                self.countries[cid].shift_party_pop(target, delta);
+                            }
+                            FocusReward::Resource { kind, amount } => {
+                                if let Some(pid) = self.provinces.iter().enumerate().filter(|(_, p)| p.owner == cid).max_by_key(|(_, p)| p.civ_factories).map(|(i, _)| i) {
+                                    match kind {
+                                        0 => self.provinces[pid].coal = self.provinces[pid].coal.saturating_add(amount),
+                                        1 => self.provinces[pid].oil = self.provinces[pid].oil.saturating_add(amount),
+                                        2 => self.provinces[pid].iron = self.provinces[pid].iron.saturating_add(amount),
+                                        3 => self.provinces[pid].rubber = self.provinces[pid].rubber.saturating_add(amount),
+                                        4 => self.provinces[pid].tungsten = self.provinces[pid].tungsten.saturating_add(amount),
+                                        _ => self.provinces[pid].aluminum = self.provinces[pid].aluminum.saturating_add(amount),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    self.push_log(format!("{}: завершён фокус «{}»!", self.countries[cid].name, f.title));
+                }
+            }
             let done_techs = self.countries[cid].research.tick_day();
             for tid in done_techs {
                 let bonus_add = industry_bonus_slots_gain(tid);
@@ -6932,9 +7400,12 @@ impl Sim {
                     }
                 }
                 if cid == player {
+                    let tname = tech_def(tid).name;
+                    self.tech_alert_count = self.tech_alert_count.saturating_add(1);
+                    self.tech_alert_title = format!("{} ({})", tname, tech_def(tid).year);
                     completed_logs.push(format!(
                         "{:04}-{:02}-{:02}: Изучено — {} ({})",
-                        self.year, self.month, self.day, tech_def(tid).name, tech_def(tid).year
+                        self.year, self.month, self.day, tname, tech_def(tid).year
                     ));
                 }
             }
@@ -6942,7 +7413,6 @@ impl Sim {
 
         // Ежедневный расчёт гарнизонов, сопротивления и подчинения на ненациональных территориях (HoI4)
         let num_p = self.provinces.len();
-        let mut any_noncore_comp_changed = false;
         for pid in 0..num_p {
             let cid = self.provinces[pid].owner;
             if self.provinces[pid].is_core(cid) {
@@ -6994,9 +7464,6 @@ impl Sim {
                 * (1.0 - next_res / 140.0).max(0.15);
             let next_comp = (cur_comp + comp_step).clamp(0.0, 100.0);
 
-            if (next_comp - cur_comp).abs() > 1e-4 {
-                any_noncore_comp_changed = true;
-            }
             self.provinces[pid].garrison_fill = new_fill;
             self.provinces[pid].resistance = next_res;
             self.provinces[pid].compliance = next_comp;
@@ -7007,9 +7474,6 @@ impl Sim {
                     self.provinces[pid].name, next_res
                 ));
             }
-        }
-        if any_noncore_comp_changed {
-            self.rebuild_econ_cache();
         }
 
         for l in completed_logs {
@@ -7229,23 +7693,8 @@ impl Sim {
 
     fn run_ai(&mut self, player: usize) {
         let num_c = self.countries.len();
-        let mut sc = std::mem::take(&mut self.scratch);
-        sc.ai_div_counts.clear();
-        sc.ai_div_counts.resize(num_c, 0);
-        for d in &self.divisions {
-            if d.owner < num_c {
-                sc.ai_div_counts[d.owner] += 1;
-            }
-        }
-        sc.ai_first_prov.clear();
-        sc.ai_first_prov.resize(num_c, None);
-        for (pid, p) in self.provinces.iter().enumerate() {
-            if p.owner < num_c && sc.ai_first_prov[p.owner].is_none() {
-                sc.ai_first_prov[p.owner] = Some(pid);
-            }
-        }
         for cid in 0..num_c {
-            if cid == player || self.econ_cache.get(cid).map(|e| e.prov_count == 0).unwrap_or(true) {
+            if cid == player || !self.provinces.iter().any(|p| p.owner == cid) {
                 continue;
             }
             let free_m = self.free_mil(cid);
@@ -7297,12 +7746,12 @@ impl Sim {
                 }
             }
             if self.countries[cid].train_queue.is_empty()
-                && sc.ai_div_counts[cid] < MAX_AI_DIVISIONS
+                && self.divisions.iter().filter(|d| d.owner == cid).count() < MAX_AI_DIVISIONS
                 && self.countries[cid].rifles >= 160.0
                 && self.countries[cid].artillery >= 20.0
                 && self.countries[cid].manpower >= 15.0
             {
-                if let Some(pid) = sc.ai_first_prov[cid] {
+                if let Some(pid) = self.provinces.iter().position(|p| p.owner == cid) {
                     self.countries[cid].train_queue.push(TrainingOrder {
                         template_idx: 0,
                         deploy_province: pid,
@@ -7333,7 +7782,6 @@ impl Sim {
                 });
             }
         }
-        self.scratch = sc;
 
         for i in 0..self.divisions.len() {
             let own = self.divisions[i].owner;
@@ -9052,8 +9500,6 @@ impl Sim {
         }
 
         sim.apply_coastal_flags_only(prov_grid);
-        sim.rebuild_war_masks();
-        sim.rebuild_econ_cache();
         sim.recompute_supply();
         sim.map_dirty = true;
         Ok(sim)
