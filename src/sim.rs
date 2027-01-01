@@ -809,18 +809,210 @@ pub struct NavalOrder {
     pub cost: f32,
 }
 
+pub const SEA_ZONE_COUNT: usize = 12;
+
+pub fn sea_zone_name(z: u8) -> &'static str {
+    match z {
+        0 => "Балтийское море",
+        1 => "Северное море",
+        2 => "Ла-Манш и Вост. Атлантика",
+        3 => "Западное Средиземноморье",
+        4 => "Вост. Средиземноморье и Адриатика",
+        5 => "Чёрное море",
+        6 => "Красное море и Перс. залив",
+        7 => "Индийский океан",
+        8 => "Южно-Китайское море",
+        9 => "Японское и Вост.-Китайское м.",
+        10 => "Тихий океан",
+        _ => "Зап. Атлантика и Карибы",
+    }
+}
+
+pub fn sea_zone_short(z: u8) -> &'static str {
+    match z {
+        0 => "Балтика",
+        1 => "Сев. море",
+        2 => "Вост. Атл.",
+        3 => "Зап. Средиз.",
+        4 => "Вост. Средиз.",
+        5 => "Чёрное м.",
+        6 => "Красное м.",
+        7 => "Инд. океан",
+        8 => "Юж.-Кит. м.",
+        9 => "Япон. море",
+        10 => "Тихий ок.",
+        _ => "Зап. Атл.",
+    }
+}
+
+pub fn sea_zone_anchor(z: u8) -> (f32, f32) {
+    match z {
+        0 => (19.8, 57.6),
+        1 => (3.2, 56.8),
+        2 => (-11.5, 45.5),
+        3 => (8.2, 38.8),
+        4 => (21.5, 35.2),
+        5 => (34.5, 43.3),
+        6 => (41.5, 17.5),
+        7 => (72.0, 8.0),
+        8 => (114.0, 11.5),
+        9 => (131.5, 35.5),
+        10 => (-152.0, 16.0),
+        _ => (-58.0, 25.0),
+    }
+}
+
+pub fn province_sea_zone(lon: f32, lat: f32) -> u8 {
+    // Чёрное море
+    if (26.5..=43.5).contains(&lon) && (40.7..=48.2).contains(&lat) {
+        return 5;
+    }
+    // Балтийское море (кроме западной Норвегии и Северного моря)
+    if (10.0..=31.5).contains(&lon) && (53.2..=66.5).contains(&lat) {
+        return 0;
+    }
+    // Адриатическое море и Восточное Средиземноморье
+    if ((11.4..=20.6).contains(&lon) && (40.0..=46.6).contains(&lat))
+        || ((15.4..=37.0).contains(&lon) && (29.5..=41.8).contains(&lat))
+    {
+        return 4;
+    }
+    // Западное Средиземноморье
+    if (-5.6..=15.4).contains(&lon) && (30.0..=44.8).contains(&lat) {
+        return 3;
+    }
+    // Красное море, Аденский и Персидский заливы
+    if (31.5..=61.0).contains(&lon) && (1.5..=30.5).contains(&lat) {
+        return 6;
+    }
+    // Северное море
+    if (-4.8..=10.5).contains(&lon) && (50.8..=65.0).contains(&lat) {
+        return 1;
+    }
+    // Ла-Манш и Восточная Атлантика
+    if (-28.0..=19.5).contains(&lon) && (-38.0..=72.0).contains(&lat) {
+        return 2;
+    }
+    // Индийский океан
+    if (19.5..=105.0).contains(&lon) && (-45.0..=28.0).contains(&lat) {
+        return 7;
+    }
+    // Южно-Китайское море и архипелаг
+    if (100.0..=127.0).contains(&lon) && (-12.0..=25.5).contains(&lat) {
+        return 8;
+    }
+    // Японское и Восточно-Китайское моря
+    if (117.0..=148.0).contains(&lon) && (25.5..=52.0).contains(&lat) {
+        return 9;
+    }
+    // Западная Атлантика и Карибское море
+    if lon <= -28.0 && lon >= -100.0 && lat <= 70.0 && lat >= -60.0 {
+        if lon < -76.0 && lat < 24.0 && lat > -55.0 {
+            return 10;
+        }
+        return 11;
+    }
+    10
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NavalMission {
+    HoldInPort,
+    Patrol,
+    StrikeForce,
+    ConvoyEscort,
+    ConvoyRaiding,
+}
+
+impl NavalMission {
+    pub fn all() -> [NavalMission; 5] {
+        [
+            NavalMission::HoldInPort,
+            NavalMission::Patrol,
+            NavalMission::StrikeForce,
+            NavalMission::ConvoyEscort,
+            NavalMission::ConvoyRaiding,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NavalMission::HoldInPort => "В ПОРТУ",
+            NavalMission::Patrol => "ПАТРУЛЬ",
+            NavalMission::StrikeForce => "УДАРН.",
+            NavalMission::ConvoyEscort => "ЭСКОРТ",
+            NavalMission::ConvoyRaiding => "РЕЙД",
+        }
+    }
+
+    pub fn supremacy_weight(self) -> f32 {
+        match self {
+            NavalMission::HoldInPort => 0.0,
+            NavalMission::Patrol => 1.00,
+            NavalMission::StrikeForce => 1.25,
+            NavalMission::ConvoyEscort => 0.85,
+            NavalMission::ConvoyRaiding => 0.55,
+        }
+    }
+
+    pub fn to_u8(self) -> u8 {
+        match self {
+            NavalMission::HoldInPort => 0,
+            NavalMission::Patrol => 1,
+            NavalMission::StrikeForce => 2,
+            NavalMission::ConvoyEscort => 3,
+            NavalMission::ConvoyRaiding => 4,
+        }
+    }
+
+    pub fn from_u8(v: u8) -> NavalMission {
+        match v {
+            0 => NavalMission::HoldInPort,
+            2 => NavalMission::StrikeForce,
+            3 => NavalMission::ConvoyEscort,
+            4 => NavalMission::ConvoyRaiding,
+            _ => NavalMission::Patrol,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct NavalBattleReport {
+    pub date: String,
+    pub sea_zone: u8,
+    pub winner_tag: &'static str,
+    pub loser_tag: &'static str,
+    pub sunk_dd: u32,
+    pub sunk_ca: u32,
+    pub sunk_bb: u32,
+    pub convoys_sunk: u32,
+    pub summary: String,
+}
+
 pub struct Fleet {
     pub owner: usize,
+    pub name: String,
     pub port_province: usize,
+    pub sea_zone: u8,
+    pub mission: NavalMission,
     pub destroyers: u32,
     pub cruisers: u32,
     pub battleships: u32,
-    pub patrol_active: bool,
+    pub damage: f32,
 }
 
 impl Fleet {
     pub fn total_ships(&self) -> u32 {
         self.destroyers + self.cruisers + self.battleships
+    }
+
+    /// Коэффициент охранения HoI4: на каждый линкор нужно 3 корабля охранения (ЭСМ или КР).
+    pub fn screening_pct(&self) -> u32 {
+        if self.battleships == 0 {
+            100
+        } else {
+            (((self.destroyers + self.cruisers) * 100) / (self.battleships * 3)).min(100)
+        }
     }
 
     pub fn naval_power_with(&self, templates: &[ShipTemplate]) -> f32 {
@@ -839,7 +1031,12 @@ impl Fleet {
             .filter(|t| t.hull == ShipKind::Battleship)
             .map(|t| t.power)
             .fold(ShipKind::Battleship.power(), f32::max);
-        self.destroyers as f32 * dd_p + self.cruisers as f32 * ca_p + self.battleships as f32 * bb_p
+        let raw = self.destroyers as f32 * dd_p + self.cruisers as f32 * ca_p + self.battleships as f32 * bb_p;
+        raw * (1.0 - self.damage.clamp(0.0, 95.0) * 0.006)
+    }
+
+    pub fn effective_supremacy(&self, templates: &[ShipTemplate], nav_mult: f32) -> f32 {
+        self.naval_power_with(templates) * nav_mult * self.mission.supremacy_weight()
     }
 }
 
@@ -1173,7 +1370,7 @@ pub fn country_brief_history(tag: &str, cname: &str) -> &'static str {
         "АВВ" | "АВГ" | "AUH" => "Двуединая монархия Габсбургов объединяет десятки народов под одной короной. Аннексия Боснии обострила отношения с Сербией и Россией. Удержать лоскутную империю в надвигающейся буре будет непросто.",
         "ФРА" | "FRA" => "Третья республика обладает обширной колониальной империей и союзом с Россией и Британией. В обществе не утихает жажда реванша за поражение 1871 года и возвращения Эльзаса и Лотарингии.",
         "БРИ" | "ВБР" | "GBR" => "Империя, над которой никогда не заходит солнце. Владычица морей опирается на Гранд-Флит и колоссальные ресурсы колоний, но рост германского флота и напряжённость в Европе угрожают вековому равновесию.",
-        "ОСМ" | "OTT" => "Некогда могущественная империя переживает глубокий кризис после младотурецкой революции. Владения на Балканах и в Северной Африке под ударом соседей. Лишь реформы и сильные союзники способны спасти Стамбул.",
+        "ОСМ" | "OTT" => "Некогда могущественная империя переживает глубокий кризис после младотурецкой революции. Владения на Балканах и в Северной Африке под ударом соседей. Лишь реформы и сильные союзники способны спасти Константинополь.",
         "ИТА" | "ITA" => "Объединённое королевство ищет пути к статусу великой державы. Формально состоя в Тройственном союзе, Рим присматривается к османской Ливии и землям на Адриатике, лавируя между военными блоками.",
         "США" | "USA" => "За океаном набирает мощь промышленный гигант Нового Света. Доктрина Монро и изоляционизм держат Вашингтон в стороне от европейских распрей, но контроль над Панамским каналом и флотом открывает путь к мировому лидерству.",
         "ЯПО" | "JAP" => "После триумфа в войне с Россией и аннексии Кореи Страна восходящего солнца стала главной силой Восточной Азии. Мощный флот и дисциплинированная армия готовы к дальнейшему расширению влияния на Тихом океане.",
@@ -1204,7 +1401,7 @@ pub fn country_brief_history(tag: &str, cname: &str) -> &'static str {
         "ЮАС" => "В 1910 году британские колонии и бывшие бурские республики объединяются в Союз под руководством Луиса Боты. Уголь и золото делают регион ключом к Южной Африке.",
         "НЗЛ" => "Верный британский доминион на краю мира с развитым сельским хозяйством, портами Окленда и Веллингтона и готовностью поддержать метрополию.",
         "ЕГИ" => "Формально османский хедиват, фактически управляемый британской администрацией. Контроль над Суэцким каналом превращает Египет в жизненную артерию империи.",
-        "ФИН" => "Великое княжество в составе Российской империи с широкой автономией и развитой промышленностью Гельсингфорса, прикрывающее подступы к Петрограду.",
+        "ФИН" => "Великое княжество в составе Российской империи с широкой автономией и развитой промышленностью Гельсингфорса, прикрывающее подступы к Санкт-Петербургу.",
         "БУХ" => "Древний эмират под русским протекторатом на перекрёстке караванных и железнодорожных путей Средней Азии, граничащий с Афганистаном.",
         "ХИВ" => "Пустынное ханство в низовьях Амударьи, сохранившее внутреннее самоуправление под протекторатом Российской империи.",
         "ИНК" => "Французская колониальная федерация в Юго-Восточной Азии, объединившая Вьетнам, Лаос и Камбоджу. Источник каучука, олова и колониальных стрелков.",
@@ -2180,6 +2377,7 @@ pub struct Sim {
     pub marshals: Vec<FieldMarshal>,
     pub next_cmd_id: u32,
     pub fleets: Vec<Fleet>,
+    pub last_naval_battle: Option<NavalBattleReport>,
     pub air_wings: Vec<AirWing>,
     pub wars: Vec<(usize, usize)>,
     pub alliances: Vec<Alliance>,
@@ -2892,6 +3090,7 @@ impl Sim {
             marshals: Vec::new(),
             next_cmd_id: 1,
             fleets: Vec::new(),
+            last_naval_battle: None,
             air_wings,
             wars: Vec::new(),
             alliances,
@@ -2986,14 +3185,68 @@ impl Sim {
                 }
             }
             if dd + ca + bb > 0 {
-                self.fleets.push(Fleet {
-                    owner: cid,
-                    port_province: ports[0],
-                    destroyers: dd,
-                    cruisers: ca,
-                    battleships: bb,
-                    patrol_active: true,
-                });
+                // Ищем второй порт в другом морском регионе для исторического разделения флотов великих держав
+                let z0 = province_sea_zone(self.provinces[ports[0]].lon, self.provinces[ports[0]].lat);
+                let second_port = if matches!(cid, 0 | 1 | 3 | 4 | 6 | 7 | 8) && dd >= 4 && ca >= 2 {
+                    ports
+                        .iter()
+                        .copied()
+                        .find(|&pid| province_sea_zone(self.provinces[pid].lon, self.provinces[pid].lat) != z0)
+                } else {
+                    None
+                };
+
+                let (name1, name2) = match cid {
+                    0 => ("Балтийский флот", "Черноморский флот"),
+                    1 => ("Флот Открытого моря", "Балтийская эскадра"),
+                    3 => ("Атлантическая эскадра", "Средиземном. эскадра"),
+                    4 => ("Гранд-Флит", "Средиземном. флот"),
+                    6 => ("Тирренская эскадра", "Адриатическая эскадра"),
+                    7 => ("Атлантический флот", "Тихоокеанский флот"),
+                    8 => ("1-й Объединённый флот", "2-я эскадра"),
+                    _ => ("Главная эскадра", "2-я эскадра"),
+                };
+
+                if let Some(p2) = second_port {
+                    let z2 = province_sea_zone(self.provinces[p2].lon, self.provinces[p2].lat);
+                    let dd2 = dd / 3;
+                    let ca2 = ca / 3;
+                    let bb2 = bb / 3;
+                    self.fleets.push(Fleet {
+                        owner: cid,
+                        name: name1.to_string(),
+                        port_province: ports[0],
+                        sea_zone: z0,
+                        mission: NavalMission::StrikeForce,
+                        destroyers: dd - dd2,
+                        cruisers: ca - ca2,
+                        battleships: bb - bb2,
+                        damage: 0.0,
+                    });
+                    self.fleets.push(Fleet {
+                        owner: cid,
+                        name: name2.to_string(),
+                        port_province: p2,
+                        sea_zone: z2,
+                        mission: NavalMission::Patrol,
+                        destroyers: dd2,
+                        cruisers: ca2,
+                        battleships: bb2,
+                        damage: 0.0,
+                    });
+                } else {
+                    self.fleets.push(Fleet {
+                        owner: cid,
+                        name: name1.to_string(),
+                        port_province: ports[0],
+                        sea_zone: z0,
+                        mission: NavalMission::Patrol,
+                        destroyers: dd,
+                        cruisers: ca,
+                        battleships: bb,
+                        damage: 0.0,
+                    });
+                }
             }
         }
 
@@ -4081,22 +4334,72 @@ impl Sim {
         }
     }
 
-    /// Проверяет, является ли переход между соседними провинциями морским (нужны конвои).
+    pub fn sea_distance_deg(&self, a: usize, b: usize) -> f32 {
+        let (lon1, lat1) = (self.provinces[a].lon, self.provinces[a].lat);
+        let (lon2, lat2) = (self.provinces[b].lon, self.provinces[b].lat);
+        let mut dlon = (lon1 - lon2).abs();
+        if dlon > 180.0 {
+            dlon = 360.0 - dlon;
+        }
+        let dlat = (lat1 - lat2).abs();
+        (dlon * dlon + dlat * dlat).sqrt()
+    }
+
+    pub fn is_friendly_territory(&self, actor: usize, pid: usize) -> bool {
+        let p_own = self.provinces[pid].owner;
+        p_own == actor || self.are_allies(actor, p_own) || self.are_same_imperial_bloc(actor, p_own)
+    }
+
+    pub fn convoys_in_use(&self, cid: usize) -> u32 {
+        self.divisions
+            .iter()
+            .filter(|d| {
+                d.owner == cid
+                    && d.moving_to
+                        .map(|t| self.is_sea_crossing(d.province, t))
+                        .unwrap_or(false)
+            })
+            .count() as u32
+    }
+
+    pub fn can_step_between(&self, owner: usize, from_p: usize, to_p: usize) -> bool {
+        if from_p == to_p || from_p >= self.provinces.len() || to_p >= self.provinces.len() {
+            return false;
+        }
+        let to_own = self.provinces[to_p].owner;
+        let to_ok = self.is_friendly_territory(owner, to_p) || self.is_at_war(owner, to_own);
+        if !to_ok {
+            return false;
+        }
+        if self.provinces[from_p].neighbors.contains(&to_p) {
+            return true;
+        }
+        self.provinces[from_p].coastal
+            && self.provinces[to_p].coastal
+            && self.is_friendly_territory(owner, from_p)
+    }
+
+    /// Проверяет, является ли переход между провинциями морским (нужны конвои).
+    /// Любой виртуальный переход между несоседними прибрежными провинциями — морской рейс!
     /// Узкие разрешённые проходы: Корсика(1203)↔Сардиния(573)↔Пьемонт(175), Синай/Суэц(1083).
-    /// Сицилия(182) и прочие проливы/океаны требуют конвои (и господство на море при высадке на врага).
     pub fn is_sea_crossing(&self, a: usize, b: usize) -> bool {
+        if a == b || a >= self.provinces.len() || b >= self.provinces.len() {
+            return false;
+        }
+        if !self.provinces[a].neighbors.contains(&b) {
+            return true;
+        }
         let pair = (a.min(b), a.max(b));
-        // Разрешённые исторические узкие переходы (как просил игрок)
         const ALLOWED_LAND_BRIDGES: [(usize, usize); 3] = [
-            (175, 1203), // Пьемонт ↔ Корсика
+            (175, 1203), // Турин ↔ Корсика
             (573, 1203), // Сардиния ↔ Корсика
-            (175, 573),  // Пьемонт ↔ Сардиния
+            (175, 573),  // Турин ↔ Сардиния
         ];
         if ALLOWED_LAND_BRIDGES.contains(&pair) || a == 1083 || b == 1083 {
             return false;
         }
         // Сицилия — только морем / конвоями!
-        if (a == 182 || b == 182) && a != b {
+        if a == 182 || b == 182 {
             return true;
         }
         let (lon1, lat1) = (self.provinces[a].lon, self.provinces[a].lat);
@@ -4164,9 +4467,194 @@ impl Sim {
         }
     }
 
-    pub fn toggle_fleet_patrol(&mut self, cid: usize, fleet_idx: usize) {
-        if let Some(f) = self.fleets.iter_mut().filter(|f| f.owner == cid).nth(fleet_idx) {
-            f.patrol_active = !f.patrol_active;
+    pub fn set_fleet_mission(&mut self, cid: usize, fleet_idx: usize, mission: NavalMission) {
+        let info = if let Some(f) = self.fleets.iter_mut().filter(|f| f.owner == cid).nth(fleet_idx) {
+            f.mission = mission;
+            Some((f.name.clone(), f.sea_zone))
+        } else {
+            None
+        };
+        if let Some((nm, z)) = info {
+            self.push_log(format!(
+                "ВМФ: «{}» -> миссия {} ({})",
+                nm,
+                mission.label(),
+                sea_zone_short(z)
+            ));
+        }
+    }
+
+    pub fn set_fleet_sea_zone(&mut self, cid: usize, fleet_idx: usize, zone: u8) {
+        let z = zone.min((SEA_ZONE_COUNT - 1) as u8);
+        let info = if let Some(f) = self.fleets.iter_mut().filter(|f| f.owner == cid).nth(fleet_idx) {
+            f.sea_zone = z;
+            if f.mission == NavalMission::HoldInPort {
+                f.mission = NavalMission::Patrol;
+            }
+            Some((f.name.clone(), f.mission))
+        } else {
+            None
+        };
+        if let Some((nm, m)) = info {
+            self.push_log(format!(
+                "ВМФ: «{}» направлена в {} ({})",
+                nm,
+                sea_zone_name(z),
+                m.label()
+            ));
+        }
+    }
+
+    pub fn rebase_fleet(&mut self, cid: usize, fleet_idx: usize, port_pid: usize) -> bool {
+        if port_pid >= self.provinces.len()
+            || !self.provinces[port_pid].coastal
+            || !self.is_friendly_territory(cid, port_pid)
+        {
+            self.push_log("Перебазировать флот можно только в дружественный прибрежный порт!".to_string());
+            return false;
+        }
+        let z = province_sea_zone(self.provinces[port_pid].lon, self.provinces[port_pid].lat);
+        let info = if let Some(f) = self.fleets.iter_mut().filter(|f| f.owner == cid).nth(fleet_idx) {
+            f.port_province = port_pid;
+            f.sea_zone = z;
+            Some(f.name.clone())
+        } else {
+            None
+        };
+        if let Some(nm) = info {
+            self.push_log(format!(
+                "ВМФ: «{}» перебазирована в {} ({})",
+                nm,
+                self.provinces[port_pid].name,
+                sea_zone_short(z)
+            ));
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn split_fleet(&mut self, cid: usize, fleet_idx: usize) -> bool {
+        let count_mine = self.fleets.iter().filter(|f| f.owner == cid).count();
+        if count_mine >= 6 {
+            self.push_log("Максимум 6 эскадр у державы!".to_string());
+            return false;
+        }
+        let mut real_idx = None;
+        let mut seen = 0usize;
+        for (i, f) in self.fleets.iter().enumerate() {
+            if f.owner == cid {
+                if seen == fleet_idx {
+                    real_idx = Some(i);
+                    break;
+                }
+                seen += 1;
+            }
+        }
+        let Some(ri) = real_idx else { return false; };
+        if self.fleets[ri].total_ships() < 2 {
+            self.push_log("Для разделения в эскадре нужно хотя бы 2 корабля!".to_string());
+            return false;
+        }
+        let (dd2, ca2, bb2, port, z, nm) = {
+            let f = &mut self.fleets[ri];
+            let mut d2 = f.destroyers / 2;
+            let mut c2 = f.cruisers / 2;
+            let mut b2 = f.battleships / 2;
+            if d2 + c2 + b2 == 0 {
+                if f.destroyers > 0 { d2 = 1; } else if f.cruisers > 0 { c2 = 1; } else { b2 = 1; }
+            }
+            f.destroyers -= d2;
+            f.cruisers -= c2;
+            f.battleships -= b2;
+            (d2, c2, b2, f.port_province, f.sea_zone, format!("{}-я эскадра", count_mine + 1))
+        };
+        let dmg = self.fleets[ri].damage;
+        self.fleets.push(Fleet {
+            owner: cid,
+            name: nm.clone(),
+            port_province: port,
+            sea_zone: z,
+            mission: NavalMission::Patrol,
+            destroyers: dd2,
+            cruisers: ca2,
+            battleships: bb2,
+            damage: dmg,
+        });
+        self.push_log(format!("ВМФ: выделена новая «{}» ({} ЭСМ, {} КР, {} ЛК)", nm, dd2, ca2, bb2));
+        true
+    }
+
+    pub fn merge_fleets_in_port(&mut self, cid: usize, fleet_idx: usize) -> bool {
+        let mut real_idx = None;
+        let mut seen = 0usize;
+        for (i, f) in self.fleets.iter().enumerate() {
+            if f.owner == cid {
+                if seen == fleet_idx {
+                    real_idx = Some(i);
+                    break;
+                }
+                seen += 1;
+            }
+        }
+        let Some(ri) = real_idx else { return false; };
+        let port = self.fleets[ri].port_province;
+        let mut merged_dd = 0u32;
+        let mut merged_ca = 0u32;
+        let mut merged_bb = 0u32;
+        let mut merged_cnt = 0usize;
+        for (i, f) in self.fleets.iter_mut().enumerate() {
+            if i != ri && f.owner == cid && f.port_province == port {
+                merged_dd += f.destroyers;
+                merged_ca += f.cruisers;
+                merged_bb += f.battleships;
+                f.destroyers = 0;
+                f.cruisers = 0;
+                f.battleships = 0;
+                merged_cnt += 1;
+            }
+        }
+        if merged_cnt == 0 {
+            self.push_log("В этом порту нет других ваших эскадр для объединения.".to_string());
+            return false;
+        }
+        self.fleets[ri].destroyers += merged_dd;
+        self.fleets[ri].cruisers += merged_ca;
+        self.fleets[ri].battleships += merged_bb;
+        let nm = self.fleets[ri].name.clone();
+        self.fleets.retain(|f| f.total_ships() > 0);
+        self.push_log(format!("ВМФ: {} эскадр. в порту объединены в «{}».", merged_cnt, nm));
+        true
+    }
+
+    pub fn sea_zone_supremacy_pair(&self, cid: usize, zone: u8) -> (f32, f32) {
+        let mut my = 0.0f32;
+        let mut en = 0.0f32;
+        for f in &self.fleets {
+            if f.sea_zone != zone || f.mission == NavalMission::HoldInPort {
+                continue;
+            }
+            let pwr = f.effective_supremacy(
+                &self.countries[f.owner].ship_templates,
+                self.countries[f.owner].research.naval_power_mult(),
+            );
+            if f.owner == cid || self.are_allies(cid, f.owner) || self.are_same_imperial_bloc(cid, f.owner) {
+                my += pwr;
+            } else if self.is_at_war(cid, f.owner) {
+                en += pwr;
+            }
+        }
+        (my, en)
+    }
+
+    pub fn sea_zone_supremacy_pct(&self, cid: usize, zone: u8) -> u32 {
+        let (my, en) = self.sea_zone_supremacy_pair(cid, zone);
+        if my + en < 0.1 {
+            0
+        } else if en < 0.1 {
+            100
+        } else {
+            ((my / (my + en)) * 100.0).clamp(0.0, 100.0).round() as u32
         }
     }
 
@@ -4175,10 +4663,9 @@ impl Sim {
         let nav_m = self.countries[cid].research.naval_power_mult();
         self.fleets
             .iter()
-            .filter(|f| f.owner == cid && f.patrol_active)
-            .map(|f| f.naval_power_with(tpls))
+            .filter(|f| f.owner == cid && f.mission != NavalMission::HoldInPort)
+            .map(|f| f.effective_supremacy(tpls, nav_m))
             .sum::<f32>()
-            * nav_m
     }
 
     pub fn create_air_template(&mut self, cid: usize, frame: AirframeKind) -> Option<usize> {
@@ -6760,36 +7247,94 @@ impl Sim {
     }
 
     pub fn find_division_path(&self, owner: usize, start: usize, goal: usize) -> Option<Vec<usize>> {
-        if start == goal {
+        use std::cmp::Reverse;
+        use std::collections::BinaryHeap;
+        if start == goal || start >= self.provinces.len() || goal >= self.provinces.len() {
             return None;
         }
         let n = self.provinces.len();
+        let goal_own = self.provinces[goal].owner;
+        let goal_friendly = self.is_friendly_territory(owner, goal);
+        let goal_war = self.is_at_war(owner, goal_own);
+        if !goal_friendly && !goal_war {
+            return None;
+        }
+        let goal_is_coastal_enemy = self.provinces[goal].coastal && goal_war;
+
+        // Список дружественных прибрежных точек посадки/высадки для морских конвойных переходов
+        let friendly_ports: Vec<usize> = (0..n)
+            .filter(|&pid| self.provinces[pid].coastal && self.is_friendly_territory(owner, pid))
+            .collect();
+
+        let mut dist = vec![u32::MAX; n];
         let mut parent = vec![None; n];
-        let mut visited = vec![false; n];
-        let mut q = std::collections::VecDeque::new();
-        visited[start] = true;
-        q.push_back(start);
+        let mut heap: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::new();
+        dist[start] = 0;
+        heap.push(Reverse((0, start)));
 
         let mut found = false;
-        while let Some(u) = q.pop_front() {
-            for &v in &self.provinces[u].neighbors {
-                if visited[v] {
-                    continue;
-                }
-                let v_own = self.provinces[v].owner;
-                if v_own != owner && !self.is_at_war(owner, v_own) {
-                    continue;
-                }
-                visited[v] = true;
-                parent[v] = Some(u);
-                if v == goal {
-                    found = true;
-                    break;
-                }
-                q.push_back(v);
+        while let Some(Reverse((d, u))) = heap.pop() {
+            if d != dist[u] {
+                continue;
             }
-            if found {
+            if u == goal {
+                found = true;
                 break;
+            }
+            // 1. Сухопутные и смежные проливные переходы
+            for &v in &self.provinces[u].neighbors {
+                let v_friendly = self.is_friendly_territory(owner, v);
+                if !v_friendly && !self.is_at_war(owner, self.provinces[v].owner) {
+                    continue;
+                }
+                let w = if self.is_sea_crossing(u, v) {
+                    24
+                } else if v_friendly {
+                    10
+                } else {
+                    16
+                };
+                let nd = d.saturating_add(w);
+                if nd < dist[v] {
+                    dist[v] = nd;
+                    parent[v] = Some(u);
+                    heap.push(Reverse((nd, v)));
+                }
+            }
+            // 2. Виртуальные морские конвойные рейсы между прибрежными регионами (HoI4)
+            if self.provinces[u].coastal && self.is_friendly_territory(owner, u) {
+                let u_dock_bonus = if self.provinces[u].dockyards > 0 { 4 } else { 0 };
+                if goal_is_coastal_enemy && goal != u {
+                    let deg = self.sea_distance_deg(u, goal);
+                    if deg <= 72.0 {
+                        let w = (28 + (deg * 0.70) as u32).saturating_sub(u_dock_bonus).max(16);
+                        let nd = d.saturating_add(w);
+                        if nd < dist[goal] {
+                            dist[goal] = nd;
+                            parent[goal] = Some(u);
+                            heap.push(Reverse((nd, goal)));
+                        }
+                    }
+                }
+                for &v in &friendly_ports {
+                    if v == u || self.provinces[u].neighbors.contains(&v) {
+                        continue;
+                    }
+                    let deg = self.sea_distance_deg(u, v);
+                    if deg > 165.0 {
+                        continue;
+                    }
+                    let v_dock_bonus = if self.provinces[v].dockyards > 0 { 4 } else { 0 };
+                    let w = (26 + (deg * 0.65) as u32)
+                        .saturating_sub(u_dock_bonus + v_dock_bonus)
+                        .max(15);
+                    let nd = d.saturating_add(w);
+                    if nd < dist[v] {
+                        dist[v] = nd;
+                        parent[v] = Some(u);
+                        heap.push(Reverse((nd, v)));
+                    }
+                }
             }
         }
         if !found {
@@ -6810,7 +7355,7 @@ impl Sim {
             return;
         }
         let target_owner = self.provinces[to_prov].owner;
-        if target_owner != player && !self.is_at_war(player, target_owner) {
+        if !self.is_friendly_territory(player, to_prov) && !self.is_at_war(player, target_owner) {
             self.push_log(format!(
                 "Объявите войну {}, чтобы войти в {}!",
                 self.countries[target_owner].tag, self.provinces[to_prov].name
@@ -6826,46 +7371,48 @@ impl Sim {
         };
 
         let first_step = path[0];
-        let first_owner = self.provinces[first_step].owner;
-        // Проверяем морские переходы и наличие конвоев на КАЖДОМ шаге маршрута!
         let n_divs = self.divisions.iter().filter(|d| d.owner == player && d.province == from_prov).count() as u32;
         if n_divs == 0 {
             return;
         }
         let mut has_sea = false;
-        let mut hostile_sea_owner: Option<usize> = None;
+        let mut hostile_sea_zone: Option<(u8, usize)> = None;
         let mut prev_p = from_prov;
         for &step_p in &path {
             if self.is_sea_crossing(prev_p, step_p) {
                 has_sea = true;
                 let s_owner = self.provinces[step_p].owner;
-                if s_owner != player && hostile_sea_owner.is_none() {
-                    hostile_sea_owner = Some(s_owner);
+                if self.is_at_war(player, s_owner) && hostile_sea_zone.is_none() {
+                    let z = province_sea_zone(self.provinces[step_p].lon, self.provinces[step_p].lat);
+                    hostile_sea_zone = Some((z, step_p));
                 }
             }
             prev_p = step_p;
         }
         if has_sea {
-            let avail_c = self.countries[player].convoys;
-            if avail_c < n_divs {
+            let busy = self.convoys_in_use(player);
+            let total_c = self.countries[player].convoys;
+            let free_c = total_c.saturating_sub(busy);
+            if free_c < n_divs {
                 self.push_log(format!(
-                    "Не хватает конвоев для морского перехода! Нужно {} (есть {}). Стройте конвои на верфях (ВМФ).",
-                    n_divs, avail_c
+                    "Не хватает свободных конвоев! Нужно {}, свободно {}/{}. Стройте конвои в «ЗАВОДЫ -> ВМФ».",
+                    n_divs, free_c, total_c
                 ));
                 return;
             }
-            if let Some(en_cid) = hostile_sea_owner {
-                let my_nav = self.country_naval_supremacy(player);
-                let en_nav = self.country_naval_supremacy(en_cid);
-                if en_nav > my_nav * 1.25 {
+            if let Some((z, landing_pid)) = hostile_sea_zone {
+                let pct = self.sea_zone_supremacy_pct(player, z);
+                if pct < 50 {
                     self.push_log(format!(
-                        "Флот {} ({:.0}) блокирует высадку! Нужно превосходство на море (ваш флот: {:.0}).",
-                        self.countries[en_cid].tag, en_nav, my_nav
+                        "Десант в {} заблокирован! Нужно >=50% господства в «{}» (сейчас {}%). Назначьте туда флот!",
+                        self.provinces[landing_pid].name,
+                        sea_zone_short(z),
+                        pct
                     ));
                     return;
                 }
-                // Боевая морская высадка расходует 1 конвой на дивизию
-                self.countries[player].convoys = self.countries[player].convoys.saturating_sub(n_divs);
+                // Боевая морская высадка тратит 1 конвой на высадочные средства
+                self.countries[player].convoys = self.countries[player].convoys.saturating_sub(1);
             }
         }
 
@@ -6881,7 +7428,17 @@ impl Sim {
             }
         }
         if ordered > 0 {
-            if steps_cnt > 1 {
+            if has_sea && hostile_sea_zone.is_some() {
+                self.push_log(format!(
+                    "Морской десант ({} див.): {} -> {}",
+                    ordered, self.provinces[from_prov].name, self.provinces[to_prov].name
+                ));
+            } else if has_sea {
+                self.push_log(format!(
+                    "Морская переброска ({} див., конвои): {} -> {}",
+                    ordered, self.provinces[from_prov].name, self.provinces[to_prov].name
+                ));
+            } else if steps_cnt > 1 {
                 self.push_log(format!(
                     "Марш ({} див., {} пров.): {} -> {}",
                     ordered, steps_cnt, self.provinces[from_prov].name, self.provinces[to_prov].name
@@ -6973,6 +7530,7 @@ impl Sim {
                 let infra_mult = 0.8 + self.provinces[target].infrastructure as f32 * 0.15;
                 for &i in &sc.attackers_by_target[target] {
                     let att_owner = self.divisions[i].owner;
+                    let from_p = self.divisions[i].province;
                     let (att_spd, sup_save) = {
                         let t = &self.countries[att_owner].templates[self.divisions[i].template_idx];
                         (t.speed, t.supply_save)
@@ -6982,8 +7540,14 @@ impl Sim {
                     } else {
                         (0.65 + sup_save * 0.35).min(1.0)
                     };
-                    let base_spd = (att_spd / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
-                    self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
+                    if self.is_sea_crossing(from_p, target) {
+                        let deg = self.sea_distance_deg(from_p, target);
+                        let sea_spd = (22.0 / deg.clamp(5.5, 95.0)).clamp(0.32, 2.8) * sup_mult;
+                        self.divisions[i].move_progress += sea_spd;
+                    } else {
+                        let base_spd = (att_spd / 5.0) * (if target_owner == att_owner { 6.5 } else { 4.2 });
+                        self.divisions[i].move_progress += base_spd * infra_mult * sup_mult;
+                    }
                 }
             } else {
                 sc.from_provs.clear();
@@ -7063,10 +7627,32 @@ impl Sim {
                     let (att_cmd_a, _) = self.commander_combat_bonus(self.divisions[i].army_id);
                     let (_, def_cmd_d) = self.commander_combat_bonus(self.divisions[def_id].army_id);
 
+                    let is_amphib = self.is_sea_crossing(self.divisions[i].province, target);
+                    let amphib_mult = if is_amphib {
+                        let z = province_sea_zone(self.provinces[target].lon, self.provinces[target].lat);
+                        let shore_bombard: f32 = self
+                            .fleets
+                            .iter()
+                            .filter(|f| {
+                                f.sea_zone == z
+                                    && f.mission != NavalMission::HoldInPort
+                                    && (f.owner == att_owner
+                                        || self.are_allies(att_owner, f.owner)
+                                        || self.are_same_imperial_bloc(att_owner, f.owner))
+                            })
+                            .map(|f| f.battleships as f32 * 0.04 + f.cruisers as f32 * 0.015)
+                            .sum::<f32>()
+                            .min(0.25);
+                        0.72 + shore_bombard
+                    } else {
+                        1.0
+                    };
+
                     let att_eff = (att_soft * att_tm_atk * 0.7 + att_brk * att_tm_brk * 0.3)
                         * (self.divisions[i].hp / 100.0)
                         * att_sup_mult
                         * att_overwidth_pen
+                        * amphib_mult
                         * (1.0 + att_cas + att_air + att_cmd_a);
                     let def_eff = (def_soft * def_tm_atk * 0.55 + def_def * def_tm_def * 0.45)
                         * terrain_mult
@@ -7158,9 +7744,7 @@ impl Sim {
                     }
                     if !self.divisions[i].move_path.is_empty() {
                         let next_p = self.divisions[i].move_path.remove(0);
-                        let next_own = self.provinces[next_p].owner;
-                        let can_enter = self.provinces[target].neighbors.contains(&next_p)
-                            && (next_own == owner || self.is_at_war(owner, next_own));
+                        let can_enter = self.can_step_between(owner, target, next_p);
                         if can_enter {
                             self.divisions[i].moving_to = Some(next_p);
                         } else {
@@ -7529,13 +8113,17 @@ impl Sim {
                             .max_by_key(|(_, p)| p.dockyards * 10 + p.used_slots())
                             .map(|(i, _)| i)
                         {
+                            let z = province_sea_zone(self.provinces[port].lon, self.provinces[port].lat);
                             self.fleets.push(Fleet {
                                 owner: cid,
+                                name: "Главная эскадра".to_string(),
                                 port_province: port,
+                                sea_zone: z,
+                                mission: NavalMission::Patrol,
                                 destroyers: u32::from(kind == ShipKind::Destroyer),
                                 cruisers: u32::from(kind == ShipKind::Cruiser),
                                 battleships: u32::from(kind == ShipKind::Battleship),
-                                patrol_active: true,
+                                damage: 0.0,
                             });
                         }
 
@@ -7735,51 +8323,249 @@ impl Sim {
             }
         }
 
-        if self.day % 3 == 0 {
+        // Ежедневный ремонт повреждённых эскадр в портах и автоотход при критических повреждениях
+        let mut repair_logs: Vec<String> = Vec::new();
+        for f in &mut self.fleets {
+            if f.mission == NavalMission::HoldInPort && f.damage > 0.0 {
+                let rate = if self.provinces[f.port_province].dockyards > 0 { 9.0 } else { 4.0 };
+                f.damage = (f.damage - rate).max(0.0);
+            } else if f.damage >= 82.0 {
+                f.mission = NavalMission::HoldInPort;
+                if f.owner == player {
+                    repair_logs.push(format!(
+                        "{:04}-{:02}-{:02}: «{}» отошла в порт {} на ремонт.",
+                        self.year, self.month, self.day, f.name, self.provinces[f.port_province].name
+                    ));
+                }
+            }
+        }
+        for l in repair_logs {
+            self.push_log(l);
+        }
+
+        // Тактические морские сражения HoI4 и перехват конвоев каждые 2 дня по каждой морской зоне
+        if self.day % 2 == 0 {
             let f_len = self.fleets.len();
             let mut dd_loss = vec![0u32; f_len];
             let mut ca_loss = vec![0u32; f_len];
+            let mut bb_loss = vec![0u32; f_len];
+            let mut dmg_add = vec![0.0f32; f_len];
             let mut nav_ws: Vec<(usize, usize, f32)> = Vec::new();
-            for i in 0..f_len {
-                if !self.fleets[i].patrol_active {
-                    continue;
+            let mut nav_logs: Vec<String> = Vec::new();
+            let mut latest_report: Option<NavalBattleReport> = None;
+            let date_s = format!("{:04}-{:02}-{:02}", self.year, self.month, self.day);
+
+            for zone in 0..(SEA_ZONE_COUNT as u8) {
+                // Фаза А: Эскадренный бой (Охранение DD/CA, ГК BB/CA, торпедный прорыв против неприкрытых BB)
+                let mut fought_in_zone = false;
+                for i in 0..f_len {
+                    if self.fleets[i].sea_zone != zone
+                        || self.fleets[i].mission == NavalMission::HoldInPort
+                        || self.fleets[i].total_ships() == 0
+                    {
+                        continue;
+                    }
+                    for j in (i + 1)..f_len {
+                        if self.fleets[j].sea_zone != zone
+                            || self.fleets[j].mission == NavalMission::HoldInPort
+                            || self.fleets[j].total_ships() == 0
+                        {
+                            continue;
+                        }
+                        let a = self.fleets[i].owner;
+                        let b = self.fleets[j].owner;
+                        if !self.is_at_war(a, b) {
+                            continue;
+                        }
+                        // Рейдерство без поддержки пытается уйти от ударной эскадры, если нет патруля
+                        let fa = &self.fleets[i];
+                        let fb = &self.fleets[j];
+                        let scr_a = fa.screening_pct() as f32 / 100.0;
+                        let scr_b = fb.screening_pct() as f32 / 100.0;
+                        let tech_a = self.countries[a].research.naval_power_mult();
+                        let tech_b = self.countries[b].research.naval_power_mult();
+
+                        let light_a = (fa.destroyers as f32 * 1.2 + fa.cruisers as f32 * 2.4) * tech_a;
+                        let heavy_a = (fa.battleships as f32 * 6.5 + fa.cruisers as f32 * 1.8) * tech_a;
+                        let torp_a = (fa.destroyers as f32 * 2.2) * tech_a * (0.20 + 0.80 * (1.0 - scr_b));
+
+                        let light_b = (fb.destroyers as f32 * 1.2 + fb.cruisers as f32 * 2.4) * tech_b;
+                        let heavy_b = (fb.battleships as f32 * 6.5 + fb.cruisers as f32 * 1.8) * tech_b;
+                        let torp_b = (fb.destroyers as f32 * 2.2) * tech_b * (0.20 + 0.80 * (1.0 - scr_a));
+
+                        let pow_a = (light_a + heavy_a + torp_a) * (1.0 - fa.damage.clamp(0.0, 90.0) * 0.005);
+                        let pow_b = (light_b + heavy_b + torp_b) * (1.0 - fb.damage.clamp(0.0, 90.0) * 0.005);
+
+                        let ratio_ab = pow_a / pow_b.max(1.0);
+                        let ratio_ba = pow_b / pow_a.max(1.0);
+                        dmg_add[i] += (12.0 + ratio_ba * 11.0).clamp(10.0, 34.0);
+                        dmg_add[j] += (12.0 + ratio_ab * 11.0).clamp(10.0, 34.0);
+
+                        let (win_idx, lose_idx, win_c, lose_c, win_ratio, lose_scr, torp_hit) =
+                            if pow_a >= pow_b {
+                                (i, j, a, b, ratio_ab, scr_b, torp_a)
+                            } else {
+                                (j, i, b, a, ratio_ba, scr_a, torp_b)
+                            };
+                        let loser = &self.fleets[lose_idx];
+                        let mut s_dd = 0u32;
+                        let mut s_ca = 0u32;
+                        let mut s_bb = 0u32;
+                        if win_ratio > 1.08 && loser.destroyers > dd_loss[lose_idx] {
+                            s_dd = if win_ratio > 1.85 && loser.destroyers > 2 { 2 } else { 1 };
+                            dd_loss[lose_idx] += s_dd;
+                        }
+                        if win_ratio > 1.40 && loser.cruisers > ca_loss[lose_idx] {
+                            s_ca = 1;
+                            ca_loss[lose_idx] += 1;
+                        }
+                        if (lose_scr < 0.75 && torp_hit > 6.0 && loser.battleships > bb_loss[lose_idx])
+                            || (win_ratio > 1.95 && loser.damage + dmg_add[lose_idx] >= 65.0 && loser.battleships > bb_loss[lose_idx])
+                        {
+                            s_bb = 1;
+                            bb_loss[lose_idx] += 1;
+                        }
+                        let ws_pts = s_dd as f32 * 12.0 + s_ca as f32 * 28.0 + s_bb as f32 * 60.0 + 8.0;
+                        nav_ws.push((win_c, lose_c, ws_pts));
+                        self.countries[win_c].army_xp = (self.countries[win_c].army_xp + 1.5).min(500.0);
+                        self.countries[lose_c].army_xp = (self.countries[lose_c].army_xp + 0.8).min(500.0);
+
+                        let wt = self.countries[win_c].tag;
+                        let lt = self.countries[lose_c].tag;
+                        let sum = format!(
+                            "{}: {} разбил {} (-{} ЭСМ, -{} КР, -{} ЛК)",
+                            sea_zone_short(zone), wt, lt, s_dd, s_ca, s_bb
+                        );
+                        if win_c == player || lose_c == player || s_bb > 0 || s_ca > 0 {
+                            nav_logs.push(format!("{} [ВМФ]: {}", date_s, sum));
+                        }
+                        latest_report = Some(NavalBattleReport {
+                            date: date_s.clone(),
+                            sea_zone: zone,
+                            winner_tag: wt,
+                            loser_tag: lt,
+                            sunk_dd: s_dd,
+                            sunk_ca: s_ca,
+                            sunk_bb: s_bb,
+                            convoys_sunk: 0,
+                            summary: sum,
+                        });
+                        let _ = win_idx;
+                        fought_in_zone = true;
+                        break;
+                    }
+                    if fought_in_zone {
+                        break;
+                    }
                 }
-                for j in (i + 1)..f_len {
-                    if !self.fleets[j].patrol_active {
+
+                // Фаза Б: Рейдерство конвоев (ConvoyRaiding) против эскорта (ConvoyEscort / Patrol)
+                for ri in 0..f_len {
+                    if self.fleets[ri].sea_zone != zone || self.fleets[ri].mission != NavalMission::ConvoyRaiding {
                         continue;
                     }
-                    let a = self.fleets[i].owner;
-                    let b = self.fleets[j].owner;
-                    if !self.is_at_war(a, b) {
+                    let raider = self.fleets[ri].owner;
+                    let mut target_opt: Option<usize> = None;
+                    for d in &self.divisions {
+                        if self.is_at_war(raider, d.owner) {
+                            if let Some(t) = d.moving_to {
+                                if self.is_sea_crossing(d.province, t)
+                                    && province_sea_zone(self.provinces[t].lon, self.provinces[t].lat) == zone
+                                {
+                                    target_opt = Some(d.owner);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if target_opt.is_none() {
+                        target_opt = self
+                            .provinces
+                            .iter()
+                            .find(|p| {
+                                p.coastal
+                                    && self.is_at_war(raider, p.owner)
+                                    && province_sea_zone(p.lon, p.lat) == zone
+                                    && self.countries[p.owner].convoys > 0
+                            })
+                            .map(|p| p.owner);
+                    }
+                    let Some(victim) = target_opt else { continue; };
+                    let escort_pwr: f32 = self
+                        .fleets
+                        .iter()
+                        .filter(|f| {
+                            f.sea_zone == zone
+                                && (f.mission == NavalMission::ConvoyEscort || f.mission == NavalMission::Patrol)
+                                && (f.owner == victim
+                                    || self.are_allies(victim, f.owner)
+                                    || self.are_same_imperial_bloc(victim, f.owner))
+                        })
+                        .map(|f| f.naval_power_with(&self.countries[f.owner].ship_templates))
+                        .sum();
+                    let raider_pwr = self.fleets[ri].naval_power_with(&self.countries[raider].ship_templates);
+                    if escort_pwr > raider_pwr * 1.1 {
+                        dmg_add[ri] += 8.0;
                         continue;
                     }
-                    let pa = self.fleets[i].naval_power_with(&self.countries[a].ship_templates)
-                        * self.countries[a].research.naval_power_mult();
-                    let pb = self.fleets[j].naval_power_with(&self.countries[b].ship_templates)
-                        * self.countries[b].research.naval_power_mult();
-                    if pa > pb * 1.15 && self.fleets[j].destroyers > 0 {
-                        dd_loss[j] = 1;
-                        nav_ws.push((a, b, 15.0));
-                    } else if pb > pa * 1.15 && self.fleets[i].destroyers > 0 {
-                        dd_loss[i] = 1;
-                        nav_ws.push((b, a, 15.0));
-                    } else if pa > pb * 1.6 && self.fleets[j].cruisers > 0 {
-                        ca_loss[j] = 1;
-                        nav_ws.push((a, b, 35.0));
-                    } else if pb > pa * 1.6 && self.fleets[i].cruisers > 0 {
-                        ca_loss[i] = 1;
-                        nav_ws.push((b, a, 35.0));
+                    let sunk_c = (1 + (self.fleets[ri].destroyers / 5)).min(3).min(self.countries[victim].convoys);
+                    if sunk_c > 0 {
+                        self.countries[victim].convoys = self.countries[victim].convoys.saturating_sub(sunk_c);
+                        let mut hit_troops = false;
+                        for d in &mut self.divisions {
+                            if d.owner == victim {
+                                if let Some(t) = d.moving_to {
+                                    let cross = !self.provinces[d.province].neighbors.contains(&t)
+                                        || d.province == 182
+                                        || t == 182;
+                                    if cross && province_sea_zone(self.provinces[t].lon, self.provinces[t].lat) == zone {
+                                        d.hp = (d.hp - 14.0).max(5.0);
+                                        d.org = (d.org - 18.0).max(5.0);
+                                        hit_troops = true;
+                                    }
+                                }
+                            }
+                        }
+                        let rt = self.countries[raider].tag;
+                        let vt = self.countries[victim].tag;
+                        let sum = if hit_troops {
+                            format!("{}: рейд {} потопил {} конв. {} (удар по десанту!)", sea_zone_short(zone), rt, sunk_c, vt)
+                        } else {
+                            format!("{}: рейд {} потопил {} конв. {}", sea_zone_short(zone), rt, sunk_c, vt)
+                        };
+                        if raider == player || victim == player {
+                            nav_logs.push(format!("{} [РЕЙД]: {}", date_s, sum));
+                        }
+                        latest_report = Some(NavalBattleReport {
+                            date: date_s.clone(),
+                            sea_zone: zone,
+                            winner_tag: rt,
+                            loser_tag: vt,
+                            sunk_dd: 0,
+                            sunk_ca: 0,
+                            sunk_bb: 0,
+                            convoys_sunk: sunk_c,
+                            summary: sum,
+                        });
                     }
-                    break;
                 }
             }
+
             for i in 0..f_len {
                 self.fleets[i].destroyers = self.fleets[i].destroyers.saturating_sub(dd_loss[i]);
                 self.fleets[i].cruisers = self.fleets[i].cruisers.saturating_sub(ca_loss[i]);
+                self.fleets[i].battleships = self.fleets[i].battleships.saturating_sub(bb_loss[i]);
+                self.fleets[i].damage = (self.fleets[i].damage + dmg_add[i]).clamp(0.0, 98.0);
             }
             self.fleets.retain(|f| f.total_ships() > 0);
             for (e, en, pts) in nav_ws {
                 self.add_war_score(e, en, pts);
+            }
+            if let Some(rep) = latest_report {
+                self.last_naval_battle = Some(rep);
+            }
+            for l in nav_logs {
+                self.push_log(l);
             }
         }
 
@@ -9019,13 +9805,16 @@ impl Sim {
         for fl in &self.fleets {
             let _ = writeln!(
                 s,
-                "FL|{}|{}|{}|{}|{}|{}",
+                "FL|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                 fl.owner,
                 fl.port_province,
                 fl.destroyers,
                 fl.cruisers,
                 fl.battleships,
-                if fl.patrol_active { 1 } else { 0 },
+                fl.mission.to_u8(),
+                fl.sea_zone,
+                ifs_f32(fl.damage),
+                ifs_escape(&fl.name),
             );
         }
 
@@ -9508,13 +10297,38 @@ impl Sim {
                         let own = ifs_parse_usize(p[1], num_c);
                         let port = ifs_parse_usize(p[2], num_p);
                         if own < num_c && port < num_p {
+                            let mission = if p.len() >= 10 {
+                                NavalMission::from_u8(ifs_parse_u8(p[6], 1))
+                            } else if ifs_parse_bool(p[6]) {
+                                NavalMission::Patrol
+                            } else {
+                                NavalMission::HoldInPort
+                            };
+                            let sea_zone = if p.len() >= 8 {
+                                ifs_parse_u8(p[7], 0).min((SEA_ZONE_COUNT - 1) as u8)
+                            } else {
+                                province_sea_zone(sim.provinces[port].lon, sim.provinces[port].lat)
+                            };
+                            let damage = if p.len() >= 9 {
+                                ifs_parse_f32(p[8], 0.0).clamp(0.0, 98.0)
+                            } else {
+                                0.0
+                            };
+                            let name = if p.len() >= 10 {
+                                ifs_unescape(p[9])
+                            } else {
+                                "Главная эскадра".to_string()
+                            };
                             sim.fleets.push(Fleet {
                                 owner: own,
+                                name,
                                 port_province: port,
+                                sea_zone,
+                                mission,
                                 destroyers: ifs_parse_u32(p[3], 0),
                                 cruisers: ifs_parse_u32(p[4], 0),
                                 battleships: ifs_parse_u32(p[5], 0),
-                                patrol_active: ifs_parse_bool(p[6]),
+                                damage,
                             });
                         }
                     }
