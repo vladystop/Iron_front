@@ -6,6 +6,11 @@ pub const MAP_H: usize = 720;
 // Высокое разрешение атласа карты (в 4 раза больше пикселей при тех же мировых координатах MAP_W x MAP_H!)
 pub const TEX_W: usize = 2880;
 pub const TEX_H: usize = 1440;
+const TILE_X: usize = 4;
+const TILE_Y: usize = 2;
+const TILE_W: usize = TEX_W / TILE_X; // 720
+const TILE_H: usize = TEX_H / TILE_Y; // 720
+const TILE_COUNT: usize = TILE_X * TILE_Y; // 8
 // Компактная сетка полей высот и биомов (720×360, ~1.5 МБ в u8)
 const EW: usize = 720;
 const EH: usize = 360;
@@ -1957,14 +1962,14 @@ fn stamp_railroads_into_cache(sea_cache: &mut [u8], hr_grid: &[u16], provinces: 
 }
 
 #[inline]
-fn sea_color(code: u8) -> Color {
+fn sea_color_rgb(code: u8) -> [u8; 3] {
     match code {
-        4 => Color::from_rgba(68, 128, 170, 255),
-        3 => Color::from_rgba(46, 98, 140, 255),
-        2 => Color::from_rgba(32, 72, 108, 255),
-        5 => Color::from_rgba(23, 53, 84, 255),
-        1 => Color::from_rgba(22, 48, 76, 255),
-        _ => Color::from_rgba(15, 37, 62, 255),
+        4 => [68, 128, 170],
+        3 => [46, 98, 140],
+        2 => [32, 72, 108],
+        5 => [23, 53, 84],
+        1 => [22, 48, 76],
+        _ => [15, 37, 62],
     }
 }
 
@@ -2201,12 +2206,14 @@ struct TerrainChunk {
     z1: f32,
     gx0: usize,
     gz0: usize,
+    tile_idx: usize,
     mesh: Mesh,
 }
 
 pub struct MapAtlas {
-    pub country_tex: Texture2D,
-    pub prov_tex: Texture2D,
+    country_tiles: Vec<Texture2D>,
+    prov_tiles: Vec<Texture2D>,
+    tile_upload: Image,
     country_img: Image,
     prov_img: Image,
     hr_bboxes: Vec<(usize, usize, usize, usize)>,
@@ -2220,6 +2227,34 @@ pub struct MapAtlas {
     urban_cities: Vec<UrbanCity>,
     terrain_chunks: Vec<TerrainChunk>,
     last_mesh_prov_mode: Option<bool>,
+}
+
+#[inline]
+fn mark_dirty_tiles(dirty: &mut [bool; TILE_COUNT], px0: usize, px1: usize, py0: usize, py1: usize) {
+    let tx0 = (px0 / TILE_W).min(TILE_X - 1);
+    let tx1 = (px1 / TILE_W).min(TILE_X - 1);
+    let ty0 = (py0 / TILE_H).min(TILE_Y - 1);
+    let ty1 = (py1 / TILE_H).min(TILE_Y - 1);
+    for ty in ty0..=ty1 {
+        let row = ty * TILE_X;
+        for tx in tx0..=tx1 {
+            dirty[row + tx] = true;
+        }
+    }
+}
+
+fn copy_tile_to_staging(src: &Image, tile_idx: usize, dst: &mut Image) {
+    let tx = tile_idx % TILE_X;
+    let ty = tile_idx / TILE_X;
+    let sx0 = tx * TILE_W;
+    let sy0 = ty * TILE_H;
+    let row_bytes = TILE_W * 4;
+    let src_stride = TEX_W * 4;
+    for y in 0..TILE_H {
+        let s_off = (sy0 + y) * src_stride + sx0 * 4;
+        let d_off = y * row_bytes;
+        dst.bytes[d_off..d_off + row_bytes].copy_from_slice(&src.bytes[s_off..s_off + row_bytes]);
+    }
 }
 
 fn build_hatch_rgb(kind: BuildKind) -> [u8; 3] {
@@ -2360,6 +2395,8 @@ fn paint_atlas_rect(
 ) {
     let x1_c = x1.min(TEX_W - 1);
     let y1_c = y1.min(TEX_H - 1);
+    let c_bytes = &mut country_img.bytes;
+    let p_bytes = &mut prov_img.bytes;
     let local_cities: Vec<&UrbanCity> = urban_cities
         .iter()
         .filter(|c| {
@@ -2381,14 +2418,21 @@ fn paint_atlas_rect(
 
         for px in x0..=x1_c {
             let idx = row + px;
+            let bidx = idx * 4;
             let v = hr_grid[idx];
             if v == LAND_WATER {
                 if !skip_water {
-                    let sc = sea_color(sea_cache[idx] & 0x0F);
+                    let sc = sea_color_rgb(sea_cache[idx] & 0x0F);
                     if write_country {
-                        country_img.set_pixel(px as u32, py as u32, sc);
+                        c_bytes[bidx] = sc[0];
+                        c_bytes[bidx + 1] = sc[1];
+                        c_bytes[bidx + 2] = sc[2];
+                        c_bytes[bidx + 3] = 255;
                     }
-                    prov_img.set_pixel(px as u32, py as u32, sc);
+                    p_bytes[bidx] = sc[0];
+                    p_bytes[bidx + 1] = sc[1];
+                    p_bytes[bidx + 2] = sc[2];
+                    p_bytes[bidx + 3] = 255;
                 }
                 continue;
             }
@@ -2581,10 +2625,10 @@ fn paint_atlas_rect(
                 pixel_border_mults(hr_grid, provinces, px, py, v, owner);
 
             if write_country {
-                let cr = (r * c_mult).clamp(0.0, 255.0) as u8;
-                let cg = (g * c_mult).clamp(0.0, 255.0) as u8;
-                let cb = (b * c_mult).clamp(0.0, 255.0) as u8;
-                country_img.set_pixel(px as u32, py as u32, Color::from_rgba(cr, cg, cb, 255));
+                c_bytes[bidx] = (r * c_mult).clamp(0.0, 255.0) as u8;
+                c_bytes[bidx + 1] = (g * c_mult).clamp(0.0, 255.0) as u8;
+                c_bytes[bidx + 2] = (b * c_mult).clamp(0.0, 255.0) as u8;
+                c_bytes[bidx + 3] = 255;
             }
 
             let mut pr = (r * p_mult).clamp(0.0, 255.0);
@@ -2615,40 +2659,48 @@ fn paint_atlas_rect(
                 }
             }
 
-            prov_img.set_pixel(
-                px as u32,
-                py as u32,
-                Color::from_rgba(pr as u8, pg as u8, pb as u8, 255),
-            );
+            p_bytes[bidx] = pr as u8;
+            p_bytes[bidx + 1] = pg as u8;
+            p_bytes[bidx + 2] = pb as u8;
+            p_bytes[bidx + 3] = 255;
         }
     }
 }
 
-fn build_terrain_chunks(relief: &ReliefFields, initial_tex: &Texture2D) -> Vec<TerrainChunk> {
+fn build_terrain_chunks(relief: &ReliefFields, initial_tiles: &[Texture2D]) -> Vec<TerrainChunk> {
     let mut chunks = Vec::with_capacity(MESH_CHUNKS_X * MESH_CHUNKS_Z);
     let step_x = MAP_W as f32 / GRID_X as f32;
     let step_z = MAP_H as f32 / GRID_Z as f32;
     let stride = CHUNK_QUADS_X + 1;
+    let chunks_per_tile_x = MESH_CHUNKS_X / TILE_X;
+    let chunks_per_tile_z = MESH_CHUNKS_Z / TILE_Y;
+    let tile_quads_x = GRID_X / TILE_X;
+    let tile_quads_z = GRID_Z / TILE_Y;
 
     for cz in 0..MESH_CHUNKS_Z {
         let gz0 = cz * CHUNK_QUADS_Z;
         let z0 = gz0 as f32 * step_z;
         let z1 = (gz0 + CHUNK_QUADS_Z) as f32 * step_z;
+        let ty = cz / chunks_per_tile_z;
+        let tile_gz0 = ty * tile_quads_z;
         for cx in 0..MESH_CHUNKS_X {
             let gx0 = cx * CHUNK_QUADS_X;
             let x0 = gx0 as f32 * step_x;
             let x1 = (gx0 + CHUNK_QUADS_X) as f32 * step_x;
+            let tx = cx / chunks_per_tile_x;
+            let tile_gx0 = tx * tile_quads_x;
+            let tile_idx = ty * TILE_X + tx;
 
             let mut vertices = Vec::with_capacity(stride * (CHUNK_QUADS_Z + 1));
             for lz in 0..=CHUNK_QUADS_Z {
                 let gz = gz0 + lz;
                 let z = gz as f32 * step_z;
-                let v = gz as f32 / GRID_Z as f32;
+                let v = (gz - tile_gz0) as f32 / tile_quads_z as f32;
                 let fy = (z / MAP_H as f32) * EH as f32 - 0.5;
                 for lx in 0..=CHUNK_QUADS_X {
                     let gx = gx0 + lx;
                     let x = gx as f32 * step_x;
-                    let u = gx as f32 / GRID_X as f32;
+                    let u = (gx - tile_gx0) as f32 / tile_quads_x as f32;
                     let fx = (x / MAP_W as f32) * EW as f32 - 0.5;
                     let h = sample_u8_bilin(&relief.elev, fx, fy) * MESH_HEIGHT_SCALE;
                     vertices.push(Vertex::new(x, h, z, u, v, WHITE));
@@ -2675,10 +2727,11 @@ fn build_terrain_chunks(relief: &ReliefFields, initial_tex: &Texture2D) -> Vec<T
                 z1,
                 gx0,
                 gz0,
+                tile_idx,
                 mesh: Mesh {
                     vertices,
                     indices,
-                    texture: Some(initial_tex.clone()),
+                    texture: Some(initial_tiles[tile_idx].clone()),
                 },
             });
         }
@@ -2744,17 +2797,28 @@ impl MapAtlas {
             &mut prov_img,
         );
 
-        let country_tex = Texture2D::from_image(&country_img);
-        country_tex.set_filter(FilterMode::Linear);
-        let prov_tex = Texture2D::from_image(&prov_img);
-        prov_tex.set_filter(FilterMode::Linear);
+        let mut tile_upload = Image::gen_image_color(TILE_W as u16, TILE_H as u16, BLACK);
+        let mut country_tiles = Vec::with_capacity(TILE_COUNT);
+        let mut prov_tiles = Vec::with_capacity(TILE_COUNT);
+        for t in 0..TILE_COUNT {
+            copy_tile_to_staging(&country_img, t, &mut tile_upload);
+            let ct = Texture2D::from_image(&tile_upload);
+            ct.set_filter(FilterMode::Linear);
+            country_tiles.push(ct);
 
-        let terrain_chunks = build_terrain_chunks(&relief, &country_tex);
+            copy_tile_to_staging(&prov_img, t, &mut tile_upload);
+            let pt = Texture2D::from_image(&tile_upload);
+            pt.set_filter(FilterMode::Linear);
+            prov_tiles.push(pt);
+        }
+
+        let terrain_chunks = build_terrain_chunks(&relief, &country_tiles);
         let last_owners = provinces.iter().map(|p| p.owner).collect();
 
         Self {
-            country_tex,
-            prov_tex,
+            country_tiles,
+            prov_tiles,
+            tile_upload,
             country_img,
             prov_img,
             hr_bboxes,
@@ -2789,9 +2853,9 @@ impl MapAtlas {
         vis_h: f32,
     ) {
         if self.last_mesh_prov_mode != Some(use_prov) {
-            let tex = if use_prov { &self.prov_tex } else { &self.country_tex };
+            let tiles = if use_prov { &self.prov_tiles } else { &self.country_tiles };
             for chunk in &mut self.terrain_chunks {
-                chunk.mesh.texture = Some(tex.clone());
+                chunk.mesh.texture = Some(tiles[chunk.tile_idx].clone());
             }
             self.last_mesh_prov_mode = Some(use_prov);
         }
@@ -2850,6 +2914,7 @@ impl MapAtlas {
         }
 
         let color_lut = build_color_lut(countries, alliances, alliances_mode);
+        let mut dirty_tiles = [false; TILE_COUNT];
         for pid in dirty_pids {
             if pid >= self.hr_bboxes.len() {
                 continue;
@@ -2860,6 +2925,7 @@ impl MapAtlas {
                 let px1 = (x1 + 1).min(TEX_W - 1);
                 let py0 = y0.saturating_sub(1);
                 let py1 = (y1 + 1).min(TEX_H - 1);
+                mark_dirty_tiles(&mut dirty_tiles, px0, px1, py0, py1);
                 paint_atlas_rect(
                     &self.hr_grid,
                     &self.sea_cache,
@@ -2879,7 +2945,12 @@ impl MapAtlas {
                 );
             }
         }
-        self.prov_tex.update(&self.prov_img);
+        for (t, is_dirty) in dirty_tiles.iter().enumerate() {
+            if *is_dirty {
+                copy_tile_to_staging(&self.prov_img, t, &mut self.tile_upload);
+                self.prov_tiles[t].update(&self.tile_upload);
+            }
+        }
     }
 
     pub fn refresh_mode(
@@ -2893,6 +2964,7 @@ impl MapAtlas {
         let color_lut = build_color_lut(countries, alliances, alliances_mode);
         let full_repaint = alliances_mode != self.last_alliances_mode
             || self.last_owners.len() != provinces.len();
+        let mut dirty_tiles = [false; TILE_COUNT];
 
         if full_repaint {
             paint_atlas_rect(
@@ -2912,6 +2984,7 @@ impl MapAtlas {
                 &mut self.country_img,
                 &mut self.prov_img,
             );
+            dirty_tiles.fill(true);
             self.last_alliances_mode = alliances_mode;
             self.last_owners.resize(provinces.len(), 0);
             for (i, p) in provinces.iter().enumerate() {
@@ -2929,6 +3002,7 @@ impl MapAtlas {
                         let px1 = (x1 + 1).min(TEX_W - 1);
                         let py0 = y0.saturating_sub(1);
                         let py1 = (y1 + 1).min(TEX_H - 1);
+                        mark_dirty_tiles(&mut dirty_tiles, px0, px1, py0, py1);
                         paint_atlas_rect(
                             &self.hr_grid,
                             &self.sea_cache,
@@ -2947,6 +3021,7 @@ impl MapAtlas {
                             &mut self.prov_img,
                         );
                         if x0 == 0 {
+                            mark_dirty_tiles(&mut dirty_tiles, TEX_W - 1, TEX_W - 1, py0, py1);
                             paint_atlas_rect(
                                 &self.hr_grid,
                                 &self.sea_cache,
@@ -2966,6 +3041,7 @@ impl MapAtlas {
                             );
                         }
                         if x1 == TEX_W - 1 {
+                            mark_dirty_tiles(&mut dirty_tiles, 0, 0, py0, py1);
                             paint_atlas_rect(
                                 &self.hr_grid,
                                 &self.sea_cache,
@@ -2991,8 +3067,14 @@ impl MapAtlas {
                 return;
             }
         }
-        self.country_tex.update(&self.country_img);
-        self.prov_tex.update(&self.prov_img);
+        for (t, is_dirty) in dirty_tiles.iter().enumerate() {
+            if *is_dirty {
+                copy_tile_to_staging(&self.country_img, t, &mut self.tile_upload);
+                self.country_tiles[t].update(&self.tile_upload);
+                copy_tile_to_staging(&self.prov_img, t, &mut self.tile_upload);
+                self.prov_tiles[t].update(&self.tile_upload);
+            }
+        }
     }
 
     pub fn reset_daynight_white(&mut self) {
