@@ -246,14 +246,57 @@ struct ProvGeom {
     h_ship_dock: f32,
     h_ship_plain: f32,
     city_w10: f32,
+    city_tier: u8,
+}
+
+fn province_city_tier(pid: usize, factories: u32) -> u8 {
+    // 2 = Столицы великих и ключевых держав + главные города 1910 года (видны всегда на среднем зуме)
+    const MAJOR_CAPITALS: &[usize] = &[
+        // Россия и Финляндия
+        218, 231, 222, 215, 243, 247, 248, 241, 246, 331, 332, 354, 455, 637,
+        // Австро-Венгрия
+        185, 193, 183, 184, 188, 189, 190, 191,
+        // Италия
+        179, 176, 175, 177, 180, 181, 182, 570,
+        // Германия
+        170, 166, 161, 162, 167, 169, 172, 174, 526,
+        // Британия, Франция, Бенилюкс
+        130, 134, 136, 563, 565, 148, 155, 153, 558, 156, 158,
+        // Иберия, Скандинавия, Балканы
+        138, 140, 578, 584, 196, 200, 202, 204, 206, 207, 209, 211, 213,
+        // Ближний Восток, Африка
+        307, 308, 313, 315, 316, 323, 328, 259, 262, 1081, 264, 286, 303,
+        // Азия и Океания
+        362, 363, 367, 370, 376, 383, 388, 389, 395, 399, 404, 406, 408, 412, 430, 431, 743, 771, 813,
+        // Америка
+        9, 10, 876, 16, 17, 38, 40, 51, 52, 53, 54, 63, 70, 75, 80, 91, 94, 100, 103, 105, 111, 127, 973,
+    ];
+    if MAJOR_CAPITALS.contains(&pid) {
+        2
+    } else if factories >= 5 {
+        1
+    } else {
+        0
+    }
+}
+
+fn build_label_order(provinces: &[Province], geom: &[ProvGeom]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..provinces.len()).collect();
+    order.sort_by_key(|&pid| {
+        let p = &provinces[pid];
+        let fac = p.civ_factories + p.mil_factories;
+        std::cmp::Reverse((geom[pid].city_tier, fac))
+    });
+    order
 }
 
 fn build_prov_geom(provinces: &[Province], atlas: &MapAtlas, font: Option<&Font>) -> Vec<ProvGeom> {
     let mut out = Vec::with_capacity(provinces.len());
-    for p in provinces {
+    for (pid, p) in provinces.iter().enumerate() {
         let (px, py) = lonlat_to_pixel(p.lon, p.lat);
         let lbl = short_city_label(p.name);
         let city_w10 = measure_text(lbl, font, 20, 1.0).width * 0.5;
+        let city_tier = province_city_tier(pid, p.civ_factories + p.mil_factories);
         out.push(ProvGeom {
             px,
             py,
@@ -266,6 +309,7 @@ fn build_prov_geom(provinces: &[Province], atlas: &MapAtlas, font: Option<&Font>
             h_ship_dock: atlas.sample_height(px + 4.1, py + 2.8),
             h_ship_plain: atlas.sample_height(px + 2.6, py + 2.2),
             city_w10,
+            city_tier,
         });
     }
     out
@@ -746,7 +790,9 @@ struct GameState {
     army_subtab: u8, // 0 = Дивизии/Шаблоны, 1 = Оккупация и гарнизоны
     designer_brush: DesignerBrush,
     rebase_wing_idx: Option<usize>,
-    nav_air_mode: u8, // 0 = Обзор, 1 = Конструктор кораблей, 2 = Конструктор самолётов
+    rebase_fleet_idx: Option<usize>,
+    selected_fleet_idx: usize,
+    nav_air_mode: u8, // 0 = Флот (HoI4), 1 = Конструктор кораблей, 2 = Авиабазы, 3 = Конструктор самолётов
     selected_ship_tpl: usize,
     selected_air_tpl: usize,
     research_branch: TechBranch,
@@ -794,6 +840,7 @@ struct GameState {
     bld_batch: MeshBatch3D,
     smoke_buf: Vec<(f32, f32, f32, f32, u8)>,
     placed_labels: Vec<(f32, f32, f32, f32)>,
+    label_order: Vec<usize>,
     // Пространственная сетка для быстрого поиска пересечений подписей городов.
     // Индексы в ячейках ссылаются на placed_labels.
     label_grid: Vec<Vec<usize>>,
@@ -4415,8 +4462,21 @@ fn draw_shield_mini_icon(cx: f32, cy: f32, sz: f32, col: Color) {
 }
 
 fn short_city_label(name: &str) -> &str {
-    let a = name.split(" и ").next().unwrap_or(name);
-    a.split(" (").next().unwrap_or(a)
+    let picked = if let Some((left, right)) = name.split_once(" и ") {
+        let is_region_prefix = left.starts_with("Северн")
+            || left.starts_with("Южн")
+            || left.starts_with("Западн")
+            || left.starts_with("Восточн")
+            || left.starts_with("Центральн")
+            || left.starts_with("Нижн")
+            || left.starts_with("Верхн")
+            || left.starts_with("Внутренн")
+            || left.starts_with("Дальн");
+        if is_region_prefix { right } else { left }
+    } else {
+        name
+    };
+    picked.split(" (").next().unwrap_or(picked)
 }
 
 fn draw_other_countries_silhouette(x: f32, y: f32, w: f32, h: f32) {
@@ -4628,6 +4688,7 @@ impl GameState {
         let num_p = sim.provinces.len();
         let prov_stacks = vec![None; num_p];
         let prov_geom = build_prov_geom(&sim.provinces, &atlas, font.as_ref());
+        let label_order = build_label_order(&sim.provinces, &prov_geom);
         let shared_borders = build_shared_borders(&prov_grid);
         let border_flags_buf = vec![false; num_p];
         let shown_enemy_buf = vec![false; num_p];
@@ -4668,6 +4729,8 @@ impl GameState {
             army_subtab: 0,
             designer_brush: DesignerBrush::Bat(BattalionKind::Infantry),
             rebase_wing_idx: None,
+            rebase_fleet_idx: None,
+            selected_fleet_idx: 0,
             nav_air_mode: 0,
             selected_ship_tpl: 0,
             selected_air_tpl: 0,
@@ -4713,6 +4776,7 @@ impl GameState {
             bld_batch: MeshBatch3D::new(),
             smoke_buf: Vec::with_capacity(128),
             placed_labels: Vec::with_capacity(64),
+            label_order,
             label_grid: Vec::new(),
             label_grid_w: 0,
             label_grid_h: 0,
@@ -4824,6 +4888,8 @@ impl GameState {
         self.build_brush = None;
         self.editing_tpl = false;
         self.rebase_wing_idx = None;
+        self.rebase_fleet_idx = None;
+        self.selected_fleet_idx = 0;
         self.diplomacy_target = None;
         self.research_subtab = 0;
         self.research_scroll = Vec2::ZERO;
@@ -4868,6 +4934,8 @@ impl GameState {
                 self.build_brush = None;
                 self.editing_tpl = false;
                 self.rebase_wing_idx = None;
+                self.rebase_fleet_idx = None;
+                self.selected_fleet_idx = 0;
                 self.diplomacy_target = None;
                 self.selected_focus = None;
                 self.focus_scroll = Vec2::ZERO;
@@ -4947,8 +5015,8 @@ impl GameState {
             }
         }
         if self.started && self.active_tab == 4 {
-            let max_w = if self.nav_air_mode > 0 { 544.0 * s } else { 448.0 * s };
-            if p.x <= max_w && p.y >= 66.0 * s && p.y <= 474.0 * s {
+            let max_w = if self.nav_air_mode == 1 || self.nav_air_mode == 3 { 544.0 * s } else { 474.0 * s };
+            if p.x <= max_w && p.y >= 64.0 * s && p.y <= 458.0 * s {
                 return true;
             }
         }
@@ -5241,6 +5309,7 @@ impl GameState {
                         self.active_tab = 0;
                         self.build_brush = None;
                         self.rebase_wing_idx = None;
+                        self.rebase_fleet_idx = None;
                         self.editing_tpl = false;
                     } else {
                         self.refresh_save_slots();
@@ -6001,8 +6070,15 @@ impl GameState {
                             continue;
                         }
                         let x2_short = x1 + shortest_dx(x1, x2);
+                        let is_sea_leg = self.sim.is_sea_crossing(prev_p, next_p);
                         let hostile = self.sim.is_at_war(d.owner, self.sim.provinces[next_p].owner);
-                        let col = if hostile {
+                        let col = if is_sea_leg {
+                            if hostile {
+                                Color::from_rgba(248, 128, 62, 240)
+                            } else {
+                                Color::from_rgba(68, 224, 248, 238)
+                            }
+                        } else if hostile {
                             if hop_i == 0 { RED } else { Color::from_rgba(235, 92, 82, 185) }
                         } else if hop_i == 0 {
                             Color::from_rgba(110, 240, 138, 235)
@@ -6020,7 +6096,21 @@ impl GameState {
                             if (s1.x < -80.0 && s2.x < -80.0) || (s1.x > sw + 80.0 && s2.x > sw + 80.0) {
                                 continue;
                             }
-                            draw_line(s1.x, s1.y, s2.x, s2.y, if hop_i == 0 { 2.6 * s } else { 2.0 * s }, col);
+                            if is_sea_leg {
+                                let segs = 10;
+                                for si in 0..segs {
+                                    if si % 2 == 1 { continue; }
+                                    let t0 = si as f32 / segs as f32;
+                                    let t1 = (si + 1) as f32 / segs as f32;
+                                    draw_line(s1.lerp(s2, t0).x, s1.lerp(s2, t0).y, s1.lerp(s2, t1).x, s1.lerp(s2, t1).y, 2.4 * s, col);
+                                }
+                                let mid = s1.lerp(s2, 0.5);
+                                draw_circle(mid.x, mid.y, 7.2 * s, Color::from_rgba(12, 28, 42, 232));
+                                draw_circle_lines(mid.x, mid.y, 7.2 * s, 1.1 * s, col);
+                                draw_anchor_mini_icon(mid.x, mid.y, 10.5 * s, col);
+                            } else {
+                                draw_line(s1.x, s1.y, s2.x, s2.y, if hop_i == 0 { 2.6 * s } else { 2.0 * s }, col);
+                            }
                             if is_last {
                                 let dir = (s2 - s1).normalize_or_zero();
                                 let perp = vec2(-dir.y, dir.x);
@@ -6147,6 +6237,7 @@ impl GameState {
                         continue;
                     }
                     let ac = d.army_id.and_then(|aid| self.sim.army_color_by_id(aid));
+                    let at_sea = self.sim.is_sea_crossing(d.province, target);
                     draw_div_counter(
                         pos,
                         d.owner,
@@ -6158,6 +6249,12 @@ impl GameState {
                         true,
                         ac,
                     );
+                    if at_sea {
+                        let ccol = Color::from_rgba(68, 224, 248, 255);
+                        draw_circle(pos.x + 17.5 * s, pos.y - 6.5 * s, 6.2 * s, Color::from_rgba(12, 32, 48, 245));
+                        draw_circle_lines(pos.x + 17.5 * s, pos.y - 6.5 * s, 6.2 * s, 1.1 * s, ccol);
+                        draw_anchor_mini_icon(pos.x + 17.5 * s, pos.y - 6.5 * s, 9.0 * s, ccol);
+                    }
                 }
             }
         }
@@ -6392,9 +6489,86 @@ impl GameState {
             }
         }
 
-        // Значки флотов в портах и авиазвеньев на аэродромах (когда открыта вкладка ФЛОТ/АВИА)
+        // Значки флотов в портах, интерактивные морские зоны и авиазвенья на аэродромах (вкладка ФЛОТ/АВИА)
         if self.started && self.active_tab == 4 {
             let bs = s * (self.zoom / 2.5).clamp(0.7, 1.1);
+            // Интерактивные бейджи 12 морских регионов HoI4 (видны в режиме ФЛОТ)
+            if self.nav_air_mode == 0 {
+                let sel_zone = self
+                    .sim
+                    .fleets
+                    .iter()
+                    .filter(|f| f.owner == self.player)
+                    .nth(self.selected_fleet_idx)
+                    .map(|f| f.sea_zone);
+                for z in 0..(SEA_ZONE_COUNT as u8) {
+                    let (zlon, zlat) = sea_zone_anchor(z);
+                    let (zx, zy) = lonlat_to_pixel(zlon, zlat);
+                    if (zy - self.cam_y).abs() > vis_h_ov + 30.0 {
+                        continue;
+                    }
+                    let (my_p, en_p) = self.sim.sea_zone_supremacy_pair(self.player, z);
+                    let pct = self.sim.sea_zone_supremacy_pct(self.player, z);
+                    let is_sel = sel_zone == Some(z);
+                    let has_mine = my_p > 0.1;
+                    let border_col = if is_sel {
+                        GOLD
+                    } else if en_p > 0.1 && pct < 50 {
+                        Color::from_rgba(242, 92, 82, 240)
+                    } else if has_mine {
+                        Color::from_rgba(78, 224, 152, 238)
+                    } else {
+                        Color::from_rgba(88, 168, 208, 210)
+                    };
+                    let bw = 76.0 * s;
+                    let bh = 28.0 * s;
+                    for wrap in wraps.clone() {
+                        let wx = zx + wrap as f32 * MAP_W as f32;
+                        if (wx - self.cam_x).abs() > vis_w + 40.0 {
+                            continue;
+                        }
+                        let Some(pos) = Self::project_3d(&vp, wx, 0.25, zy) else { continue; };
+                        if pos.x < -20.0 || pos.x > sw + 20.0 || pos.y < 64.0 * s || pos.y > sh - 16.0 * s {
+                            continue;
+                        }
+                        let rx = pos.x - bw * 0.5;
+                        let ry = pos.y - bh * 0.5;
+                        draw_rectangle(rx, ry, bw, bh, Color::from_rgba(12, 24, 38, if is_sel { 244 } else { 218 }));
+                        draw_rectangle_lines(rx, ry, bw, bh, if is_sel { 1.8 * s } else { 1.1 * s }, border_col);
+                        draw_txt_centered(sea_zone_short(z), pos.x, ry + 11.2 * s, 8.8 * s, if is_sel { GOLD } else { Color::from_rgba(190, 232, 250, 255) }, font);
+                        let sub = if my_p + en_p < 0.1 {
+                            "нет флота".to_string()
+                        } else {
+                            format!("{}% госп.", pct)
+                        };
+                        draw_txt_centered(&sub, pos.x, ry + 22.8 * s, 8.6 * s, border_col, font);
+                    }
+                }
+                // При перебазировании флота подсвечиваем дружественные прибрежные порты
+                if self.rebase_fleet_idx.is_some() {
+                    let pulse = 0.6 + 0.4 * (self.anim_time * 5.0).sin();
+                    for (pid, p) in self.sim.provinces.iter().enumerate() {
+                        if !p.coastal || !self.sim.is_friendly_territory(self.player, pid) {
+                            continue;
+                        }
+                        let pg = self.prov_geom[pid];
+                        if (pg.py - self.cam_y).abs() > vis_h_ov {
+                            continue;
+                        }
+                        for wrap in wraps.clone() {
+                            let wx = pg.px + wrap as f32 * MAP_W as f32;
+                            if (wx - self.cam_x).abs() > vis_w {
+                                continue;
+                            }
+                            let Some(pos) = Self::project_3d(&vp, wx, pg.h_center + 0.25, pg.py) else { continue; };
+                            if pos.x < -16.0 || pos.x > sw + 16.0 || pos.y < 64.0 * s || pos.y > sh - 16.0 * s {
+                                continue;
+                            }
+                            draw_circle_lines(pos.x, pos.y, (8.0 + 3.0 * pulse) * s, 1.8 * s, Color::from_rgba(68, 224, 248, 235));
+                        }
+                    }
+                }
+            }
             for f in &self.sim.fleets {
                 if f.owner != self.player {
                     continue;
@@ -6413,13 +6587,14 @@ impl GameState {
                     if pos.x < -40.0 || pos.x > sw + 40.0 {
                         continue;
                     }
-                    let bw = 54.0 * bs;
+                    let bw = 58.0 * bs;
                     let bh = 20.0 * bs;
                     draw_rectangle(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, Color::from_rgba(14, 34, 48, 240));
                     draw_rectangle_lines(pos.x - bw * 0.5, pos.y - bh * 0.5, bw, bh, 1.3 * bs, Color::from_rgba(46, 214, 198, 255));
+                    draw_anchor_mini_icon(pos.x - bw * 0.36, pos.y, 10.5 * bs, Color::from_rgba(120, 245, 235, 255));
                     draw_txt(
-                        &format!("ФЛОТ {}", f.total_ships()),
-                        pos.x - bw * 0.42,
+                        &format!("{}", f.total_ships()),
+                        pos.x - bw * 0.10,
                         pos.y + 4.0 * bs,
                         10.5 * bs,
                         Color::from_rgba(120, 245, 235, 255),
@@ -6443,17 +6618,14 @@ impl GameState {
             }
         }
 
-        // Подписи крупных городов (кэш ширин + кэш высот — 0 вызовов measure_text и sample_height за кадр!)
-        if rel_z >= 1.85 && self.active_tab != 1 && self.screen != AppScreen::MainMenu {
-            let min_fac = if rel_z >= 3.50 { 3 } else { 5 };
-            let draw_shadow = rel_z >= 2.80;
-            let fsz = (8.8 + (rel_z - 1.85) * 0.65).clamp(8.8, 12.2) * s;
+        // Подписи столиц и крупных городов (приоритет по city_tier + factories, кэш ширин и высот!)
+        if rel_z >= 1.45 && self.active_tab != 1 && self.screen != AppScreen::MainMenu {
+            let min_fac = if rel_z >= 3.40 { 2 } else if rel_z >= 2.20 { 4 } else { 999 };
+            let draw_shadow = rel_z >= 2.40;
+            let fsz = (8.8 + (rel_z - 1.45) * 0.60).clamp(8.8, 12.2) * s;
             let w_scale = fsz * 0.10;
             self.placed_labels.clear();
 
-            // Сетка 64×64 экранных пикселя заменяет полный перебор всех
-            // ранее размещённых подписей. Буферы ячеек переиспользуются
-            // между кадрами, поэтому при обычном зуме не создаём аллокации.
             const LABEL_CELL: f32 = 64.0;
             let grid_w = ((sw / LABEL_CELL).ceil() as usize).max(1);
             let grid_h = ((sh / LABEL_CELL).ceil() as usize).max(1);
@@ -6468,12 +6640,13 @@ impl GameState {
             self.label_grid_w = grid_w;
             self.label_grid_h = grid_h;
 
-            for (pid, p) in self.sim.provinces.iter().enumerate() {
+            for &pid in &self.label_order {
+                let p = &self.sim.provinces[pid];
+                let pg = self.prov_geom[pid];
                 let fac = p.civ_factories + p.mil_factories;
-                if fac < min_fac {
+                if pg.city_tier < 2 && fac < min_fac && !(rel_z >= 2.20 && pg.city_tier == 1) {
                     continue;
                 }
-                let pg = self.prov_geom[pid];
                 if (pg.py - self.cam_y).abs() > vis_h_ov {
                     continue;
                 }
@@ -6502,8 +6675,6 @@ impl GameState {
                     let cell_y1 = (((ly + lh) / LABEL_CELL).floor() as isize)
                         .clamp(0, self.label_grid_h as isize - 1) as usize;
 
-                    // Любое пересечение прямоугольников обязательно попадёт
-                    // хотя бы в одну общую ячейку сетки.
                     let mut overlaps = false;
                     'label_cells: for cy in cell_y0..=cell_y1 {
                         for cx in cell_x0..=cell_x1 {
@@ -6528,11 +6699,30 @@ impl GameState {
                             self.label_grid[cell_idx].push(placed_idx);
                         }
                     }
-                    draw_circle(pos.x, pos.y + y_off + 2.0 * s, if fac >= 6 { 2.8 * s } else { 2.1 * s }, Color::from_rgba(238, 224, 178, 235));
-                    if draw_shadow {
-                        draw_txt(lbl, lx + 4.5 * s, ly + lh - 2.2 * s, fsz, Color::from_rgba(16, 18, 16, 220), font);
+                    let is_cap = pg.city_tier == 2;
+                    draw_circle(
+                        pos.x,
+                        pos.y + y_off + 2.0 * s,
+                        if is_cap { 3.0 * s } else if fac >= 6 { 2.6 * s } else { 2.0 * s },
+                        if is_cap { Color::from_rgba(248, 212, 102, 245) } else { Color::from_rgba(232, 224, 186, 232) },
+                    );
+                    if draw_shadow || is_cap {
+                        draw_txt(lbl, lx + 4.5 * s, ly + lh - 2.2 * s, fsz, Color::from_rgba(14, 16, 14, 228), font);
                     }
-                    draw_txt(lbl, lx + 3.5 * s, ly + lh - 3.2 * s, fsz, if fac >= 6 { Color::from_rgba(252, 240, 198, 248) } else { Color::from_rgba(232, 230, 220, 232) }, font);
+                    draw_txt(
+                        lbl,
+                        lx + 3.5 * s,
+                        ly + lh - 3.2 * s,
+                        fsz,
+                        if is_cap {
+                            Color::from_rgba(255, 244, 202, 252)
+                        } else if fac >= 6 {
+                            Color::from_rgba(246, 236, 196, 246)
+                        } else {
+                            Color::from_rgba(228, 226, 214, 230)
+                        },
+                        font,
+                    );
                 }
             }
         }
@@ -7466,6 +7656,8 @@ impl GameState {
                 self.frontline_mode = false;
                 self.editing_tpl = false;
                 self.rebase_wing_idx = None;
+                self.rebase_fleet_idx = None;
+                self.selected_fleet_idx = 0;
                 self.diplomacy_target = None;
                 self.refresh_save_slots();
             }
@@ -7781,6 +7973,7 @@ impl GameState {
                 self.active_tab = if self.active_tab == 4 { 0 } else { 4 };
                 self.build_brush = None;
                 self.rebase_wing_idx = None;
+                self.rebase_fleet_idx = None;
                 ui_hit = true;
             }
             let res_lbl = if self.sim.tech_alert_count > 0 {
@@ -9588,46 +9781,47 @@ impl GameState {
                 }
                 }
             }
-            // ===== ВКЛАДКА 4: ФЛОТ, АВИАЦИЯ И КОНСТРУКТОРЫ HoI4 =====
+            // ===== ВКЛАДКА 4: ФЛОТ (HoI4), ВЕРФЬ, АВИАБАЗЫ И САМОЛЁТЫ =====
             else if self.active_tab == 4 && self.sim.peace_conf.is_none() {
                 let dx = 10.0 * s;
-                let dy = 84.0 * s;
-                let dw = if self.nav_air_mode > 0 { 530.0 * s } else { 434.0 * s };
-                let dh = 406.0 * s;
-                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(18, 22, 28, 246));
+                let dy = 66.0 * s;
+                let dw = if self.nav_air_mode == 1 || self.nav_air_mode == 3 { 530.0 * s } else { 464.0 * s };
+                let dh = 388.0 * s;
+                draw_rectangle(dx, dy, dw, dh, Color::from_rgba(16, 20, 26, 248));
                 draw_rectangle_lines(dx, dy, dw, dh, 1.5 * s, GOLD);
 
                 let nav_sup = self.sim.country_naval_supremacy(self.player);
-                let axp = self.sim.countries[self.player].army_xp;
                 let my_conv = self.sim.countries[self.player].convoys;
+                let busy_conv = self.sim.convoys_in_use(self.player);
+                let free_conv = my_conv.saturating_sub(busy_conv);
                 let conv_on = self.sim.countries[self.player].convoy_prod_on;
-                draw_txt("ФЛОТ И АВИАЦИЯ", dx + 10.0 * s, dy + 19.0 * s, 13.5 * s, GOLD, font);
+                draw_txt("ВМФ И ВВС", dx + 10.0 * s, dy + 18.0 * s, 12.8 * s, GOLD, font);
                 draw_txt(
-                    &format!("Мощь:{:.0} | Верфи:{} | Конв:{}", nav_sup, docks_f, my_conv),
-                    dx + 148.0 * s,
-                    dy + 19.0 * s,
-                    10.6 * s,
+                    &format!("Мощь:{:.0} | Верфи:{} | Конв:{}/{}", nav_sup, docks_f, free_conv, my_conv),
+                    dx + 96.0 * s,
+                    dy + 18.0 * s,
+                    10.2 * s,
                     Color::from_rgba(90, 225, 215, 255),
                     font,
                 );
                 let conv_lbl = if conv_on { "КОНВ: ВКЛ" } else { "КОНВ: ВЫКЛ" };
-                if ui_button(dx + dw - 118.0 * s, dy + 4.0 * s, 80.0 * s, 20.0 * s, conv_lbl, conv_on, s, tap, font) {
+                if ui_button(dx + dw - 118.0 * s, dy + 4.0 * s, 80.0 * s, 19.0 * s, conv_lbl, conv_on, s, tap, font) {
                     self.sim.toggle_convoy_prod(self.player);
                     ui_hit = true;
                 }
-                let _ = axp;
-                if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 28.0 * s, 22.0 * s, " X", false, s, tap, font) {
+                if ui_button(dx + dw - 34.0 * s, dy + 4.0 * s, 28.0 * s, 19.0 * s, " X", false, s, tap, font) {
                     self.active_tab = 0;
                     self.rebase_wing_idx = None;
+                    self.rebase_fleet_idx = None;
                     ui_hit = true;
                 }
 
-                // 3 компактные иконочные подвкладки (как в Науке): ОБЗОР | ВЕРФЬ | АВИА
-                let sub_w = (dw - 24.0 * s) / 3.0;
-                for (mi, mlbl) in [(0u8, "ОБЗОР"), (1u8, "ВЕРФЬ"), (2u8, "АВИА")] {
+                // 4 подвкладки HoI4: ФЛОТ | ВЕРФЬ | АВИАБАЗЫ | САМОЛЁТЫ
+                let sub_w = (dw - 28.0 * s) / 4.0;
+                for (mi, mlbl, ic_id) in [(0u8, "ФЛОТ", 1u8), (1u8, "ВЕРФЬ", 1u8), (2u8, "АВИАБАЗЫ", 2u8), (3u8, "САМОЛЁТЫ", 2u8)] {
                     let tx = dx + 8.0 * s + mi as f32 * (sub_w + 4.0 * s);
-                    let ty_m = dy + 27.0 * s;
-                    let th_m = 26.0 * s;
+                    let ty_m = dy + 26.0 * s;
+                    let th_m = 24.0 * s;
                     let is_act = self.nav_air_mode == mi;
                     draw_rectangle(
                         tx,
@@ -9648,62 +9842,19 @@ impl GameState {
                         if is_act { GOLD } else { Color::from_rgba(74, 86, 98, 220) },
                     );
                     let ic_col = if is_act { GOLD } else { Color::from_rgba(200, 214, 228, 245) };
-                    draw_designer_mode_icon(mi, tx + sub_w * 0.5 - 24.0 * s, ty_m + th_m * 0.5, 19.0 * s, ic_col);
-                    draw_txt(mlbl, tx + sub_w * 0.5 - 8.0 * s, ty_m + 17.5 * s, 11.4 * s, if is_act { GOLD } else { LIGHTGRAY }, font);
+                    draw_designer_mode_icon(ic_id, tx + 13.0 * s, ty_m + th_m * 0.5, 14.0 * s, ic_col);
+                    draw_txt(mlbl, tx + 24.0 * s, ty_m + 16.0 * s, 9.8 * s, if is_act { GOLD } else { LIGHTGRAY }, font);
                     if tap.map(|p| p.x >= tx && p.x <= tx + sub_w && p.y >= ty_m && p.y <= ty_m + th_m).unwrap_or(false) {
                         self.nav_air_mode = mi;
-                        if mi != 0 {
-                            self.rebase_wing_idx = None;
-                        }
+                        self.rebase_wing_idx = None;
+                        self.rebase_fleet_idx = None;
                         ui_hit = true;
                     }
                 }
 
                 if self.nav_air_mode == 0 {
-                    // ----- РЕЖИМ 0: ОБЗОР ФЛОТА И АВИАЦИИ -----
-                    draw_rectangle(dx + 8.0 * s, dy + 64.0 * s, dw - 16.0 * s, 36.0 * s, Color::from_rgba(22, 32, 42, 240));
-                    draw_rectangle_lines(dx + 8.0 * s, dy + 64.0 * s, dw - 16.0 * s, 36.0 * s, 1.0 * s, Color::from_rgba(72, 138, 162, 225));
-                    draw_txt("Постройка кораблей и конвоев — в «ЗАВОДЫ»", dx + 16.0 * s, dy + 86.0 * s, 10.6 * s, Color::from_rgba(170, 224, 238, 245), font);
-                    if ui_button(dx + dw - 118.0 * s, dy + 70.0 * s, 102.0 * s, 24.0 * s, "В ЗАВОДЫ →", false, s, tap, font) {
-                        self.active_tab = 2;
-                        self.rebase_wing_idx = None;
-                        ui_hit = true;
-                    }
-
-                    let first_ship_info = self.sim.countries[self.player]
-                        .naval_queue
-                        .first()
-                        .map(|sh_ord| {
-                            let nm = self.sim.countries[self.player]
-                                .ship_templates
-                                .get(sh_ord.template_idx)
-                                .map(|t| t.name.clone())
-                                .unwrap_or_else(|| sh_ord.kind.label().to_string());
-                            (nm, sh_ord.count, sh_ord.progress, sh_ord.cost)
-                        });
-                    if let Some((sh_lbl, sh_cnt, sh_prog, sh_cost)) = first_ship_info {
-                        let pct = (sh_prog / sh_cost * 100.0).clamp(0.0, 100.0);
-                        draw_txt(
-                            &format!("Строится: {} x{} ({:.0}%)", short_name(&sh_lbl, 22), sh_cnt, pct),
-                            dx + 10.0 * s,
-                            dy + 115.0 * s,
-                            11.5 * s,
-                            WHITE,
-                            font,
-                        );
-                        draw_rectangle(dx + 10.0 * s, dy + 120.0 * s, 376.0 * s, 9.0 * s, Color::from_rgba(38, 44, 54, 255));
-                        draw_rectangle(dx + 10.0 * s, dy + 120.0 * s, 376.0 * s * (pct / 100.0), 9.0 * s, Color::from_rgba(46, 214, 198, 255));
-                        if ui_button(dx + 392.0 * s, dy + 105.0 * s, 28.0 * s, 24.0 * s, "X", false, s, tap, font) {
-                            self.sim.cancel_ship(self.player, 0);
-                            ui_hit = true;
-                        }
-                    } else {
-                        draw_txt("Верфи свободны — заложите корабль или создайте проект во вкладке выше.", dx + 10.0 * s, dy + 117.0 * s, 11.0 * s, GRAY, font);
-                    }
-
-                    draw_line(dx + 8.0 * s, dy + 135.0 * s, dx + dw - 8.0 * s, dy + 135.0 * s, 1.0 * s, DARKGRAY);
-                    draw_txt("ЭСКАДРЫ ВМФ", dx + 10.0 * s, dy + 149.0 * s, 11.8 * s, GOLD, font);
-                    let player_fleets: Vec<(usize, String, u32, u32, u32, bool)> = self
+                    // ----- РЕЖИМ 0: КОМАНДОВАНИЕ ВМФ HoI4 -----
+                    let fl_snap: Vec<(usize, String, String, u8, NavalMission, u32, u32, u32, f32, u32)> = self
                         .sim
                         .fleets
                         .iter()
@@ -9712,50 +9863,178 @@ impl GameState {
                         .map(|(i, f)| {
                             (
                                 i,
-                                short_name(self.sim.provinces[f.port_province].name, 16),
+                                f.name.clone(),
+                                short_name(self.sim.provinces[f.port_province].name, 12).to_string(),
+                                f.sea_zone,
+                                f.mission,
                                 f.destroyers,
                                 f.cruisers,
                                 f.battleships,
-                                f.patrol_active,
+                                f.damage,
+                                f.screening_pct(),
                             )
                         })
                         .collect();
-                    if player_fleets.is_empty() {
-                        draw_txt("Нет боевых кораблей. Постройте верфь у моря и заложите флот.", dx + 10.0 * s, dy + 168.0 * s, 11.2 * s, GRAY, font);
+                    if self.selected_fleet_idx >= fl_snap.len() {
+                        self.selected_fleet_idx = 0;
+                    }
+
+                    draw_txt("ЭСКАДРЫ И БАЗИРОВАНИЕ", dx + 10.0 * s, dy + 67.0 * s, 10.6 * s, GOLD, font);
+                    if ui_button(dx + dw - 108.0 * s, dy + 54.0 * s, 100.0 * s, 19.0 * s, "В ЗАВОДЫ →", false, s, tap, font) {
+                        self.active_tab = 2;
+                        self.rebase_fleet_idx = None;
+                        ui_hit = true;
+                    }
+
+                    if fl_snap.is_empty() {
+                        draw_rectangle(dx + 8.0 * s, dy + 75.0 * s, dw - 16.0 * s, 100.0 * s, Color::from_rgba(22, 28, 38, 240));
+                        draw_txt("Нет боевых эскадр. Постройте верфь у моря и заложите корабли.", dx + 16.0 * s, dy + 116.0 * s, 10.8 * s, GRAY, font);
                     } else {
-                        let mut toggle_f = None;
-                        for (row_i, (fi, port_n, dd, ca, bb, active)) in player_fleets.iter().take(2).enumerate() {
-                            let ry = dy + 155.0 * s + row_i as f32 * 32.0 * s;
-                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 28.0 * s, Color::from_rgba(26, 32, 42, 235));
+                        let mut act_rebase: Option<usize> = None;
+                        let mut act_split: Option<usize> = None;
+                        let mut act_merge: Option<usize> = None;
+                        let mut row_y = dy + 76.0 * s;
+                        for (fi, fname, port_n, _zone, mission, dd, ca, bb, dmg, scr) in fl_snap.iter().take(4) {
+                            let is_sel = self.selected_fleet_idx == *fi;
+                            let is_reb = self.rebase_fleet_idx == Some(*fi);
+                            let rh = 33.0 * s;
+                            draw_rectangle(
+                                dx + 8.0 * s,
+                                row_y,
+                                dw - 16.0 * s,
+                                rh,
+                                if is_sel { Color::from_rgba(32, 54, 72, 248) } else { Color::from_rgba(22, 30, 40, 238) },
+                            );
+                            draw_rectangle_lines(
+                                dx + 8.0 * s,
+                                row_y,
+                                dw - 16.0 * s,
+                                rh,
+                                if is_sel { 1.4 * s } else { 0.9 * s },
+                                if is_sel { GOLD } else { Color::from_rgba(68, 92, 114, 220) },
+                            );
+                            if tap
+                                .map(|p| p.x >= dx + 8.0 * s && p.x <= dx + dw - 156.0 * s && p.y >= row_y && p.y <= row_y + rh)
+                                .unwrap_or(false)
+                            {
+                                self.selected_fleet_idx = *fi;
+                                ui_hit = true;
+                            }
                             draw_txt(
-                                &format!("Порт {}: {} ЭСМ, {} КР, {} ЛК", port_n, dd, ca, bb),
-                                dx + 14.0 * s,
-                                ry + 18.0 * s,
-                                11.3 * s,
-                                WHITE,
+                                &format!("{} · {} ({})", short_name(fname, 17), port_n, mission.label()),
+                                dx + 13.0 * s,
+                                row_y + 13.0 * s,
+                                9.8 * s,
+                                if is_sel { GOLD } else { WHITE },
                                 font,
                             );
-                            if ui_button(
-                                dx + 314.0 * s,
-                                ry + 2.0 * s,
-                                104.0 * s,
-                                24.0 * s,
-                                if *active { "ПАТРУЛЬ" } else { "В ПОРТУ" },
-                                *active,
-                                s,
-                                tap,
+                            let hp_pct = (100.0 - dmg).clamp(5.0, 100.0);
+                            draw_txt(
+                                &format!("{}Э {}К {}Л · Охр:{}% · Цел:{:.0}%", dd, ca, bb, scr, hp_pct),
+                                dx + 13.0 * s,
+                                row_y + 26.5 * s,
+                                8.8 * s,
+                                if *scr < 75 { Color::from_rgba(248, 176, 86, 255) } else { Color::from_rgba(128, 226, 232, 245) },
                                 font,
-                            ) {
-                                toggle_f = Some(*fi);
+                            );
+                            if ui_button(dx + dw - 152.0 * s, row_y + 6.0 * s, 46.0 * s, 21.0 * s, "БАЗА", is_reb, s, tap, font) {
+                                act_rebase = Some(*fi);
+                                ui_hit = true;
+                            }
+                            if ui_button(dx + dw - 103.0 * s, row_y + 6.0 * s, 46.0 * s, 21.0 * s, "РАЗД.", false, s, tap, font) {
+                                act_split = Some(*fi);
+                                ui_hit = true;
+                            }
+                            if ui_button(dx + dw - 54.0 * s, row_y + 6.0 * s, 44.0 * s, 21.0 * s, "СЛИТЬ", false, s, tap, font) {
+                                act_merge = Some(*fi);
+                                ui_hit = true;
+                            }
+                            row_y += rh + 3.0 * s;
+                        }
+                        if let Some(fi) = act_rebase {
+                            self.selected_fleet_idx = fi;
+                            self.rebase_fleet_idx = if self.rebase_fleet_idx == Some(fi) { None } else { Some(fi) };
+                        }
+                        if let Some(fi) = act_split {
+                            self.sim.split_fleet(self.player, fi);
+                        }
+                        if let Some(fi) = act_merge {
+                            self.sim.merge_fleets_in_port(self.player, fi);
+                            self.selected_fleet_idx = 0;
+                        }
+
+                        // Панель оперативного моря и миссии выбранной эскадры
+                        let sel = &fl_snap[self.selected_fleet_idx];
+                        let sel_z = sel.3;
+                        let sel_m = sel.4;
+                        let (my_z, en_z) = self.sim.sea_zone_supremacy_pair(self.player, sel_z);
+                        let z_pct = self.sim.sea_zone_supremacy_pct(self.player, sel_z);
+
+                        let oy = dy + 220.0 * s;
+                        draw_rectangle(dx + 8.0 * s, oy, dw - 16.0 * s, 90.0 * s, Color::from_rgba(18, 28, 40, 245));
+                        draw_rectangle_lines(dx + 8.0 * s, oy, dw - 16.0 * s, 90.0 * s, 1.1 * s, Color::from_rgba(78, 174, 214, 225));
+                        if self.rebase_fleet_idx.is_some() {
+                            draw_txt("РЕЖИМ ПЕРЕБАЗИРОВАНИЯ: кликните по своему порту на карте!", dx + 14.0 * s, oy + 14.0 * s, 9.6 * s, Color::from_rgba(98, 232, 248, 255), font);
+                        } else {
+                            draw_txt(&format!("ОПЕРАТИВНОЕ МОРЕ: {} (клик по морю на карте)", short_name(&sel.1, 18)), dx + 14.0 * s, oy + 14.0 * s, 9.4 * s, GOLD, font);
+                        }
+                        if ui_button(dx + 14.0 * s, oy + 20.0 * s, 28.0 * s, 22.0 * s, "◄", false, s, tap, font) {
+                            let nz = if sel_z == 0 { (SEA_ZONE_COUNT - 1) as u8 } else { sel_z - 1 };
+                            self.sim.set_fleet_sea_zone(self.player, self.selected_fleet_idx, nz);
+                            ui_hit = true;
+                        }
+                        draw_rectangle(dx + 46.0 * s, oy + 20.0 * s, dw - 104.0 * s, 22.0 * s, Color::from_rgba(24, 38, 54, 250));
+                        draw_rectangle_lines(dx + 46.0 * s, oy + 20.0 * s, dw - 104.0 * s, 22.0 * s, 1.0 * s, Color::from_rgba(96, 178, 214, 220));
+                        draw_txt_centered(
+                            &format!("{} · {}% ({:.0}/{:.0})", sea_zone_name(sel_z), z_pct, my_z, en_z),
+                            dx + dw * 0.5,
+                            oy + 35.0 * s,
+                            9.6 * s,
+                            if z_pct >= 50 { Color::from_rgba(116, 242, 162, 255) } else { Color::from_rgba(248, 176, 86, 255) },
+                            font,
+                        );
+                        if ui_button(dx + dw - 54.0 * s, oy + 20.0 * s, 28.0 * s, 22.0 * s, "►", false, s, tap, font) {
+                            let nz = (sel_z + 1) % SEA_ZONE_COUNT as u8;
+                            self.sim.set_fleet_sea_zone(self.player, self.selected_fleet_idx, nz);
+                            ui_hit = true;
+                        }
+
+                        // Полоса морского господства (порог десанта 50%)
+                        let bx = dx + 14.0 * s;
+                        let bw_bar = dw - 28.0 * s;
+                        draw_rectangle(bx, oy + 46.0 * s, bw_bar, 7.0 * s, Color::from_rgba(78, 26, 26, 245));
+                        draw_rectangle(bx, oy + 46.0 * s, bw_bar * (z_pct as f32 / 100.0), 7.0 * s, if z_pct >= 50 { Color::from_rgba(72, 218, 132, 255) } else { Color::from_rgba(242, 182, 68, 255) });
+                        draw_line(bx + bw_bar * 0.5, oy + 45.0 * s, bx + bw_bar * 0.5, oy + 54.0 * s, 1.4 * s, WHITE);
+
+                        // 5 кнопок миссий HoI4
+                        let m_w = (dw - 36.0 * s) / 5.0;
+                        let mut set_m = None;
+                        for (mi, mm) in NavalMission::all().iter().enumerate() {
+                            let mx = dx + 12.0 * s + mi as f32 * (m_w + 3.0 * s);
+                            if ui_button(mx, oy + 58.0 * s, m_w, 25.0 * s, mm.label(), sel_m == *mm, s, tap, font) {
+                                set_m = Some(*mm);
                                 ui_hit = true;
                             }
                         }
-                        if let Some(fi) = toggle_f {
-                            self.sim.toggle_fleet_patrol(self.player, fi);
+                        if let Some(mm) = set_m {
+                            self.sim.set_fleet_mission(self.player, self.selected_fleet_idx, mm);
                         }
                     }
 
-                    draw_line(dx + 8.0 * s, dy + 224.0 * s, dx + dw - 8.0 * s, dy + 224.0 * s, 1.0 * s, DARKGRAY);
+                    // Сводка последнего морского сражения / перехвата конвоев
+                    let by = dy + 316.0 * s;
+                    draw_rectangle(dx + 8.0 * s, by, dw - 16.0 * s, 64.0 * s, Color::from_rgba(22, 24, 30, 245));
+                    draw_rectangle_lines(dx + 8.0 * s, by, dw - 16.0 * s, 64.0 * s, 1.0 * s, Color::from_rgba(128, 114, 78, 220));
+                    draw_txt("ПОСЛЕДНЕЕ МОРСКОЕ СРАЖЕНИЕ / РЕЙД", dx + 14.0 * s, by + 15.0 * s, 9.6 * s, GOLD, font);
+                    if let Some(ref rep) = self.sim.last_naval_battle {
+                        draw_txt(&format!("{} · {} (побед. {})", rep.date, sea_zone_name(rep.sea_zone), rep.winner_tag), dx + 14.0 * s, by + 32.0 * s, 9.8 * s, Color::from_rgba(176, 228, 242, 255), font);
+                        draw_txt(&short_name(&rep.summary, 64), dx + 14.0 * s, by + 50.0 * s, 9.6 * s, WHITE, font);
+                    } else {
+                        draw_txt("Крупных столкновений на море пока не было.", dx + 14.0 * s, by + 33.0 * s, 9.8 * s, LIGHTGRAY, font);
+                        draw_txt("Правило HoI4: 3 ЭСМ/КР прикрывают 1 ЛК; десант требует >=50% моря.", dx + 14.0 * s, by + 50.0 * s, 9.0 * s, GRAY, font);
+                    }
+                } else if self.nav_air_mode == 2 {
+                    // ----- РЕЖИМ 2: АЭРОДРОМЫ И АВИАЗВЕНЬЯ -----
                     let planes_stock = self.sim.countries[self.player].planes;
                     let at_len = self.sim.countries[self.player].air_templates.len();
                     if self.selected_air_tpl >= at_len {
@@ -9768,19 +10047,18 @@ impl GameState {
                     draw_txt(
                         &format!("АЭРОДРОМЫ И АВИАЦИЯ  |  Склад: {:.0} сам.", planes_stock),
                         dx + 10.0 * s,
-                        dy + 239.0 * s,
-                        11.4 * s,
+                        dy + 72.0 * s,
+                        11.2 * s,
                         GOLD,
                         font,
                     );
-                    if ui_button(dx + dw - 104.0 * s, dy + 227.0 * s, 96.0 * s, 20.0 * s, "+ АЭРОДРОМ", false, s, tap, font) {
+                    if ui_button(dx + dw - 104.0 * s, dy + 58.0 * s, 96.0 * s, 21.0 * s, "+ АЭРОДРОМ", false, s, tap, font) {
                         self.active_tab = 1;
                         self.build_brush = Some(BuildKind::Airbase);
                         self.rebase_wing_idx = None;
                         ui_hit = true;
                     }
 
-                    // Список доступных аэропортов игрока (как в HoI4: клик выбирает базу для прикрепления)
                     let my_airbases: Vec<(usize, String, u8, u8)> = self
                         .sim
                         .provinces
@@ -9798,7 +10076,7 @@ impl GameState {
                         .or_else(|| my_airbases.first().map(|a| a.0));
 
                     if my_airbases.is_empty() {
-                        draw_txt("Нет аэродромов — нажмите «+ АЭРОДРОМ» и постройте в регионе.", dx + 10.0 * s, dy + 263.0 * s, 10.0 * s, ORANGE, font);
+                        draw_txt("Нет аэродромов — нажмите «+ АЭРОДРОМ» и постройте в регионе.", dx + 10.0 * s, dy + 100.0 * s, 10.0 * s, ORANGE, font);
                     } else {
                         let shown_ab = my_airbases.len().min(3);
                         let ab_w = (dw - 20.0 * s - (shown_ab.saturating_sub(1) as f32 * 4.0 * s)) / shown_ab as f32;
@@ -9806,7 +10084,7 @@ impl GameState {
                             let abx = dx + 10.0 * s + ai as f32 * (ab_w + 4.0 * s);
                             let sel_ab = air_target == Some(*pid);
                             let lbl_ab = format!("✈ {} {}/{}", aname, used, cap);
-                            if ui_button(abx, dy + 249.0 * s, ab_w, 22.0 * s, &lbl_ab, sel_ab, s, tap, font) {
+                            if ui_button(abx, dy + 86.0 * s, ab_w, 24.0 * s, &lbl_ab, sel_ab, s, tap, font) {
                                 self.selected_prov = Some(*pid);
                                 ui_hit = true;
                             }
@@ -9816,16 +10094,15 @@ impl GameState {
                     let air_tname = air_target
                         .map(|pid| short_name(self.sim.provinces[pid].name, 12))
                         .unwrap_or_else(|| "нет базы".to_string());
-                    // Переключатель проекта (самолёт / бомбардировщик / дирижабль) + кнопка прикрепления к аэропорту
-                    if ui_button(dx + 8.0 * s, dy + 275.0 * s, 26.0 * s, 25.0 * s, "◄", false, s, tap, font) {
+                    if ui_button(dx + 8.0 * s, dy + 118.0 * s, 26.0 * s, 26.0 * s, "◄", false, s, tap, font) {
                         self.selected_air_tpl = if self.selected_air_tpl == 0 { at_len.saturating_sub(1) } else { self.selected_air_tpl - 1 };
                         ui_hit = true;
                     }
                     if ui_button(
                         dx + 37.0 * s,
-                        dy + 275.0 * s,
+                        dy + 118.0 * s,
                         dw - 74.0 * s,
-                        25.0 * s,
+                        26.0 * s,
                         &format!("+ «{}» ({:.0}) → {}", at_name, at_cost, air_tname),
                         false,
                         s,
@@ -9839,13 +10116,13 @@ impl GameState {
                         }
                         ui_hit = true;
                     }
-                    if ui_button(dx + dw - 34.0 * s, dy + 275.0 * s, 26.0 * s, 25.0 * s, "►", false, s, tap, font) {
+                    if ui_button(dx + dw - 34.0 * s, dy + 118.0 * s, 26.0 * s, 26.0 * s, "►", false, s, tap, font) {
                         self.selected_air_tpl = (self.selected_air_tpl + 1) % at_len.max(1);
                         ui_hit = true;
                     }
 
                     if self.rebase_wing_idx.is_some() {
-                        draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 312.0 * s, 10.0 * s, Color::from_rgba(195, 155, 255, 255), font);
+                        draw_txt("Кликните на свой регион с аэродромом на карте для перебазирования!", dx + 10.0 * s, dy + 160.0 * s, 10.0 * s, Color::from_rgba(195, 155, 255, 255), font);
                     }
 
                     let player_wings: Vec<(usize, String, AirMission, String)> = self
@@ -9864,16 +10141,16 @@ impl GameState {
                         })
                         .collect();
                     if player_wings.is_empty() {
-                        draw_txt("Нет прикреплённых звеньев — выберите аэропорт выше.", dx + 10.0 * s, dy + 324.0 * s, 10.8 * s, GRAY, font);
+                        draw_txt("Нет прикреплённых звеньев — выберите аэропорт выше.", dx + 10.0 * s, dy + 184.0 * s, 10.8 * s, GRAY, font);
                     } else {
                         let mut cycle_w = None;
-                        for (row_i, (wi, base_n, mission, tn)) in player_wings.iter().take(3).enumerate() {
-                            let ry = dy + 310.0 * s + row_i as f32 * 30.0 * s;
-                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 27.0 * s, Color::from_rgba(26, 32, 42, 235));
-                            draw_txt(&format!("{} ({})", tn, base_n), dx + 14.0 * s, ry + 18.0 * s, 11.0 * s, WHITE, font);
+                        for (row_i, (wi, base_n, mission, tn)) in player_wings.iter().take(6).enumerate() {
+                            let ry = dy + 168.0 * s + row_i as f32 * 33.0 * s;
+                            draw_rectangle(dx + 8.0 * s, ry, dw - 16.0 * s, 29.0 * s, Color::from_rgba(26, 32, 42, 235));
+                            draw_txt(&format!("{} ({})", tn, base_n), dx + 14.0 * s, ry + 19.0 * s, 11.0 * s, WHITE, font);
                             if ui_button(
-                                dx + 228.0 * s,
-                                ry + 2.0 * s,
+                                dx + dw - 200.0 * s,
+                                ry + 3.0 * s,
                                 104.0 * s,
                                 23.0 * s,
                                 mission.label(),
@@ -9886,7 +10163,7 @@ impl GameState {
                                 ui_hit = true;
                             }
                             let is_reb = self.rebase_wing_idx == Some(*wi);
-                            if ui_button(dx + 336.0 * s, ry + 2.0 * s, 82.0 * s, 23.0 * s, "БАЗА", is_reb, s, tap, font) {
+                            if ui_button(dx + dw - 92.0 * s, ry + 3.0 * s, 78.0 * s, 23.0 * s, "БАЗА", is_reb, s, tap, font) {
                                 self.rebase_wing_idx = if is_reb { None } else { Some(*wi) };
                                 ui_hit = true;
                             }
@@ -9991,7 +10268,7 @@ impl GameState {
                         ui_hit = true;
                     }
                 } else {
-                    // ----- РЕЖИМ 2: КОНСТРУКТОР САМОЛЁТОВ HoI4 (BY BLOOD ALONE) -----
+                    // ----- РЕЖИМ 3: КОНСТРУКТОР САМОЛЁТОВ HoI4 (BY BLOOD ALONE) -----
                     let at_len = self.sim.countries[self.player].air_templates.len();
                     if self.selected_air_tpl >= at_len {
                         self.selected_air_tpl = 0;
@@ -11442,19 +11719,21 @@ impl GameState {
             let log_x = al_x + ibtn_w + gap_b;
 
             // ВМФ (якорь)
-            let nav_on = self.active_tab == 4 && self.nav_air_mode != 2;
+            let nav_on = self.active_tab == 4 && self.nav_air_mode <= 1;
             if ui_button(nx, btn_y, ibtn_w, btn_h, "⚓ ВМФ", nav_on, s, tap, font) {
                 self.active_tab = if nav_on { 0 } else { 4 };
-                self.nav_air_mode = 1;
+                self.nav_air_mode = 0;
                 self.rebase_wing_idx = None;
+                self.rebase_fleet_idx = None;
                 ui_hit = true;
             }
             // ВВС (самолёт)
-            let air_on = self.active_tab == 4 && self.nav_air_mode == 2;
+            let air_on = self.active_tab == 4 && self.nav_air_mode >= 2;
             if ui_button(ax, btn_y, ibtn_w, btn_h, "✈ ВВС", air_on, s, tap, font) {
                 self.active_tab = if air_on { 0 } else { 4 };
                 self.nav_air_mode = 2;
                 self.rebase_wing_idx = None;
+                self.rebase_fleet_idx = None;
                 ui_hit = true;
             }
             // Альянсы (иконка)
@@ -11829,6 +12108,31 @@ impl GameState {
         if !ui_hit && self.menu_modal == MenuModal::None {
             if let Some(pos) = tap {
                 if !self.is_over_ui(pos) {
+                    // Клик по бейджу морского региона на карте во вкладке «ВМФ -> ФЛОТ» назначает выбранную эскадру!
+                    let mut picked_sea = false;
+                    if self.started && self.active_tab == 4 && self.nav_air_mode == 0 && self.rebase_fleet_idx.is_none() {
+                        let vp_tap = self.camera_3d().matrix();
+                        let bw = 76.0 * s;
+                        let bh = 28.0 * s;
+                        for z in 0..(SEA_ZONE_COUNT as u8) {
+                            let (zlon, zlat) = sea_zone_anchor(z);
+                            let (zx, zy) = lonlat_to_pixel(zlon, zlat);
+                            for wrap in -1..=1i32 {
+                                let wx = zx + wrap as f32 * MAP_W as f32;
+                                if let Some(sp) = Self::project_3d(&vp_tap, wx, 0.25, zy) {
+                                    if pos.x >= sp.x - bw * 0.5 && pos.x <= sp.x + bw * 0.5 && pos.y >= sp.y - bh * 0.5 && pos.y <= sp.y + bh * 0.5 {
+                                        self.sim.set_fleet_sea_zone(self.player, self.selected_fleet_idx, z);
+                                        picked_sea = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if picked_sea {
+                                break;
+                            }
+                        }
+                    }
+                    if !picked_sea {
                     if let Some(pid) = self.province_at_screen(pos.x, pos.y) {
                         if !self.started {
                             self.player = self.sim.provinces[pid].owner;
@@ -11850,6 +12154,12 @@ impl GameState {
                                     self.sim.queue_building(self.player, pid, kind);
                                 } else {
                                     self.sim.push_log("Строить можно только в своих регионах!".to_string());
+                                }
+                            }
+                        } else if self.active_tab == 4 && self.rebase_fleet_idx.is_some() {
+                            if let Some(fi) = self.rebase_fleet_idx {
+                                if self.sim.rebase_fleet(self.player, fi, pid) {
+                                    self.rebase_fleet_idx = None;
                                 }
                             }
                         } else if self.active_tab == 4 && self.rebase_wing_idx.is_some() {
@@ -11885,6 +12195,7 @@ impl GameState {
                         }
                     } else {
                         self.selected_prov = None;
+                    }
                     }
                 }
             }
