@@ -1196,92 +1196,6 @@ pub fn focuses_for_country(cid: usize) -> &'static [FocusDef; FOCUS_COUNT] {
     }
 }
 
-pub fn focus_lore_text(col: u8, row: u8, title: &str, cname: &str) -> String {
-    match col {
-        0 => match row {
-            0 => format!("«{}»: двор {} опирается на трон и ищет выход из кризиса без потрясений.", title, cname),
-            1 => format!("«{}»: знать и сановники {} объединяются ради порядка и преемственности.", title, cname),
-            2 => format!("«{}»: государственная машина {} ограничивает радикальную оппозицию.", title, cname),
-            3 => format!("«{}»: {} защищает традиционный престиж и исторические союзы.", title, cname),
-            4 => format!("«{}»: внешняя политика {} строится на союзе консервативных держав.", title, cname),
-            5 => format!("«{}»: жёсткие меры короны укрепляют трон {}, но охлаждают часть общества (-ВП).", title, cname),
-            6 => format!("«{}»: министры {} перестраивают управление под контроль монарха.", title, cname),
-            7 => format!("«{}»: двор {} усиливает гвардию и опирается на верные гарнизоны.", title, cname),
-            8 => format!("«{}»: традиционные институты {} получают государственную поддержку.", title, cname),
-            9 => format!("«{}»: цензура и полиция {} сдерживают подпольные кружки.", title, cname),
-            10 => format!("«{}»: союз короны и элит делает власть {} практически нерушимой.", title, cname),
-            11 => format!("«{}»: высшие офицеры {} присягают на личную верность престолу.", title, cname),
-            12 => format!("«{}»: {} формирует прочный имперский блок на международной арене.", title, cname),
-            13 => format!("«{}»: слово правителя {} становится высшим законом державы.", title, cname),
-            _ => format!("«{}»: монархический триумф {} закрепляет выбранный исторический курс.", title, cname),
-        },
-        1 => match row {
-            0 => format!("«{}»: в {} набирает силу движение за парламент и реформы.", title, cname),
-            1 => format!("«{}»: либералы и умеренные {} требуют ответственного кабинета.", title, cname),
-            2 => format!("«{}»: пресса и общество {} выходят из-под прежних ограничений.", title, cname),
-            3 => format!("«{}»: {} расширяет избирательные права и укрепляет доверие граждан.", title, cname),
-            4 => format!("«{}»: реформа правительства делает власть {} более предсказуемой.", title, cname),
-            5 => format!("«{}»: дипломатия {} ориентируется на мир и торговые договоры.", title, cname),
-            6 => format!("«{}»: новые законы {} модернизируют налоги и бюджет.", title, cname),
-            7 => format!("«{}»: местное самоуправление {} получает больше полномочий.", title, cname),
-            8 => format!("«{}»: судебная реформа укрепляет законность в {}.", title, cname),
-            9 => format!("«{}»: компромисс с рабочими снижает напряжение в {}.", title, cname),
-            10 => format!("«{}»: школы и университеты {} готовят новое поколение граждан.", title, cname),
-            11 => format!("«{}»: {} открывает рынки и привлекает международный капитал.", title, cname),
-            12 => format!("«{}»: разделение властей защищает {} от диктатуры.", title, cname),
-            13 => format!("«{}»: демократическая коалиция становится опорой {} в мире.", title, cname),
-            _ => format!("«{}»: {} завершает переход к зрелой конституционной республике.", title, cname),
-        },
-        2 => match row {
-            0 => format!("«{}»: среди рабочих {} зарождается революционное подполье.", title, cname),
-            1 => format!("«{}»: массовые стачки парализуют прежнюю систему управления {}.", title, cname),
-            2 => format!("«{}»: радикальные меры и стачки дают толчок революции в {}, но бьют по стабильности (-4%).", title, cname),
-            3 => format!("«{}»: советы рабочих {} перехватывают инициативу у старой власти.", title, cname),
-            4 => format!("«{}»: отряды красной гвардии {} готовы к решающему выступлению.", title, cname),
-            5 => format!("«{}»: экспроприация ускоряет передел в {}, вызывая сопротивление (-4% стаб.).", title, cname),
-            6 => format!("«{}»: земля и ключевые предприятия {} переходят в руки советов.", title, cname),
-            7 => format!("«{}»: новый аппарат {} ломает прежнюю сословную иерархию.", title, cname),
-            8 => format!("«{}»: жёсткая централизация усиливает партию {}, но временно снижает стабильность (-4%).", title, cname),
-            9 => format!("«{}»: рабочие батальоны {} вливаются в народную армию.", title, cname),
-            10 => format!("«{}»: массовые школы {} готовят кадры для нового общества.", title, cname),
-            11 => format!("«{}»: плановое хозяйство {} концентрирует силы на тяжёлой индустрии.", title, cname),
-            12 => format!("«{}»: {} протягивает руку солидарности рабочим других стран.", title, cname),
-            13 => format!("«{}»: новая власть окончательно закрепляется по всей {}.", title, cname),
-            _ => format!("«{}»: социалистический строй {} становится фактом мировой истории.", title, cname),
-        },
-        3 => match row {
-            0 => format!("«{}»: в {} растёт запрос на жёсткую руку и величие нации.", title, cname),
-            1 => format!("«{}»: национальные союзы {} требуют пересмотра старых границ.", title, cname),
-            2 => format!("«{}»: радикальная мобилизация сплачивает фронт {}, но раскалывает общество (-4% стаб.).", title, cname),
-            3 => format!("«{}»: военная элита {} всё громче диктует условия правительству.", title, cname),
-            4 => format!("«{}»: {} подчиняет промышленность задачам грядущей большой войны.", title, cname),
-            5 => format!("«{}»: подавление инакомыслия укрепляет режим {}, ценой напряжённости (-4% стаб.).", title, cname),
-            6 => format!("«{}»: пропаганда воспитывает в {} готовность к жертвам ради цели.", title, cname),
-            7 => format!("«{}»: {} берёт под жёсткий контроль стратегические рубежи.", title, cname),
-            8 => format!("«{}»: тотальная мобилизация усиливает волю {}, но снижает стабильность (-4%).", title, cname),
-            9 => format!("«{}»: дисциплина и армейский дух становятся основой жизни {}.", title, cname),
-            10 => format!("«{}»: {} готовит решительный натиск на соперников в регионе.", title, cname),
-            11 => format!("«{}»: корпоративный союз объединяет генералитет и капитал {}.", title, cname),
-            12 => format!("«{}»: диктатура штаба сосредоточивает всю власть {} в одном кулаке.", title, cname),
-            13 => format!("«{}»: страна {} полностью готова отстаивать свои притязания силой.", title, cname),
-            _ => format!("«{}»: {} вступает в эпоху бескомпромиссного национального подъёма.", title, cname),
-        },
-        4 => match row {
-            0 | 1 | 2 => format!("«{}»: освоение угля, руды и нефти даёт сырьевую базу промышленности {}.", title, cname),
-            3 | 9 => format!("«{}»: структурная реформа снимает индустриальный дебафф экономики {}.", title, cname),
-            4 | 11 => format!("«{}»: новые научные центры открывают {} дополнительную ячейку исследований.", title, cname),
-            _ => format!("«{}»: модернизация заводов и путей ускоряет рост экономики {}.", title, cname),
-        },
-        5 => match row {
-            0 | 1 | 2 => format!("«{}»: обновление винтовок и артиллерии повышает боеспособность {}.", title, cname),
-            3 | 7 | 13 => format!("«{}»: реформа штаба снимает децентрализацию и усиливает дух армии {}.", title, cname),
-            _ => format!("«{}»: новые уставы и опыт превращают войска {} в ударную силу.", title, cname),
-        },
-        6 => format!("«{}»: развитие верфей, броненосцев и конвоев укрепляет морскую мощь {}.", title, cname),
-        _ => format!("«{}»: создание самолётов и дирижаблей открывает {} контроль над небом.", title, cname),
-    }
-}
-
 /// Проверяет взаимоисключаемость идеологических веток (col 0..=3) как в HoI4.
 pub fn focus_locked_by_excl(list: &[FocusDef; FOCUS_COUNT], focus_done: u128, active_focus: Option<u8>, target: &FocusDef) -> bool {
     if target.col > 3 {
@@ -1598,8 +1512,8 @@ pub fn draw_focus_panel(
     let view_w = dw - 8.0 * s;
     let insp_h = 0.0;
     let view_h = dh - 34.0 * s - insp_h;
-    let modal_w = 372.0 * s;
-    let modal_h = 316.0 * s;
+    let modal_w = (488.0 * s).min(dw - 16.0 * s);
+    let modal_h = (366.0 * s).min(dh - 10.0 * s);
     let modal_x = (sw - modal_w) * 0.5;
     let modal_y = dy + (dh - modal_h) * 0.5;
     let tap_in_modal = selected_focus.is_some()
@@ -1612,7 +1526,7 @@ pub fn draw_focus_panel(
     let col_step = 152.0 * s;
     let row_step = 94.0 * s;
     let pad_x = 18.0 * s;
-    let pad_y = 38.0 * s;
+    let pad_y = 46.0 * s;
 
     let content_w = pad_x * 2.0 + FOCUS_COLS as f32 * col_step;
     let content_h = pad_y + 15.0 * row_step + 40.0 * s;
@@ -1654,8 +1568,8 @@ pub fn draw_focus_panel(
         )));
     }
 
-    // 1. Заголовки 8 веток
-    let hdr_h = 22.0 * s;
+    // 1. Заголовки 8 веток (с историческими названиями и популярностью 4 партий 1910 года!)
+    let hdr_h = 32.0 * s;
     for c in 0..FOCUS_COLS as u8 {
         let hx = view_x + pad_x + c as f32 * col_step - scroll.x;
         let col_c = focus_col_color(c);
@@ -1664,7 +1578,17 @@ pub fn draw_focus_panel(
         draw_rectangle_lines(hx, view_y + 3.0 * s, node_w, hdr_h, 1.0 * s, Color::from_rgba(88, 82, 64, 220));
         let b_tot = list.iter().filter(|f| f.col == c).count();
         let b_done = list.iter().filter(|f| f.col == c && (country.focus_done & (1u128 << f.idx)) != 0).count();
-        f_txt_c(&format!("{} {}/{}", focus_col_name(c), b_done, b_tot), hx + node_w * 0.5, view_y + 18.0 * s, 9.2 * s, col_c, font);
+        if c <= 3 {
+            let is_ruling = country.ideology.idx() == c as usize;
+            let p_lbl = format!("{}{} · {:.0}%", if is_ruling { "★ " } else { "" }, country.party_names[c as usize], country.party_pop[c as usize]);
+            let p_fsz = 7.8 * s;
+            let pw = measure_text(&p_lbl, font, p_fsz.round().max(8.0) as u16, 1.0).width;
+            let use_fsz = if pw > node_w - 6.0 * s { 7.0 * s } else { p_fsz };
+            f_txt_c(&format!("{} {}/{}", focus_col_name(c), b_done, b_tot), hx + node_w * 0.5, view_y + 15.0 * s, 8.8 * s, col_c, font);
+            f_txt_c(&p_lbl, hx + node_w * 0.5, view_y + 28.0 * s, use_fsz, if is_ruling { GOLD } else { Color::from_rgba(224, 222, 210, 235) }, font);
+        } else {
+            f_txt_c(&format!("{} {}/{}", focus_col_name(c), b_done, b_tot), hx + node_w * 0.5, view_y + 22.0 * s, 9.2 * s, col_c, font);
+        }
     }
 
     // 2. Линии связей (строгие стальные/зелёные линии как в HoI4!)
@@ -1827,13 +1751,23 @@ pub fn draw_focus_panel(
             act = FocusUiAction::Start(sf.idx);
         }
 
-        // Крупный медальон + карточка ветки и условий
-        let row_y = modal_y + 66.0 * s;
-        draw_focus_medallion(sf.col, sf.row, sf.title, modal_x + 48.0 * s, row_y + 34.0 * s, 62.0 * s, s_excl, s_done, s_run);
-        draw_rectangle(modal_x + 92.0 * s, row_y + 4.0 * s, modal_w - 104.0 * s, 58.0 * s, Color::from_rgba(24, 26, 22, 248));
-        draw_rectangle_lines(modal_x + 92.0 * s, row_y + 4.0 * s, modal_w - 104.0 * s, 58.0 * s, 1.0 * s, Color::from_rgba(96, 88, 66, 225));
-        f_txt(&format!("Ветка: {}", focus_col_name(sf.col)), modal_x + 102.0 * s, row_y + 22.0 * s, 10.2 * s, s_col, font);
-        f_txt(&format!("Длительность: {} дней", sf.days), modal_x + 102.0 * s, row_y + 38.0 * s, 9.6 * s, LIGHTGRAY, font);
+        // Крупный медальон + карточка партии, ветки и условий
+        let row_y = modal_y + 62.0 * s;
+        draw_focus_medallion(sf.col, sf.row, sf.title, modal_x + 48.0 * s, row_y + 31.0 * s, 60.0 * s, s_excl, s_done, s_run);
+        draw_rectangle(modal_x + 92.0 * s, row_y + 3.0 * s, modal_w - 106.0 * s, 56.0 * s, Color::from_rgba(24, 26, 22, 248));
+        draw_rectangle_lines(modal_x + 92.0 * s, row_y + 3.0 * s, modal_w - 106.0 * s, 56.0 * s, 1.0 * s, Color::from_rgba(96, 88, 66, 225));
+        let branch_hdr = if sf.col <= 3 {
+            format!(
+                "Партия: «{}» ({:.0}%) · {}",
+                country.party_names[sf.col as usize],
+                country.party_pop[sf.col as usize],
+                focus_col_name(sf.col)
+            )
+        } else {
+            format!("Ветка: {}", focus_col_name(sf.col))
+        };
+        f_txt(&branch_hdr, modal_x + 102.0 * s, row_y + 20.0 * s, 10.0 * s, s_col, font);
+        f_txt(&format!("Длительность: {} дней", sf.days), modal_x + 102.0 * s, row_y + 36.0 * s, 9.4 * s, LIGHTGRAY, font);
         let pre_txt = if s_excl {
             "Взаимоисключение: выбран другой путь".to_string()
         } else if let Some(p) = sf.prereq {
@@ -1841,16 +1775,29 @@ pub fn draw_focus_panel(
         } else {
             "Требуется: нет (начальный фокус)".to_string()
         };
-        f_txt(&pre_txt, modal_x + 102.0 * s, row_y + 54.0 * s, 9.0 * s, if s_excl { Color::from_rgba(238, 108, 102, 255) } else { GOLD }, font);
+        f_txt(&pre_txt, modal_x + 102.0 * s, row_y + 51.0 * s, 9.0 * s, if s_excl { Color::from_rgba(238, 108, 102, 255) } else { GOLD }, font);
 
-        // Многострочный лор (автоперенос слов — ровно как на скриншоте Эфиопии!)
-        let lore_y = row_y + 72.0 * s;
-        let lore_full = focus_lore_text(sf.col, sf.row, sf.title, country.name);
+        // Углублённое окно исторического лора партии (до 8 строк с точным переносом по ширине!)
+        let lore_box_y = modal_y + 128.0 * s;
+        let lore_box_h = 118.0 * s;
+        draw_rectangle(modal_x + 14.0 * s, lore_box_y, modal_w - 28.0 * s, lore_box_h, Color::from_rgba(11, 12, 11, 248));
+        draw_rectangle_lines(modal_x + 14.0 * s, lore_box_y, modal_w - 28.0 * s, lore_box_h, 1.0 * s, Color::from_rgba(86, 78, 58, 215));
+        let lore_full = crate::focus_lore::focus_full_lore(
+            cid,
+            country.tag,
+            country.name,
+            &country.party_names,
+            sf.col,
+            sf.row,
+            sf.title,
+        );
+        let lore_fsz = (9.2 * s).round().max(8.0) as u16;
+        let max_line_w = modal_w - 44.0 * s;
         let mut lines_out: Vec<String> = Vec::new();
         let mut cur = String::new();
         for word in lore_full.split_whitespace() {
             let cand = if cur.is_empty() { word.to_string() } else { format!("{} {}", cur, word) };
-            if cand.chars().count() > 48 && !cur.is_empty() {
+            if !cur.is_empty() && measure_text(&cand, font, lore_fsz, 1.0).width > max_line_w {
                 lines_out.push(cur);
                 cur = word.to_string();
             } else {
@@ -1860,17 +1807,24 @@ pub fn draw_focus_panel(
         if !cur.is_empty() {
             lines_out.push(cur);
         }
-        for (li, lstr) in lines_out.iter().take(4).enumerate() {
-            f_txt_c(lstr, modal_x + modal_w * 0.5, lore_y + 12.0 * s + li as f32 * 13.5 * s, 9.6 * s, Color::from_rgba(234, 232, 222, 250), font);
+        for (li, lstr) in lines_out.iter().take(8).enumerate() {
+            f_txt_c(
+                lstr,
+                modal_x + modal_w * 0.5,
+                lore_box_y + 14.5 * s + li as f32 * 13.2 * s,
+                lore_fsz as f32,
+                Color::from_rgba(234, 232, 222, 250),
+                font,
+            );
         }
 
         // Отдельный блок «Эффект» со списком каждой награды на своей строке!
-        let eff_hdr_y = modal_y + 202.0 * s;
+        let eff_hdr_y = modal_y + 252.0 * s;
         draw_rectangle(modal_x + 16.0 * s, eff_hdr_y, modal_w - 32.0 * s, 18.0 * s, Color::from_rgba(32, 32, 26, 250));
         draw_rectangle_lines(modal_x + 16.0 * s, eff_hdr_y, modal_w - 32.0 * s, 18.0 * s, 1.0 * s, Color::from_rgba(128, 114, 72, 230));
         f_txt_c("Эффект", modal_x + modal_w * 0.5, eff_hdr_y + 13.0 * s, 10.0 * s, GOLD, font);
 
-        let mut ey = eff_hdr_y + 32.0 * s;
+        let mut ey = eff_hdr_y + 31.0 * s;
         for &rw in sf.rewards.iter().take(4) {
             let (rlbl, rcol) = match rw {
                 FocusReward::Pp(v) => (format!("Политическая власть: {:+.0}", v), if v >= 0.0 { Color::from_rgba(116, 228, 130, 255) } else { Color::from_rgba(238, 108, 102, 255) }),
@@ -1892,7 +1846,7 @@ pub fn draw_focus_panel(
                 }
             };
             f_txt(&format!("• {}", rlbl), modal_x + 22.0 * s, ey, 9.6 * s, rcol, font);
-            ey += 18.0 * s;
+            ey += 17.0 * s;
         }
     }
 

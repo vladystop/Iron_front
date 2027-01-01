@@ -1,5 +1,6 @@
 mod geo_shapes;
 mod decisions;
+mod focus_lore;
 mod focuses;
 mod research;
 mod sim;
@@ -4676,7 +4677,7 @@ impl GameState {
             research_dragging: false,
             decision_cat: DecisionCategory::Politics,
             focus_scroll: Vec2::ZERO,
-            selected_focus: Some(0),
+            selected_focus: None,
             country_subtab: 0,
             prod_picker_cat: 0,
             prod_show_outdated: false,
@@ -4828,6 +4829,8 @@ impl GameState {
         self.research_scroll = Vec2::ZERO;
         self.research_dragging = false;
         self.research_selected = None;
+        self.selected_focus = None;
+        self.focus_scroll = Vec2::ZERO;
         self.last_daynight_hour = -1;
         self.last_build_sig.clear();
         self.was_peace_conf = false;
@@ -4866,6 +4869,8 @@ impl GameState {
                 self.editing_tpl = false;
                 self.rebase_wing_idx = None;
                 self.diplomacy_target = None;
+                self.selected_focus = None;
+                self.focus_scroll = Vec2::ZERO;
                 self.last_daynight_hour = -1;
                 self.last_build_sig.clear();
                 self.was_peace_conf = self.sim.peace_conf.is_some();
